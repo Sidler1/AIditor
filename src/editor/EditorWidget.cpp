@@ -106,8 +106,14 @@ void EditorWidget::setSearchTerm(const QString &term, bool caseSensitive)
 {
     m_searchTerm = term;
     m_searchCaseSensitive = caseSensitive;
-    updateSearchHighlights();
-    recountSearchMatches();
+    updateSearchHighlights();          // visible region only — cheap
+    // Debounce the full-document count: a rare/no-match term scans the whole
+    // document, and setSearchTerm fires on every find-field keystroke. An
+    // empty term (clearing search) is free, so update it immediately.
+    if (m_searchTerm.isEmpty() || !m_searchCountTimer)
+        recountSearchMatches();
+    else
+        m_searchCountTimer->start();
 }
 
 QTextDocument::FindFlags EditorWidget::searchFlags(bool backward) const
@@ -133,22 +139,28 @@ void EditorWidget::updateSearchHighlights()
         matchColor.setAlpha(110);
         format.setBackground(matchColor);
 
-        const QTextBlock firstBlock = cursorForPosition(QPoint(0, 0)).block();
-        const QTextBlock lastBlock =
-            cursorForPosition(QPoint(viewport()->width() - 1,
-                                     viewport()->height() - 1))
-                .block();
-        const int to = lastBlock.position() + lastBlock.length();
-        QTextCursor cursor(document());
-        cursor.setPosition(firstBlock.position());
-        while (true) {
-            cursor = document()->find(m_searchTerm, cursor, searchFlags());
-            if (cursor.isNull() || cursor.selectionStart() >= to)
-                break;
-            QTextEdit::ExtraSelection selection;
-            selection.cursor = cursor;
-            selection.format = format;
-            m_searchSelections.append(selection);
+        // Scan the visible blocks' text directly. document()->find() would
+        // scan to the next match anywhere past the viewport (up to the whole
+        // remainder for a no-match term) on every keystroke/scroll.
+        const int lastBlockNo =
+            cursorForPosition(QPoint(viewport()->width() - 1, viewport()->height() - 1))
+                .blockNumber();
+        const Qt::CaseSensitivity cs =
+            m_searchCaseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
+        for (QTextBlock block = cursorForPosition(QPoint(0, 0)).block();
+             block.isValid() && block.blockNumber() <= lastBlockNo;
+             block = block.next()) {
+            const QString text = block.text();
+            for (int from = text.indexOf(m_searchTerm, 0, cs); from >= 0;
+                 from = text.indexOf(m_searchTerm, from + m_searchTerm.size(), cs)) {
+                QTextEdit::ExtraSelection selection;
+                selection.cursor = QTextCursor(block);
+                selection.cursor.setPosition(block.position() + from);
+                selection.cursor.setPosition(block.position() + from + m_searchTerm.size(),
+                                             QTextCursor::KeepAnchor);
+                selection.format = format;
+                m_searchSelections.append(selection);
+            }
         }
     }
     applyExtraSelections();
@@ -713,18 +725,27 @@ void EditorWidget::updateBracketMatch()
 
     const bool forward = isOpenBracket(bracket);
     const QChar partner = partnerOf(bracket);
-    const int documentEnd = document()->characterCount();
     int depth = 0;
     int matchPos = -1;
-    // Scan cap keeps cursor movement cheap in huge documents.
-    for (int i = bracketPos, steps = 0; i >= 0 && i < documentEnd && steps < 200000;
-         i += forward ? 1 : -1, ++steps) {
-        const QChar c = document()->characterAt(i);
-        if (c == bracket) {
-            ++depth;
-        } else if (c == partner) {
-            if (--depth == 0) {
-                matchPos = i;
+    int steps = 0;
+    constexpr int kMaxSteps = 200000; // keeps cursor movement cheap in huge docs
+    // Walk block by block over the text strings rather than characterAt(),
+    // which is a fragment-tree lookup per char (~50x slower at the cap).
+    const int startBlockPos = document()->findBlock(bracketPos).position();
+    for (QTextBlock block = document()->findBlock(bracketPos);
+         block.isValid() && matchPos < 0 && steps < kMaxSteps;
+         block = forward ? block.next() : block.previous()) {
+        const QString text = block.text();
+        const int base = block.position();
+        int i = (base == startBlockPos) ? bracketPos - base
+                                        : (forward ? 0 : text.size() - 1);
+        for (; i >= 0 && i < text.size() && steps < kMaxSteps;
+             i += forward ? 1 : -1, ++steps) {
+            const QChar c = text.at(i);
+            if (c == bracket) {
+                ++depth;
+            } else if (c == partner && --depth == 0) {
+                matchPos = base + i;
                 break;
             }
         }
