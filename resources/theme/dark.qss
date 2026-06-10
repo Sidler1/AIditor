@@ -109,6 +109,58 @@ QToolButton:checked:hover {
     background: #4d5066;
 }
 
+/* ---------- Find / replace bar ---------- */
+
+QWidget#findBar {
+    background-color: #21222c;
+    border-bottom: 1px solid #191a21;
+}
+
+QWidget#findBar QLineEdit {
+    padding: 3px 8px;
+    border-radius: 4px;
+    min-height: 18px;
+}
+
+QWidget#findBar QToolButton {
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 3px;
+    min-width: 18px;
+    min-height: 18px;
+    color: #9a9db2;
+}
+
+QWidget#findBar QToolButton:hover {
+    background: #2b2d3a;
+    color: #e8e8e2;
+}
+
+QWidget#findBar QToolButton:pressed {
+    background: #313445;
+}
+
+QWidget#findBar QToolButton:checked {
+    background: #3a3450;
+    border-color: #bd93f9;
+    color: #bd93f9;
+}
+
+QWidget#findBar QToolButton:checked:hover {
+    background: #443d5e;
+}
+
+QWidget#findBar QPushButton {
+    padding: 3px 12px;
+    border-radius: 4px;
+}
+
+QLabel#findMatches {
+    color: #6272a4;
+    font-size: 12px;
+    padding: 0 4px;
+}
+
 /* ---------- Editor tabs ---------- */
 
 QTabWidget::pane {

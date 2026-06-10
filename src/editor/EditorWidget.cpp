@@ -63,9 +63,113 @@ EditorWidget::EditorWidget(QWidget *parent)
             this, &EditorWidget::updateLineNumberArea);
     connect(this, &QPlainTextEdit::cursorPositionChanged,
             this, &EditorWidget::highlightCurrentLine);
+    connect(document(), &QTextDocument::contentsChanged, this, [this] {
+        if (!m_searchTerm.isEmpty())
+            updateSearchHighlights();
+    });
 
     updateLineNumberAreaWidth();
     highlightCurrentLine();
+}
+
+void EditorWidget::setSearchTerm(const QString &term, bool caseSensitive)
+{
+    m_searchTerm = term;
+    m_searchCaseSensitive = caseSensitive;
+    updateSearchHighlights();
+}
+
+QTextDocument::FindFlags EditorWidget::searchFlags(bool backward) const
+{
+    QTextDocument::FindFlags flags;
+    if (m_searchCaseSensitive)
+        flags |= QTextDocument::FindCaseSensitively;
+    if (backward)
+        flags |= QTextDocument::FindBackward;
+    return flags;
+}
+
+void EditorWidget::updateSearchHighlights()
+{
+    m_searchSelections.clear();
+    if (!m_searchTerm.isEmpty()) {
+        QTextCharFormat format;
+        // Translucent accent so matches stay distinct from the selection.
+        QColor matchColor = palette().color(QPalette::Highlight);
+        matchColor.setAlpha(110);
+        format.setBackground(matchColor);
+
+        QTextCursor cursor(document());
+        // Capped so a one-letter term in a huge file stays responsive.
+        while (m_searchSelections.size() < 5000) {
+            cursor = document()->find(m_searchTerm, cursor, searchFlags());
+            if (cursor.isNull())
+                break;
+            QTextEdit::ExtraSelection selection;
+            selection.cursor = cursor;
+            selection.format = format;
+            m_searchSelections.append(selection);
+        }
+    }
+    applyExtraSelections();
+    emit searchMatchesChanged(static_cast<int>(m_searchSelections.size()));
+}
+
+bool EditorWidget::findNextMatch(bool backward)
+{
+    if (m_searchTerm.isEmpty())
+        return false;
+    QTextCursor found = document()->find(m_searchTerm, textCursor(), searchFlags(backward));
+    if (found.isNull()) { // wrap around
+        QTextCursor start(document());
+        if (backward)
+            start.movePosition(QTextCursor::End);
+        found = document()->find(m_searchTerm, start, searchFlags(backward));
+    }
+    if (found.isNull())
+        return false;
+    setTextCursor(found);
+    centerCursor();
+    return true;
+}
+
+bool EditorWidget::replaceCurrent(const QString &replacement)
+{
+    if (m_searchTerm.isEmpty() || isReadOnly())
+        return false;
+    QTextCursor cursor = textCursor();
+    const Qt::CaseSensitivity cs =
+        m_searchCaseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
+    if (cursor.hasSelection() && cursor.selectedText().compare(m_searchTerm, cs) == 0)
+        cursor.insertText(replacement);
+    return findNextMatch();
+}
+
+int EditorWidget::replaceAll(const QString &replacement)
+{
+    if (m_searchTerm.isEmpty() || isReadOnly())
+        return 0;
+    int count = 0;
+    QTextCursor editBlock(document());
+    editBlock.beginEditBlock(); // one undo step for the whole pass
+    QTextCursor found = document()->find(m_searchTerm, 0, searchFlags());
+    while (!found.isNull()) {
+        found.insertText(replacement);
+        ++count;
+        found = document()->find(m_searchTerm, found, searchFlags());
+    }
+    editBlock.endEditBlock();
+    return count;
+}
+
+void EditorWidget::gotoLine(int line)
+{
+    const QTextBlock block = document()->findBlockByNumber(line - 1);
+    if (!block.isValid())
+        return;
+    setTextCursor(QTextCursor(block));
+    centerCursor();
+    setFocus();
 }
 
 QString EditorWidget::displayName() const
@@ -157,12 +261,20 @@ void EditorWidget::resizeEvent(QResizeEvent *event)
 
 void EditorWidget::highlightCurrentLine()
 {
-    QTextEdit::ExtraSelection selection;
-    selection.format.setBackground(palette().color(QPalette::AlternateBase));
-    selection.format.setProperty(QTextFormat::FullWidthSelection, true);
-    selection.cursor = textCursor();
-    selection.cursor.clearSelection();
-    setExtraSelections({selection});
+    applyExtraSelections();
+}
+
+void EditorWidget::applyExtraSelections()
+{
+    QTextEdit::ExtraSelection line;
+    line.format.setBackground(palette().color(QPalette::AlternateBase));
+    line.format.setProperty(QTextFormat::FullWidthSelection, true);
+    line.cursor = textCursor();
+    line.cursor.clearSelection();
+
+    QList<QTextEdit::ExtraSelection> selections{line};
+    selections += m_searchSelections;
+    setExtraSelections(selections);
 }
 
 void EditorWidget::lineNumberAreaPaintEvent(QPaintEvent *event)

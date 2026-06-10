@@ -13,6 +13,8 @@ qt_add_executable(AIditor
     src/app/AssistantDock.h
     src/app/FileTreeDock.cpp
     src/app/FileTreeDock.h
+    src/app/FindBar.cpp
+    src/app/FindBar.h
     src/app/MainWindow.cpp
     src/app/MainWindow.h
     src/app/SettingsDialog.cpp
@@ -39,6 +41,8 @@ qt_add_resources(AIditor "theme"
     BASE "resources"
     FILES
         resources/theme/dark.qss
+        resources/theme/icons/arrow-down.svg
+        resources/theme/icons/arrow-up.svg
         resources/theme/icons/chat.svg
         resources/theme/icons/chevron-down.svg
         resources/theme/icons/chevron-up.svg

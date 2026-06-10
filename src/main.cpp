@@ -190,8 +190,10 @@ int main(int argc, char *argv[])
         window.openFile(path);
     if (window.tabCount() == 0)
         window.newFile();
-    if (parser.isSet(screenshotOption))
+    if (parser.isSet(screenshotOption)) {
         window.showAllPanels(QDir::currentPath());
+        window.openFindForScreenshot(QStringLiteral("QString"));
+    }
     window.show();
 
     if (parser.isSet(screenshotOption)) {

@@ -1,0 +1,42 @@
+#pragma once
+
+#include <QWidget>
+
+class QLabel;
+class QLineEdit;
+class QPushButton;
+class QToolButton;
+
+// Inline find/replace bar shown above the editor tabs (Ctrl+F / Ctrl+H).
+// Pure UI: emits requests; MainWindow routes them to the current editor.
+class FindBar : public QWidget {
+    Q_OBJECT
+
+public:
+    explicit FindBar(QWidget *parent = nullptr);
+
+    // Shows the bar; prefills the search field when initialText is non-empty.
+    void open(bool withReplace, const QString &initialText = {});
+    QString searchTerm() const;
+    bool caseSensitive() const;
+
+public slots:
+    void setMatchCount(int count);
+
+signals:
+    void searchChanged(const QString &term, bool caseSensitive);
+    void findRequested(bool backward);
+    void replaceRequested(const QString &replacement);
+    void replaceAllRequested(const QString &replacement);
+    void closeRequested();
+
+protected:
+    void keyPressEvent(QKeyEvent *event) override;
+
+private:
+    QLineEdit *m_find;
+    QLineEdit *m_replace;
+    QToolButton *m_caseButton;
+    QLabel *m_matches;
+    QWidget *m_replaceRow;
+};

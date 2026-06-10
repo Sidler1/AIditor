@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QPlainTextEdit>
+#include <QTextEdit>
 
 struct Language;
 class SyntaxHighlighter;
@@ -25,12 +26,20 @@ public:
     const Language *language() const { return m_language; }
     void setLanguage(const Language *language);
 
+    // Search/replace, driven by the find bar. An empty term clears search.
+    void setSearchTerm(const QString &term, bool caseSensitive);
+    bool findNextMatch(bool backward = false);
+    bool replaceCurrent(const QString &replacement);
+    int replaceAll(const QString &replacement);
+    void gotoLine(int line);
+
     int lineNumberAreaWidth() const;
     void lineNumberAreaPaintEvent(QPaintEvent *event);
 
 signals:
     void filePathChanged(const QString &path);
     void languageChanged(const Language *language);
+    void searchMatchesChanged(int count);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -40,9 +49,15 @@ private:
     void updateLineNumberAreaWidth();
     void updateLineNumberArea(const QRect &rect, int dy);
     void highlightCurrentLine();
+    void updateSearchHighlights();
+    void applyExtraSelections();
+    QTextDocument::FindFlags searchFlags(bool backward = false) const;
 
     QString m_filePath;
     QWidget *m_lineNumberArea;
     SyntaxHighlighter *m_highlighter;
     const Language *m_language = nullptr;
+    QString m_searchTerm;
+    bool m_searchCaseSensitive = false;
+    QList<QTextEdit::ExtraSelection> m_searchSelections;
 };

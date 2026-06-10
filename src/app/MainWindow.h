@@ -11,6 +11,7 @@ class QTabWidget;
 class AssistantDock;
 class EditorWidget;
 class FileTreeDock;
+class FindBar;
 class PluginHost;
 class PluginProcess;
 
@@ -26,6 +27,9 @@ public:
     // Shows the Explorer (rooted at folder) and Assistant docks; used by
     // --screenshot so UI review shots include the panels.
     void showAllPanels(const QString &folder);
+    // Opens the find bar in replace mode with a prefilled term; used by
+    // --screenshot so UI review shots include it with match highlights.
+    void openFindForScreenshot(const QString &term);
     // Re-applies the persisted editor font / tab width to all open editors.
     void applyEditorSettings();
 
@@ -51,6 +55,9 @@ private slots:
     void closeTab(int index);
     void installPlugin();
     void openSettings();
+    void showFindBar(bool withReplace);
+    void hideFindBar();
+    void gotoLine();
     void updateCursorPosition();
     void updateWindowTitle();
     void updateLanguageBox();
@@ -64,6 +71,7 @@ private:
     void rebuildPluginsMenu();
 
     QTabWidget *m_tabs;
+    FindBar *m_findBar = nullptr;
     QLabel *m_cursorLabel;
     QComboBox *m_languageBox;
     FileTreeDock *m_fileTree;

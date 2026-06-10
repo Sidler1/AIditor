@@ -2,6 +2,7 @@
 
 #include "AssistantDock.h"
 #include "FileTreeDock.h"
+#include "FindBar.h"
 #include "SettingsDialog.h"
 #include "editor/EditorWidget.h"
 #include "editor/Language.h"
@@ -12,6 +13,8 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDir>
+#include <QInputDialog>
+#include <QVBoxLayout>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFontMetricsF>
@@ -60,13 +63,51 @@ MainWindow::MainWindow(QWidget *parent)
     m_tabs->setDocumentMode(true);
     m_tabs->setElideMode(Qt::ElideRight);
     m_tabs->tabBar()->setExpanding(false);
-    setCentralWidget(m_tabs);
+
+    m_findBar = new FindBar(this);
+    m_findBar->hide();
+    auto *central = new QWidget(this);
+    auto *centralLayout = new QVBoxLayout(central);
+    centralLayout->setContentsMargins(0, 0, 0, 0);
+    centralLayout->setSpacing(0);
+    centralLayout->addWidget(m_findBar);
+    centralLayout->addWidget(m_tabs, 1);
+    setCentralWidget(central);
+
+    connect(m_findBar, &FindBar::searchChanged, this,
+            [this](const QString &term, bool caseSensitive) {
+                if (auto *editor = currentEditor())
+                    editor->setSearchTerm(term, caseSensitive);
+            });
+    connect(m_findBar, &FindBar::findRequested, this, [this](bool backward) {
+        if (auto *editor = currentEditor())
+            editor->findNextMatch(backward);
+    });
+    connect(m_findBar, &FindBar::replaceRequested, this, [this](const QString &replacement) {
+        if (auto *editor = currentEditor())
+            editor->replaceCurrent(replacement);
+    });
+    connect(m_findBar, &FindBar::replaceAllRequested, this,
+            [this](const QString &replacement) {
+                if (auto *editor = currentEditor()) {
+                    const int count = editor->replaceAll(replacement);
+                    statusBar()->showMessage(tr("Replaced %n occurrence(s)", nullptr, count),
+                                             4000);
+                }
+            });
+    connect(m_findBar, &FindBar::closeRequested, this, &MainWindow::hideFindBar);
 
     connect(m_tabs, &QTabWidget::tabCloseRequested, this, &MainWindow::closeTab);
     connect(m_tabs, &QTabWidget::currentChanged, this, [this] {
         updateWindowTitle();
         updateCursorPosition();
         updateLanguageBox();
+        // Carry an open search over to the newly focused editor.
+        if (auto *editor = currentEditor()) {
+            editor->setSearchTerm(m_findBar->isVisible() ? m_findBar->searchTerm()
+                                                         : QString(),
+                                  m_findBar->caseSensitive());
+        }
     });
 
     addDockWidget(Qt::LeftDockWidgetArea, m_fileTree);
@@ -124,6 +165,33 @@ MainWindow::MainWindow(QWidget *parent)
     fileMenu->addSeparator();
     fileMenu->addAction(actionSettings);
     fileMenu->addAction(actionQuit);
+
+    auto *actionFind = new QAction(tr("&Find…"), this);
+    actionFind->setShortcut(QKeySequence::Find);
+    connect(actionFind, &QAction::triggered, this, [this] { showFindBar(false); });
+    auto *actionReplace = new QAction(tr("&Replace…"), this);
+    actionReplace->setShortcut(QKeySequence::Replace);
+    connect(actionReplace, &QAction::triggered, this, [this] { showFindBar(true); });
+    auto *actionFindNext = new QAction(tr("Find &Next"), this);
+    actionFindNext->setShortcut(QKeySequence::FindNext);
+    connect(actionFindNext, &QAction::triggered, this, [this] {
+        if (auto *editor = currentEditor())
+            editor->findNextMatch(false);
+    });
+    auto *actionFindPrevious = new QAction(tr("Find &Previous"), this);
+    actionFindPrevious->setShortcut(QKeySequence::FindPrevious);
+    connect(actionFindPrevious, &QAction::triggered, this, [this] {
+        if (auto *editor = currentEditor())
+            editor->findNextMatch(true);
+    });
+    auto *actionGotoLine = new QAction(tr("&Go to Line…"), this);
+    actionGotoLine->setShortcut(QKeySequence(QStringLiteral("Ctrl+G")));
+    connect(actionGotoLine, &QAction::triggered, this, &MainWindow::gotoLine);
+
+    auto *editMenu = menuBar()->addMenu(tr("&Edit"));
+    editMenu->addActions({actionFind, actionReplace, actionFindNext, actionFindPrevious});
+    editMenu->addSeparator();
+    editMenu->addAction(actionGotoLine);
 
     m_pluginHost->discoverPlugins();
     m_assistant = new AssistantDock(m_pluginHost, this);
@@ -208,6 +276,11 @@ void MainWindow::showAllPanels(const QString &folder)
     }
     m_fileTree->show();
     m_assistant->show();
+}
+
+void MainWindow::openFindForScreenshot(const QString &term)
+{
+    m_findBar->open(true, term);
 }
 
 void MainWindow::rebuildPluginsMenu()
@@ -393,6 +466,10 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
 
     connect(editor, &QPlainTextEdit::cursorPositionChanged,
             this, &MainWindow::updateCursorPosition);
+    connect(editor, &EditorWidget::searchMatchesChanged, this, [this, editor](int count) {
+        if (editor == currentEditor())
+            m_findBar->setMatchCount(count);
+    });
     connect(editor->document(), &QTextDocument::modificationChanged, this, [this, editor] {
         m_tabs->setTabText(m_tabs->indexOf(editor), tabTitle(editor));
         updateWindowTitle();
@@ -479,6 +556,39 @@ void MainWindow::closeEvent(QCloseEvent *event)
         }
     }
     event->accept();
+}
+
+void MainWindow::showFindBar(bool withReplace)
+{
+    auto *editor = currentEditor();
+    if (!editor)
+        return;
+    QString selected = editor->textCursor().selectedText();
+    if (selected.contains(QChar(0x2029))) // multi-line selection: don't prefill
+        selected.clear();
+    m_findBar->open(withReplace, selected);
+}
+
+void MainWindow::hideFindBar()
+{
+    m_findBar->hide();
+    if (auto *editor = currentEditor()) {
+        editor->setSearchTerm(QString(), false);
+        editor->setFocus();
+    }
+}
+
+void MainWindow::gotoLine()
+{
+    auto *editor = currentEditor();
+    if (!editor)
+        return;
+    bool ok = false;
+    const int line = QInputDialog::getInt(
+        this, tr("Go to Line"), tr("Line:"), editor->textCursor().blockNumber() + 1, 1,
+        editor->document()->blockCount(), 1, &ok);
+    if (ok)
+        editor->gotoLine(line);
 }
 
 void MainWindow::updateCursorPosition()

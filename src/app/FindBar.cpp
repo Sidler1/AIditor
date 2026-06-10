@@ -1,0 +1,130 @@
+#include "FindBar.h"
+
+#include <QHBoxLayout>
+#include <QIcon>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+FindBar::FindBar(QWidget *parent)
+    : QWidget(parent)
+    , m_find(new QLineEdit(this))
+    , m_replace(new QLineEdit(this))
+    , m_caseButton(new QToolButton(this))
+    , m_matches(new QLabel(this))
+    , m_replaceRow(new QWidget(this))
+{
+    setObjectName(QStringLiteral("findBar"));
+
+    m_find->setPlaceholderText(tr("Find"));
+    m_find->setClearButtonEnabled(true);
+    m_replace->setPlaceholderText(tr("Replace"));
+
+    m_caseButton->setText(QStringLiteral("Aa"));
+    m_caseButton->setCheckable(true);
+    m_caseButton->setToolTip(tr("Match case"));
+
+    auto *previousButton = new QToolButton(this);
+    previousButton->setIcon(QIcon(QStringLiteral(":/theme/icons/arrow-up.svg")));
+    previousButton->setToolTip(tr("Previous match (Shift+F3)"));
+    auto *nextButton = new QToolButton(this);
+    nextButton->setIcon(QIcon(QStringLiteral(":/theme/icons/arrow-down.svg")));
+    nextButton->setToolTip(tr("Next match (F3)"));
+    auto *closeButton = new QToolButton(this);
+    closeButton->setIcon(QIcon(QStringLiteral(":/theme/icons/close.svg")));
+    closeButton->setToolTip(tr("Close (Escape)"));
+    const QSize iconSize(12, 12);
+    previousButton->setIconSize(iconSize);
+    nextButton->setIconSize(iconSize);
+    closeButton->setIconSize(iconSize);
+
+    m_matches->setObjectName(QStringLiteral("findMatches"));
+    m_matches->setMinimumWidth(90);
+
+    auto *findRow = new QHBoxLayout;
+    findRow->setContentsMargins(0, 0, 0, 0);
+    findRow->setSpacing(6);
+    findRow->addWidget(m_find, 1);
+    findRow->addWidget(m_caseButton);
+    findRow->addWidget(previousButton);
+    findRow->addWidget(nextButton);
+    findRow->addWidget(m_matches);
+    findRow->addWidget(closeButton);
+
+    auto *replaceButton = new QPushButton(tr("Replace"), m_replaceRow);
+    auto *replaceAllButton = new QPushButton(tr("Replace All"), m_replaceRow);
+    auto *replaceLayout = new QHBoxLayout(m_replaceRow);
+    replaceLayout->setContentsMargins(0, 0, 0, 0);
+    replaceLayout->setSpacing(6);
+    replaceLayout->addWidget(m_replace, 1);
+    replaceLayout->addWidget(replaceButton);
+    replaceLayout->addWidget(replaceAllButton);
+
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(8, 6, 8, 6);
+    layout->setSpacing(6);
+    layout->addLayout(findRow);
+    layout->addWidget(m_replaceRow);
+
+    const auto emitSearchChanged = [this] {
+        emit searchChanged(m_find->text(), m_caseButton->isChecked());
+    };
+    connect(m_find, &QLineEdit::textChanged, this, emitSearchChanged);
+    connect(m_caseButton, &QToolButton::toggled, this, emitSearchChanged);
+    connect(m_find, &QLineEdit::returnPressed, this, [this] { emit findRequested(false); });
+    connect(previousButton, &QToolButton::clicked, this,
+            [this] { emit findRequested(true); });
+    connect(nextButton, &QToolButton::clicked, this, [this] { emit findRequested(false); });
+    connect(closeButton, &QToolButton::clicked, this, &FindBar::closeRequested);
+    connect(m_replace, &QLineEdit::returnPressed, this,
+            [this] { emit replaceRequested(m_replace->text()); });
+    connect(replaceButton, &QPushButton::clicked, this,
+            [this] { emit replaceRequested(m_replace->text()); });
+    connect(replaceAllButton, &QPushButton::clicked, this,
+            [this] { emit replaceAllRequested(m_replace->text()); });
+
+    setMatchCount(-1);
+}
+
+QString FindBar::searchTerm() const
+{
+    return m_find->text();
+}
+
+bool FindBar::caseSensitive() const
+{
+    return m_caseButton->isChecked();
+}
+
+void FindBar::open(bool withReplace, const QString &initialText)
+{
+    m_replaceRow->setVisible(withReplace);
+    show();
+    if (!initialText.isEmpty())
+        m_find->setText(initialText);
+    m_find->selectAll();
+    m_find->setFocus();
+    emit searchChanged(m_find->text(), m_caseButton->isChecked());
+}
+
+void FindBar::setMatchCount(int count)
+{
+    if (count < 0 || m_find->text().isEmpty())
+        m_matches->setText(QString());
+    else if (count == 0)
+        m_matches->setText(tr("No results"));
+    else
+        m_matches->setText(count == 1 ? tr("1 match") : tr("%1 matches").arg(count));
+}
+
+void FindBar::keyPressEvent(QKeyEvent *event)
+{
+    if (event->key() == Qt::Key_Escape) {
+        emit closeRequested();
+        return;
+    }
+    QWidget::keyPressEvent(event);
+}
