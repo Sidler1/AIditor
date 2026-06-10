@@ -6,6 +6,7 @@ stdin/stdout. Python stdlib only.
 """
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -75,9 +76,12 @@ def run_claude(request_id, prompt, context):
         "--include-partial-messages",
         "--verbose",
     ]
+    # Run claude inside the open project so it can act on project files
+    # (the sandbox restricts filesystem access to exactly that).
+    cwd = os.environ.get("AIDITOR_PROJECT_ROOT") or None
     try:
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True)
+                                stderr=subprocess.PIPE, text=True, cwd=cwd)
     except OSError as exc:
         respond(request_id, error={"code": -32000, "message": f"Failed to start claude: {exc}"})
         return

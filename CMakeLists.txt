@@ -15,6 +15,8 @@ qt_add_executable(AIditor
     src/app/FileTreeDock.h
     src/app/MainWindow.cpp
     src/app/MainWindow.h
+    src/app/SettingsDialog.cpp
+    src/app/SettingsDialog.h
     src/editor/EditorWidget.cpp
     src/editor/EditorWidget.h
     src/editor/Language.cpp
@@ -28,6 +30,8 @@ qt_add_executable(AIditor
     src/plugins/PluginManifest.h
     src/plugins/PluginProcess.cpp
     src/plugins/PluginProcess.h
+    src/plugins/PluginSandbox.cpp
+    src/plugins/PluginSandbox.h
 )
 
 target_include_directories(AIditor PRIVATE src)

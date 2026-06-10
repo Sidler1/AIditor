@@ -15,6 +15,8 @@ struct PluginManifest {
     QStringList command;      // argv; argv[0] is resolved via PATH
     QStringList capabilities; // e.g. "assistant"
     QStringList permissions;  // e.g. "editor.read", "editor.write", "ui"
+    QStringList sandboxPaths; // extra paths ("~" ok, ":ro" suffix = read-only)
+    bool network = false;     // sandbox grants network access
 
     bool isValid() const { return !id.isEmpty() && !name.isEmpty() && !command.isEmpty(); }
 

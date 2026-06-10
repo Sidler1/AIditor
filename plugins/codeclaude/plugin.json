@@ -5,5 +5,12 @@
   "description": "Chat with Claude Code (the claude CLI) about your code. The active file is included as context.",
   "command": ["python3", "main.py"],
   "capabilities": ["assistant"],
-  "permissions": ["editor.read"]
+  "permissions": ["editor.read"],
+  "network": true,
+  "paths": [
+    "~/.claude",
+    "~/.claude.json",
+    "~/.local/bin:ro",
+    "~/.local/share/claude:ro"
+  ]
 }

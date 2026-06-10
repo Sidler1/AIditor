@@ -2,6 +2,7 @@
 
 #include "HostServices.h"
 #include "PluginProcess.h"
+#include "PluginSandbox.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -24,11 +25,23 @@ PluginHost::~PluginHost()
         plugin->stop();
 }
 
+QString PluginHost::installRoot()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+           + QStringLiteral("/AIditor/plugins");
+}
+
+const PluginManifest *PluginHost::manifestById(const QString &id) const
+{
+    const auto it = std::find_if(m_manifests.cbegin(), m_manifests.cend(),
+                                 [&id](const PluginManifest &m) { return m.id == id; });
+    return it == m_manifests.cend() ? nullptr : &*it;
+}
+
 QStringList PluginHost::searchPaths()
 {
     QStringList dirs;
-    dirs << QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
-                + QStringLiteral("/AIditor/plugins");
+    dirs << installRoot();
     const QString appDir = QCoreApplication::applicationDirPath();
     dirs << appDir + QStringLiteral("/plugins");
     // Covers running from a build directory inside the source tree.
@@ -70,21 +83,30 @@ bool PluginHost::startPlugin(const QString &id, QWidget *dialogParent)
 {
     if (m_running.contains(id))
         return true;
-    const auto it = std::find_if(m_manifests.cbegin(), m_manifests.cend(),
-                                 [&id](const PluginManifest &m) { return m.id == id; });
-    if (it == m_manifests.cend())
+    const PluginManifest *manifest = manifestById(id);
+    if (!manifest)
         return false;
-    if (!ensurePermissions(*it, dialogParent))
+    if (!ensurePermissions(*manifest, dialogParent))
         return false;
 
-    auto *plugin = new PluginProcess(*it, this);
+    auto *plugin = new PluginProcess(*manifest, this);
+    const QString projectRoot = m_services ? m_services->projectRootPath() : QString();
+    plugin->setProjectRoot(projectRoot);
+    if (PluginSandbox::available()) {
+        plugin->setLaunchCommand(
+            PluginSandbox::wrap(*manifest, projectRoot, PluginSandbox::userExtraPaths()));
+    } else {
+        qWarning("bwrap not found: plugin %s runs without filesystem sandboxing",
+                 qPrintable(id));
+    }
     connect(plugin, &PluginProcess::requestReceived, this,
             [this, plugin](const QJsonObject &message) { handleRequest(plugin, message); });
-    connect(plugin, &PluginProcess::started, plugin, [this, plugin] {
+    connect(plugin, &PluginProcess::started, plugin, [plugin] {
         plugin->sendNotification(
             QStringLiteral("host.initialize"),
             QJsonObject{
                 {QStringLiteral("hostVersion"), QCoreApplication::applicationVersion()},
+                {QStringLiteral("projectRoot"), plugin->projectRoot()},
                 {QStringLiteral("permissions"),
                  QJsonValue::fromVariant(plugin->manifest().permissions)}});
     });
@@ -108,31 +130,53 @@ void PluginHost::stopPlugin(const QString &id)
 
 bool PluginHost::ensurePermissions(const PluginManifest &manifest, QWidget *dialogParent)
 {
-    if (manifest.permissions.isEmpty())
+    // Everything the user is asked to approve, as one stable signature; a
+    // manifest change (new permission, path, or network) re-prompts.
+    QStringList grants = manifest.permissions;
+    for (const QString &path : manifest.sandboxPaths)
+        grants << QStringLiteral("path:") + path;
+    if (manifest.network)
+        grants << QStringLiteral("network");
+    if (grants.isEmpty())
         return true;
 
     QSettings settings;
     const QString key = QStringLiteral("plugins/%1/approvedPermissions").arg(manifest.id);
     const QStringList approved = settings.value(key).toStringList();
-    const bool allApproved =
-        std::all_of(manifest.permissions.cbegin(), manifest.permissions.cend(),
-                    [&approved](const QString &p) { return approved.contains(p); });
+    const bool allApproved = std::all_of(
+        grants.cbegin(), grants.cend(),
+        [&approved](const QString &grant) { return approved.contains(grant); });
     if (allApproved)
         return true;
 
     QStringList lines;
     for (const QString &permission : manifest.permissions)
         lines << QStringLiteral("•  ") + describePermission(permission);
+    for (const QString &entry : manifest.sandboxPaths) {
+        bool readOnly = false;
+        const QString path = PluginSandbox::expandPath(entry, &readOnly);
+        lines << tr("•  Access %1 (%2)")
+                     .arg(path, readOnly ? tr("read-only") : tr("read/write"));
+    }
+    if (manifest.network)
+        lines << tr("•  Access the network");
+
+    const QString sandboxNote =
+        PluginSandbox::available()
+            ? tr("The plugin runs sandboxed: besides the items above it can only "
+                 "access the open project folder and a private /tmp.")
+            : tr("WARNING: bubblewrap (bwrap) is not installed — the plugin will "
+                 "run WITHOUT filesystem sandboxing.");
+
     const auto choice = QMessageBox::question(
         dialogParent, tr("Enable %1?").arg(manifest.name),
-        tr("The plugin \"%1\" (%2) requests these permissions:\n\n%3\n\n"
-           "Allow and start the plugin?")
-            .arg(manifest.name, manifest.version, lines.join(QLatin1Char('\n'))),
+        tr("The plugin \"%1\" (%2) requests:\n\n%3\n\n%4\n\nAllow and start the plugin?")
+            .arg(manifest.name, manifest.version, lines.join(QLatin1Char('\n')), sandboxNote),
         QMessageBox::Yes | QMessageBox::Cancel);
     if (choice != QMessageBox::Yes)
         return false;
 
-    settings.setValue(key, manifest.permissions);
+    settings.setValue(key, grants);
     return true;
 }
 

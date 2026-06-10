@@ -24,6 +24,7 @@ public:
     int tabCount() const;
 
     // HostServices (plugin-facing editor access)
+    QString projectRootPath() const override;
     QString activeFilePath() const override;
     QString activeFileText() const override;
     QString selectedText() const override;
@@ -42,6 +43,8 @@ private slots:
     bool save();
     bool saveAs();
     void closeTab(int index);
+    void installPlugin();
+    void openSettings();
     void updateCursorPosition();
     void updateWindowTitle();
     void updateLanguageBox();
@@ -52,7 +55,7 @@ private:
     EditorWidget *currentEditor() const;
     EditorWidget *addEditorTab(const QString &path = {});
     bool maybeSave(EditorWidget *editor);
-    void setupPluginsMenu();
+    void rebuildPluginsMenu();
 
     QTabWidget *m_tabs;
     QLabel *m_cursorLabel;
@@ -60,5 +63,8 @@ private:
     FileTreeDock *m_fileTree;
     PluginHost *m_pluginHost;
     AssistantDock *m_assistant;
+    QMenu *m_pluginsMenu = nullptr;
+    QAction *m_actionInstallPlugin = nullptr;
     QHash<QString, QAction *> m_pluginActions;
+    QString m_projectRoot;
 };

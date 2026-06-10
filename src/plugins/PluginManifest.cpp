@@ -40,5 +40,7 @@ PluginManifest PluginManifest::fromFile(const QString &manifestPath)
     manifest.command = toStringList(obj.value(QStringLiteral("command")));
     manifest.capabilities = toStringList(obj.value(QStringLiteral("capabilities")));
     manifest.permissions = toStringList(obj.value(QStringLiteral("permissions")));
+    manifest.sandboxPaths = toStringList(obj.value(QStringLiteral("paths")));
+    manifest.network = obj.value(QStringLiteral("network")).toBool();
     return manifest;
 }

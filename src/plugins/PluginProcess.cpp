@@ -37,9 +37,14 @@ void PluginProcess::start()
         return;
     m_stopNotified = false;
     m_buffer.clear();
+    const QStringList argv = m_launchCommand.isEmpty() ? m_manifest.command : m_launchCommand;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    if (!m_projectRoot.isEmpty())
+        env.insert(QStringLiteral("AIDITOR_PROJECT_ROOT"), m_projectRoot);
+    m_process.setProcessEnvironment(env);
     m_process.setWorkingDirectory(m_manifest.directory);
-    m_process.setProgram(m_manifest.command.first());
-    m_process.setArguments(m_manifest.command.mid(1));
+    m_process.setProgram(argv.first());
+    m_process.setArguments(argv.mid(1));
     m_process.start();
 }
 

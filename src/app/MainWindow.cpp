@@ -2,6 +2,7 @@
 
 #include "AssistantDock.h"
 #include "FileTreeDock.h"
+#include "SettingsDialog.h"
 #include "editor/EditorWidget.h"
 #include "editor/Language.h"
 #include "plugins/PluginHost.h"
@@ -10,13 +11,39 @@
 
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QStatusBar>
+#include <QStyle>
 #include <QTabWidget>
+#include <QToolBar>
+
+namespace {
+
+bool copyRecursively(const QString &source, const QString &destination)
+{
+    if (!QDir().mkpath(destination))
+        return false;
+    const QDir sourceDir(source);
+    const QFileInfoList entries =
+        sourceDir.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QFileInfo &entry : entries) {
+        const QString target = destination + QLatin1Char('/') + entry.fileName();
+        if (entry.isDir()) {
+            if (!copyRecursively(entry.absoluteFilePath(), target))
+                return false;
+        } else if (!QFile::copy(entry.absoluteFilePath(), target)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -43,28 +70,95 @@ MainWindow::MainWindow(QWidget *parent)
     m_fileTree->hide();
     connect(m_fileTree, &FileTreeDock::fileActivated, this, &MainWindow::openFile);
 
+    const auto themeIcon = [this](const char *name, QStyle::StandardPixmap fallback) {
+        return QIcon::fromTheme(QLatin1String(name), style()->standardIcon(fallback));
+    };
+
+    auto *actionNew = new QAction(themeIcon("document-new", QStyle::SP_FileIcon),
+                                  tr("&New"), this);
+    actionNew->setShortcut(QKeySequence::New);
+    connect(actionNew, &QAction::triggered, this, &MainWindow::newFile);
+
+    auto *actionOpen = new QAction(themeIcon("document-open", QStyle::SP_DialogOpenButton),
+                                   tr("&Open…"), this);
+    actionOpen->setShortcut(QKeySequence::Open);
+    connect(actionOpen, &QAction::triggered, this, &MainWindow::open);
+
+    auto *actionOpenFolder = new QAction(themeIcon("folder-open", QStyle::SP_DirOpenIcon),
+                                         tr("Open &Folder…"), this);
+    actionOpenFolder->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+O")));
+    connect(actionOpenFolder, &QAction::triggered, this, &MainWindow::openFolder);
+
+    auto *actionSave = new QAction(themeIcon("document-save", QStyle::SP_DialogSaveButton),
+                                   tr("&Save"), this);
+    actionSave->setShortcut(QKeySequence::Save);
+    connect(actionSave, &QAction::triggered, this, &MainWindow::save);
+
+    auto *actionSaveAs = new QAction(tr("Save &As…"), this);
+    actionSaveAs->setShortcut(QKeySequence::SaveAs);
+    connect(actionSaveAs, &QAction::triggered, this, &MainWindow::saveAs);
+
+    auto *actionCloseTab = new QAction(tr("&Close Tab"), this);
+    actionCloseTab->setShortcut(QKeySequence::Close);
+    connect(actionCloseTab, &QAction::triggered, this,
+            [this] { closeTab(m_tabs->currentIndex()); });
+
+    auto *actionSettings = new QAction(
+        themeIcon("preferences-system", QStyle::SP_FileDialogDetailedView),
+        tr("Se&ttings…"), this);
+    actionSettings->setShortcut(QKeySequence::Preferences);
+    connect(actionSettings, &QAction::triggered, this, &MainWindow::openSettings);
+
+    auto *actionQuit = new QAction(tr("&Quit"), this);
+    actionQuit->setShortcut(QKeySequence::Quit);
+    connect(actionQuit, &QAction::triggered, this, &QWidget::close);
+
+    m_actionInstallPlugin = new QAction(
+        themeIcon("list-add", QStyle::SP_FileDialogNewFolder), tr("&Install Plugin…"), this);
+    connect(m_actionInstallPlugin, &QAction::triggered, this, &MainWindow::installPlugin);
+
     auto *fileMenu = menuBar()->addMenu(tr("&File"));
-    fileMenu->addAction(tr("&New"), QKeySequence::New, this, &MainWindow::newFile);
-    fileMenu->addAction(tr("&Open…"), QKeySequence::Open, this, &MainWindow::open);
-    fileMenu->addAction(tr("Open &Folder…"), QKeySequence(QStringLiteral("Ctrl+Shift+O")),
-                        this, &MainWindow::openFolder);
-    fileMenu->addAction(tr("&Save"), QKeySequence::Save, this, &MainWindow::save);
-    fileMenu->addAction(tr("Save &As…"), QKeySequence::SaveAs, this, &MainWindow::saveAs);
+    fileMenu->addActions({actionNew, actionOpen, actionOpenFolder, actionSave, actionSaveAs});
     fileMenu->addSeparator();
-    fileMenu->addAction(tr("&Close Tab"), QKeySequence::Close, this,
-                        [this] { closeTab(m_tabs->currentIndex()); });
-    fileMenu->addAction(tr("&Quit"), QKeySequence::Quit, this, &QWidget::close);
+    fileMenu->addAction(actionCloseTab);
+    fileMenu->addSeparator();
+    fileMenu->addAction(actionSettings);
+    fileMenu->addAction(actionQuit);
 
     m_pluginHost->discoverPlugins();
     m_assistant = new AssistantDock(m_pluginHost, this);
     addDockWidget(Qt::RightDockWidgetArea, m_assistant);
     m_assistant->hide();
 
-    auto *viewMenu = menuBar()->addMenu(tr("&View"));
-    viewMenu->addAction(m_fileTree->toggleViewAction());
-    viewMenu->addAction(m_assistant->toggleViewAction());
+    QAction *explorerToggle = m_fileTree->toggleViewAction();
+    explorerToggle->setIcon(themeIcon("view-list-tree", QStyle::SP_DirIcon));
+    QAction *assistantToggle = m_assistant->toggleViewAction();
+    assistantToggle->setIcon(
+        themeIcon("chat-message-new", QStyle::SP_MessageBoxInformation));
 
-    setupPluginsMenu();
+    auto *viewMenu = menuBar()->addMenu(tr("&View"));
+    viewMenu->addAction(explorerToggle);
+    viewMenu->addAction(assistantToggle);
+
+    m_pluginsMenu = menuBar()->addMenu(tr("&Plugins"));
+    connect(m_pluginHost, &PluginHost::pluginStopped, this, [this](PluginProcess *plugin) {
+        if (QAction *action = m_pluginActions.value(plugin->manifest().id)) {
+            const QSignalBlocker blocker(action);
+            action->setChecked(false);
+        }
+    });
+    rebuildPluginsMenu();
+
+    auto *toolbar = addToolBar(tr("Main"));
+    toolbar->setObjectName(QStringLiteral("MainToolbar"));
+    toolbar->setMovable(false);
+    toolbar->addActions({actionNew, actionOpen, actionOpenFolder, actionSave});
+    toolbar->addSeparator();
+    toolbar->addAction(explorerToggle);
+    toolbar->addAction(assistantToggle);
+    toolbar->addSeparator();
+    toolbar->addAction(m_actionInstallPlugin);
+    toolbar->addAction(actionSettings);
 
     for (const Language &lang : LanguageRegistry::instance().all())
         m_languageBox->addItem(lang.name, lang.id);
@@ -88,18 +182,26 @@ int MainWindow::tabCount() const
     return m_tabs->count();
 }
 
-void MainWindow::setupPluginsMenu()
+void MainWindow::rebuildPluginsMenu()
 {
-    auto *menu = menuBar()->addMenu(tr("&Plugins"));
+    m_pluginsMenu->clear();
+    m_pluginActions.clear();
+    m_pluginsMenu->addAction(m_actionInstallPlugin);
+    m_pluginsMenu->addSeparator();
+
     const QList<PluginManifest> manifests = m_pluginHost->available();
     if (manifests.isEmpty()) {
-        menu->addAction(tr("No plugins found"))->setEnabled(false);
+        m_pluginsMenu->addAction(tr("No plugins found"))->setEnabled(false);
         return;
     }
     for (const PluginManifest &manifest : manifests) {
-        QAction *action = menu->addAction(manifest.name);
+        QAction *action = m_pluginsMenu->addAction(manifest.name);
         action->setCheckable(true);
         action->setToolTip(manifest.description);
+        {
+            const QSignalBlocker blocker(action);
+            action->setChecked(m_pluginHost->runningPlugin(manifest.id) != nullptr);
+        }
         m_pluginActions.insert(manifest.id, action);
         connect(action, &QAction::toggled, this, [this, id = manifest.id, action](bool on) {
             if (on) {
@@ -112,12 +214,57 @@ void MainWindow::setupPluginsMenu()
             }
         });
     }
-    connect(m_pluginHost, &PluginHost::pluginStopped, this, [this](PluginProcess *plugin) {
-        if (QAction *action = m_pluginActions.value(plugin->manifest().id)) {
-            const QSignalBlocker blocker(action);
-            action->setChecked(false);
-        }
-    });
+}
+
+void MainWindow::installPlugin()
+{
+    const QString source = QFileDialog::getExistingDirectory(
+        this, tr("Select Plugin Folder (contains plugin.json)"));
+    if (source.isEmpty())
+        return;
+
+    const PluginManifest manifest =
+        PluginManifest::fromFile(source + QStringLiteral("/plugin.json"));
+    if (!manifest.isValid()) {
+        QMessageBox::warning(this, tr("AIditor"),
+                             tr("\"%1\" does not contain a valid plugin.json.").arg(source));
+        return;
+    }
+
+    const QString destination = PluginHost::installRoot() + QLatin1Char('/') + manifest.id;
+    if (QDir(destination).exists()) {
+        const auto choice = QMessageBox::question(
+            this, tr("AIditor"),
+            tr("Plugin \"%1\" is already installed. Replace it?").arg(manifest.name));
+        if (choice != QMessageBox::Yes)
+            return;
+        m_pluginHost->stopPlugin(manifest.id);
+        QDir(destination).removeRecursively();
+    }
+
+    QDir().mkpath(PluginHost::installRoot());
+    if (!copyRecursively(source, destination)) {
+        QMessageBox::warning(this, tr("AIditor"),
+                             tr("Could not copy the plugin to \"%1\".").arg(destination));
+        QDir(destination).removeRecursively();
+        return;
+    }
+
+    m_pluginHost->discoverPlugins();
+    rebuildPluginsMenu();
+    statusBar()->showMessage(
+        tr("Installed plugin %1 %2").arg(manifest.name, manifest.version), 5000);
+}
+
+void MainWindow::openSettings()
+{
+    SettingsDialog dialog(this);
+    dialog.exec();
+}
+
+QString MainWindow::projectRootPath() const
+{
+    return m_projectRoot;
 }
 
 QString MainWindow::activeFilePath() const
@@ -169,6 +316,7 @@ void MainWindow::openFolder()
     const QString path = QFileDialog::getExistingDirectory(this, tr("Open Folder"));
     if (path.isEmpty())
         return;
+    m_projectRoot = path;
     m_fileTree->setRootPath(path);
     m_fileTree->show();
 }

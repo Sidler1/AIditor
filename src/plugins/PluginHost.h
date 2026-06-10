@@ -20,7 +20,10 @@ public:
     ~PluginHost() override;
 
     static QStringList searchPaths();
+    // Where "Install Plugin…" copies plugins to (first search path).
+    static QString installRoot();
     void discoverPlugins();
+    const PluginManifest *manifestById(const QString &id) const;
 
     const QList<PluginManifest> &available() const { return m_manifests; }
     QList<PluginProcess *> runningPlugins() const { return m_running.values(); }

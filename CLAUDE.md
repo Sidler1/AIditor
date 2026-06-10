@@ -26,17 +26,18 @@ Layout under `src/`:
   - `SyntaxHighlighter` — generic `QSyntaxHighlighter` driven by a `Language`. Single-line regex rules run in order (later rules overwrite, comments last); multi-line constructs (block comments, docstrings, template literals) use `BlockRule`s with the block-state encoding the active rule index. Colors are two fixed light/dark schemes pending real theme support.
 
 - `src/plugins/` — out-of-process plugin system. Plugins are directories with a `plugin.json` manifest (id, command argv, capabilities, permissions); the host runs the command (cwd = plugin dir) and speaks **newline-delimited JSON-RPC 2.0 over stdin/stdout** (stderr passes through to the app log). This was chosen over native `.so` plugins for process isolation and language-agnosticism, and over an embedded JS runtime for now (that comes later for VSCode extension compat).
-  - `PluginHost` — discovery (searches `~/.config/AIditor/plugins`, `<appdir>/plugins`, `<appdir>/../plugins`, `./plugins`, `$AIDITOR_PLUGIN_PATH`), lifecycle, and the permission-gated host API (`editor.activeFile` ← `editor.read`, `editor.insert` ← `editor.write`, `ui.message` ← `ui`). Manifest permissions are user-approved on first start (persisted via QSettings); adding a host API method means adding it to the `requiredPermission` table + dispatch in `handleRequest`.
+  - `PluginHost` — discovery (searches `~/.config/AIditor/plugins`, `<appdir>/plugins`, `<appdir>/../plugins`, `./plugins`, `$AIDITOR_PLUGIN_PATH`), lifecycle, and the permission-gated host API (`editor.activeFile` ← `editor.read`, `editor.insert` ← `editor.write`, `ui.message` ← `ui`). All manifest grants (API permissions, paths, network) are user-approved on first start as one signature (persisted via QSettings — a manifest change re-prompts); adding a host API method means adding it to the `requiredPermission` table + dispatch in `handleRequest`.
+  - `PluginSandbox` — wraps plugin commands in bubblewrap (`bwrap`). Default visibility: system dirs read-only, a **private** `/tmp`, an empty tmpfs home, the plugin dir read-only, the open project folder read/write. Extras come from the manifest `"paths"` array (`~` expansion, `:ro` suffix = read-only; CodeClaude e.g. needs `~/.claude` and the claude binary paths) and from user-added paths in Settings; network only with `"network": true`. Mount order matters: project (rw) before plugin dir (ro) so ro wins when nested. The project root is passed via `$AIDITOR_PROJECT_ROOT` and `host.initialize`; plugins capture it at start (open a folder before starting a plugin). Falls back to unsandboxed with a dialog warning if bwrap is missing. Debug with `AIditor --print-sandbox <id>` (prints launch argv, one arg per line).
   - `PluginProcess` — one running plugin: QProcess + JSON-RPC framing/correlation. Pending request handlers are failed when the process dies, so callers never hang.
   - `HostServices` — abstract editor-access interface, implemented by `MainWindow`.
 - The Assistant dock (`src/app/AssistantDock`) serves any running plugin with the `assistant` capability: host sends `assistant.prompt` requests; the plugin streams `assistant.delta` notifications (`{"for": <request id>, "text": ...}`) and resolves the request with the full text.
 - `plugins/codeclaude/` — reference assistant plugin (Python stdlib only) wrapping `claude -p --output-format stream-json`. Includes the active file/selection as context (hence `editor.read`).
 
+- App shell UI: a main toolbar (file actions, dock toggles, Install Plugin, Settings), the Plugins menu (enable/disable + "Install Plugin…", which copies a plugin folder to `PluginHost::installRoot()` and rebuilds the menu), and `SettingsDialog` (sandbox info + user-granted extra paths).
+
 `./cmake-build-debug/AIditor --list-plugins` prints discovered plugins and exits — useful for debugging discovery headlessly.
 
-Security model honesty: permissions gate the *host API* only; plugin processes are not OS-sandboxed yet. Sandboxing (e.g. bubblewrap) is future work — keep it in mind when extending the API.
-
-Still open: text buffer data structure (custom replacement for QPlainTextEdit), JS runtime for VSCode extension compat, plugin OS sandboxing, theme loading.
+Still open: text buffer data structure (custom replacement for QPlainTextEdit), JS runtime for VSCode extension compat, theme loading, restarting plugins when the project folder changes.
 
 Use Qt palette colors (not hardcoded colors) in custom painting — this keeps the path to VSCode theme support clean.
 

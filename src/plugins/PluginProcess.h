@@ -25,6 +25,11 @@ public:
     const PluginManifest &manifest() const { return m_manifest; }
     bool isRunning() const { return m_process.state() == QProcess::Running; }
 
+    // Overrides the manifest command (e.g. with a sandbox-wrapped argv).
+    void setLaunchCommand(const QStringList &argv) { m_launchCommand = argv; }
+    void setProjectRoot(const QString &path) { m_projectRoot = path; }
+    QString projectRoot() const { return m_projectRoot; }
+
     void start();
     void stop();
 
@@ -49,6 +54,8 @@ private:
     void notifyStopped();
 
     PluginManifest m_manifest;
+    QStringList m_launchCommand;
+    QString m_projectRoot;
     QProcess m_process;
     QByteArray m_buffer;
     qint64 m_nextId = 1;

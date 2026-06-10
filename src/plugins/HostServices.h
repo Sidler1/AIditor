@@ -8,6 +8,7 @@ class HostServices {
 public:
     virtual ~HostServices() = default;
 
+    virtual QString projectRootPath() const = 0;
     virtual QString activeFilePath() const = 0;
     virtual QString activeFileText() const = 0;
     virtual QString selectedText() const = 0;
