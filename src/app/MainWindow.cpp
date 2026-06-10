@@ -332,14 +332,15 @@ MainWindow::MainWindow(QWidget *parent)
     m_eolButton->setPopupMode(QToolButton::InstantPopup);
     m_eolButton->setToolTip(tr("Line endings (applied on next save)"));
     auto *eolMenu = new QMenu(m_eolButton);
+    // Only dirty the document when the line ending actually flips.
     eolMenu->addAction(QStringLiteral("LF"), this, [this] {
-        if (auto *editor = currentEditor()) {
+        if (auto *editor = currentEditor(); editor && editor->crlfLineEndings()) {
             editor->setCrlfLineEndings(false);
             editor->document()->setModified(true);
         }
     });
     eolMenu->addAction(QStringLiteral("CRLF"), this, [this] {
-        if (auto *editor = currentEditor()) {
+        if (auto *editor = currentEditor(); editor && !editor->crlfLineEndings()) {
             editor->setCrlfLineEndings(true);
             editor->document()->setModified(true);
         }
