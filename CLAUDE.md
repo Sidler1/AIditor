@@ -38,6 +38,16 @@ Layout under `src/`:
 - Editor settings (`editor/fontFamily`, `editor/fontSize`, `editor/tabWidth` in QSettings) are read by `EditorWidget` on construction (defaults via `SettingsDialog::editorFont()`) and re-applied to open editors by `MainWindow::applyEditorSettings()` after the Settings dialog (two-pane: Appearance / Plugins) is accepted.
 - Feature planning lives in `ROADMAP.md` — check items off as they land.
 
+## Project agents (`.claude/agents/`)
+
+Specialist agents exist for the recurring kinds of work — delegate to them instead of doing it inline:
+- `ui-designer` — implements ALL visual work (theming, QSS, layout, icons); never hardcode colors in C++.
+- `modern-ui-researcher` — researches how VSCode/Zed/JetBrains solve a UI feature *before* designing it; produces a spec for ui-designer.
+- `security-auditor` — reviews plugin/sandbox/host-API/privacy changes (report-only); run it before adding host API methods or loosening sandbox rules.
+- `performance-auditor` — reviews keystroke/paint/open/startup hot paths (report-only); run it on anything touching EditorWidget or the highlighter.
+- `bug-hunter` — adversarial correctness review of a diff or subsystem (report-only); run it after landing a feature series.
+- `build-doctor` — diagnoses and fixes build breaks and runtime crashes (may edit code).
+
 Headless debug flags: `--list-plugins` (discovery), `--print-sandbox <id>` (launch argv), `--run-plugin <id>` (start a plugin + JSON-RPC round trip), `--screenshot <path>` (render the window to a PNG for UI review; positional files open first).
 
 Still open: text buffer data structure (custom replacement for QPlainTextEdit), JS runtime for VSCode extension compat, theme loading, restarting plugins when the project folder changes.
