@@ -3,7 +3,7 @@
 Goals (from CLAUDE.md): fast, no built-in AI (plugins only), privacy & security first,
 VSCode ecosystem compatibility long-term. Dark theme (Dracula) is the default look.
 
-## v0.2 — "A real editor" (must-haves, in progress)
+## v0.2 — "A real editor" — ✅ complete
 
 - [x] Find & Replace in file (Ctrl+F / Ctrl+H), Go to Line (Ctrl+G)
 - [x] Edit menu: Undo/Redo/Cut/Copy/Paste/Select All
@@ -12,7 +12,7 @@ VSCode ecosystem compatibility long-term. Dark theme (Dracula) is the default lo
 - [x] Session restore: last folder, open tabs, window geometry
 - [x] Recent Files / Recent Folders menu
 - [x] Drag & drop files onto the window to open
-- [ ] Word-wrap toggle; line-ending (LF/CRLF) and encoding shown in the status bar
+- [x] Word-wrap toggle; line-ending (LF/CRLF) and encoding shown in the status bar
 - [x] Editor appearance settings (font, size, tab width) applied live
 - [x] Dracula default dark theme
 

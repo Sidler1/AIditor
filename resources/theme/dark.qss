@@ -258,19 +258,49 @@ QStatusBar::item {
 
 QStatusBar QLabel {
     color: #9a9db2;
-    padding: 0 6px;
+    font-size: 12px;
+    padding: 1px 6px;
 }
 
 QStatusBar QComboBox {
     background: transparent;
     border: 1px solid transparent;
+    border-radius: 4px;
     color: #9a9db2;
+    font-size: 12px;
     padding: 1px 6px;
 }
 
 QStatusBar QComboBox:hover {
     background: #2b2d3a;
     color: #e8e8e2;
+}
+
+QToolButton#statusEolButton {
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    color: #9a9db2;
+    font-size: 12px;
+    padding: 2px 8px;
+}
+
+QToolButton#statusEolButton:hover {
+    background: #2b2d3a;
+    color: #e8e8e2;
+}
+
+QToolButton#statusEolButton:pressed {
+    background: #313445;
+}
+
+QToolButton#statusEolButton:disabled {
+    color: #5a5d72;
+}
+
+QToolButton#statusEolButton::menu-indicator {
+    image: none;
+    width: 0;
 }
 
 /* ---------- Inputs ---------- */

@@ -71,7 +71,7 @@ EditorWidget::EditorWidget(QWidget *parent)
     setFont(editorFont);
     setTabStopDistance(settings.value(QStringLiteral("editor/tabWidth"), 4).toInt()
                        * fontMetrics().horizontalAdvance(QLatin1Char(' ')));
-    setLineWrapMode(QPlainTextEdit::NoWrap);
+    setWordWrap(settings.value(QStringLiteral("editor/wordWrap"), false).toBool());
 
     connect(this, &QPlainTextEdit::blockCountChanged,
             this, &EditorWidget::updateLineNumberAreaWidth);
@@ -214,7 +214,7 @@ void EditorWidget::handleExternalChange()
     watchCurrentFile(); // atomic replace = new inode, re-arm the watch
 
     QFile file(m_filePath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+    if (!file.open(QIODevice::ReadOnly))
         return;
     const QByteArray onDisk = file.readAll();
     if (onDisk == m_diskContent)
@@ -231,12 +231,15 @@ void EditorWidget::handleExternalChange()
 void EditorWidget::reloadFromDisk()
 {
     QFile file(m_filePath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+    if (!file.open(QIODevice::ReadOnly))
         return;
     const int cursorPosition = textCursor().position();
     const int scrollValue = verticalScrollBar()->value();
     m_diskContent = file.readAll();
-    setPlainText(QString::fromUtf8(m_diskContent));
+    setCrlfLineEndings(m_diskContent.contains("\r\n"));
+    QString text = QString::fromUtf8(m_diskContent);
+    text.replace(QLatin1String("\r\n"), QLatin1String("\n"));
+    setPlainText(text);
     QTextCursor cursor = textCursor();
     cursor.setPosition(qMin(cursorPosition, qMax(0, document()->characterCount() - 1)));
     setTextCursor(cursor);
@@ -271,13 +274,29 @@ void EditorWidget::setLanguage(const Language *language)
 bool EditorWidget::loadFile(const QString &path)
 {
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+    if (!file.open(QIODevice::ReadOnly))
         return false;
     m_diskContent = file.readAll();
-    setPlainText(QString::fromUtf8(m_diskContent));
+    setCrlfLineEndings(m_diskContent.contains("\r\n"));
+    QString text = QString::fromUtf8(m_diskContent);
+    text.replace(QLatin1String("\r\n"), QLatin1String("\n"));
+    setPlainText(text);
     document()->setModified(false);
     setFilePath(QFileInfo(path).absoluteFilePath());
     return true;
+}
+
+void EditorWidget::setCrlfLineEndings(bool crlf)
+{
+    if (m_crlf == crlf)
+        return;
+    m_crlf = crlf;
+    emit lineEndingChanged(m_crlf);
+}
+
+void EditorWidget::setWordWrap(bool enabled)
+{
+    setLineWrapMode(enabled ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
 }
 
 bool EditorWidget::saveFile(const QString &path)
@@ -287,9 +306,11 @@ bool EditorWidget::saveFile(const QString &path)
         return false;
 
     QSaveFile file(target);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
+    if (!file.open(QIODevice::WriteOnly))
         return false;
-    const QByteArray content = toPlainText().toUtf8();
+    QByteArray content = toPlainText().toUtf8();
+    if (m_crlf)
+        content.replace('\n', "\r\n");
     file.write(content);
     if (!file.commit())
         return false;

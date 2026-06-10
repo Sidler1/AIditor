@@ -27,6 +27,11 @@ public:
     // Re-reads the file, preserving cursor and scroll position.
     void reloadFromDisk();
 
+    // Line endings are detected on load and preserved on save (UTF-8 only).
+    bool crlfLineEndings() const { return m_crlf; }
+    void setCrlfLineEndings(bool crlf);
+    void setWordWrap(bool enabled);
+
     const Language *language() const { return m_language; }
     void setLanguage(const Language *language);
 
@@ -51,6 +56,7 @@ signals:
     void fileRemovedFromDisk();
     // File/folder drops are an app concern (open them), not a text insert.
     void urlsDropped(const QList<QUrl> &urls);
+    void lineEndingChanged(bool crlf);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -83,7 +89,8 @@ private:
     QList<QTextEdit::ExtraSelection> m_bracketSelections;
     QFileSystemWatcher *m_watcher;
     QTimer *m_externalChangeTimer;
-    // Content as last synced with disk; distinguishes real external edits
+    // Raw bytes as last synced with disk; distinguishes real external edits
     // from our own atomic saves and spurious watcher events.
     QByteArray m_diskContent;
+    bool m_crlf = false;
 };

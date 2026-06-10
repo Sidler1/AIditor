@@ -29,6 +29,7 @@
 #include <QTabBar>
 #include <QTabWidget>
 #include <QToolBar>
+#include <QToolButton>
 
 namespace {
 
@@ -106,6 +107,7 @@ MainWindow::MainWindow(QWidget *parent)
         updateWindowTitle();
         updateCursorPosition();
         updateLanguageBox();
+        updateEolButton();
         // Carry an open search over to the newly focused editor.
         if (auto *editor = currentEditor()) {
             editor->setSearchTerm(m_findBar->isVisible() ? m_findBar->searchTerm()
@@ -241,6 +243,19 @@ MainWindow::MainWindow(QWidget *parent)
     auto *viewMenu = menuBar()->addMenu(tr("&View"));
     viewMenu->addAction(explorerToggle);
     viewMenu->addAction(assistantToggle);
+    viewMenu->addSeparator();
+    auto *actionWordWrap = new QAction(tr("&Word Wrap"), this);
+    actionWordWrap->setCheckable(true);
+    actionWordWrap->setChecked(
+        QSettings().value(QStringLiteral("editor/wordWrap"), false).toBool());
+    connect(actionWordWrap, &QAction::toggled, this, [this](bool on) {
+        QSettings().setValue(QStringLiteral("editor/wordWrap"), on);
+        for (int i = 0; i < m_tabs->count(); ++i) {
+            if (auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i)))
+                editor->setWordWrap(on);
+        }
+    });
+    viewMenu->addAction(actionWordWrap);
 
     m_pluginsMenu = menuBar()->addMenu(tr("&Plugins"));
     connect(m_pluginHost, &PluginHost::pluginStarted, this, [this](PluginProcess *plugin) {
@@ -279,9 +294,34 @@ MainWindow::MainWindow(QWidget *parent)
         }
     });
 
+    m_eolButton = new QToolButton(this);
+    m_eolButton->setObjectName(QStringLiteral("statusEolButton"));
+    m_eolButton->setPopupMode(QToolButton::InstantPopup);
+    m_eolButton->setToolTip(tr("Line endings (applied on next save)"));
+    auto *eolMenu = new QMenu(m_eolButton);
+    eolMenu->addAction(QStringLiteral("LF"), this, [this] {
+        if (auto *editor = currentEditor()) {
+            editor->setCrlfLineEndings(false);
+            editor->document()->setModified(true);
+        }
+    });
+    eolMenu->addAction(QStringLiteral("CRLF"), this, [this] {
+        if (auto *editor = currentEditor()) {
+            editor->setCrlfLineEndings(true);
+            editor->document()->setModified(true);
+        }
+    });
+    m_eolButton->setMenu(eolMenu);
+
+    auto *encodingLabel = new QLabel(QStringLiteral("UTF-8"), this);
+    encodingLabel->setToolTip(tr("File encoding"));
+
     statusBar()->setSizeGripEnabled(false);
     statusBar()->addPermanentWidget(m_cursorLabel);
+    statusBar()->addPermanentWidget(encodingLabel);
+    statusBar()->addPermanentWidget(m_eolButton);
     statusBar()->addPermanentWidget(m_languageBox);
+    updateEolButton();
 
     setAcceptDrops(true);
 
@@ -614,6 +654,10 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
                                  6000);
     });
     connect(editor, &EditorWidget::urlsDropped, this, &MainWindow::openDroppedUrls);
+    connect(editor, &EditorWidget::lineEndingChanged, this, [this, editor] {
+        if (editor == currentEditor())
+            updateEolButton();
+    });
     connect(editor, &EditorWidget::externalChangeConflict, this, [this, editor] {
         m_tabs->setCurrentWidget(editor);
         const auto choice = QMessageBox::warning(
@@ -799,6 +843,14 @@ void MainWindow::updateWindowTitle()
     auto *editor = currentEditor();
     setWindowTitle(editor ? tr("%1 — AIditor").arg(tabTitle(editor))
                           : QStringLiteral("AIditor"));
+}
+
+void MainWindow::updateEolButton()
+{
+    auto *editor = currentEditor();
+    m_eolButton->setEnabled(editor != nullptr);
+    m_eolButton->setText(editor && editor->crlfLineEndings() ? QStringLiteral("CRLF")
+                                                             : QStringLiteral("LF"));
 }
 
 void MainWindow::updateLanguageBox()

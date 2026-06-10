@@ -8,6 +8,7 @@
 class QComboBox;
 class QLabel;
 class QTabWidget;
+class QToolButton;
 class AssistantDock;
 class EditorWidget;
 class FileTreeDock;
@@ -65,6 +66,7 @@ private slots:
     void updateCursorPosition();
     void updateWindowTitle();
     void updateLanguageBox();
+    void updateEolButton();
 
 private:
     static QString tabTitle(const EditorWidget *editor);
@@ -81,6 +83,7 @@ private:
     QTabWidget *m_tabs;
     FindBar *m_findBar = nullptr;
     QLabel *m_cursorLabel;
+    QToolButton *m_eolButton = nullptr;
     QComboBox *m_languageBox;
     FileTreeDock *m_fileTree;
     PluginHost *m_pluginHost;
