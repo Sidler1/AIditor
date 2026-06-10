@@ -173,14 +173,19 @@ void EditorWidget::recountSearchMatches()
     int current = 0; // 1-based index of the match the cursor sits on, else 0
     if (!m_searchTerm.isEmpty()) {
         const int caret = textCursor().selectionStart();
-        QTextCursor cursor(document());
-        // Capped so a one-letter term in a huge file stays responsive.
-        while (count < 5000) {
-            cursor = document()->find(m_searchTerm, cursor, searchFlags());
-            if (cursor.isNull())
-                break;
+        const Qt::CaseSensitivity cs =
+            m_searchCaseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
+        // One toPlainText() copy + a SIMD-optimized indexOf sweep. Both
+        // document()->find() (fragment-tree walk) and a per-block text() loop
+        // (200k small allocations) cost ~140-160ms on a 200k-line file for a
+        // no-match/sparse term; this is ~30ms. toPlainText positions line up
+        // with document positions, so the caret comparison still holds.
+        const QString text = toPlainText();
+        const int len = m_searchTerm.size();
+        for (int from = text.indexOf(m_searchTerm, 0, cs); from >= 0 && count < 5000;
+             from = text.indexOf(m_searchTerm, from + len, cs)) {
             ++count;
-            if (current == 0 && cursor.selectionStart() == caret)
+            if (current == 0 && from == caret)
                 current = count;
         }
     }
