@@ -7,6 +7,7 @@
 
 class QComboBox;
 class QLabel;
+class QStackedWidget;
 class QTabWidget;
 class QToolButton;
 class AssistantDock;
@@ -15,6 +16,7 @@ class FileTreeDock;
 class FindBar;
 class PluginHost;
 class PluginProcess;
+class WelcomeWidget;
 
 class MainWindow : public QMainWindow, public HostServices {
     Q_OBJECT
@@ -84,9 +86,13 @@ private:
     void recordRecent(const QString &key, const QString &path);
     void rebuildRecentMenus();
     void openDroppedUrls(const QList<QUrl> &urls);
-    void applyZoom(); // push m_zoom to every open editor
+    void openFolderPath(const QString &path); // shared folder-open logic
+    void updateCentralView();                 // welcome page vs tab stack
+    void applyZoom();                         // push m_zoom to every open editor
 
     QTabWidget *m_tabs;
+    QStackedWidget *m_centralStack = nullptr;
+    WelcomeWidget *m_welcome = nullptr;
     FindBar *m_findBar = nullptr;
     QToolButton *m_cursorButton;
     QLabel *m_readOnlyLabel = nullptr;

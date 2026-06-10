@@ -193,8 +193,8 @@ int main(int argc, char *argv[])
         window.openFile(path);
     if (parser.positionalArguments().isEmpty())
         window.restoreSession();
-    if (window.tabCount() == 0)
-        window.newFile();
+    // No forced empty tab: with nothing to open/restore the window shows its
+    // welcome page (quick actions + recent files/folders).
     if (parser.isSet(screenshotOption)) {
         window.showAllPanels(QDir::currentPath());
         window.openFindForScreenshot(QStringLiteral("QString"));

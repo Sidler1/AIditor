@@ -4,6 +4,7 @@
 #include "FileTreeDock.h"
 #include "FindBar.h"
 #include "SettingsDialog.h"
+#include "WelcomeWidget.h"
 #include "editor/EditorWidget.h"
 #include "editor/Language.h"
 #include "plugins/PluginHost.h"
@@ -25,6 +26,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
+#include <QStackedWidget>
 #include <QStatusBar>
 #include <QStyle>
 #include <QTabBar>
@@ -72,12 +74,28 @@ MainWindow::MainWindow(QWidget *parent)
 
     m_findBar = new FindBar(this);
     m_findBar->hide();
+
+    // The central area swaps between the welcome page (no tabs open) and the
+    // tab stack. The find bar sits above both.
+    m_welcome = new WelcomeWidget(this);
+    connect(m_welcome, &WelcomeWidget::newFileRequested, this, &MainWindow::newFile);
+    connect(m_welcome, &WelcomeWidget::openFileRequested, this, &MainWindow::open);
+    connect(m_welcome, &WelcomeWidget::openFolderRequested, this, &MainWindow::openFolder);
+    connect(m_welcome, &WelcomeWidget::recentFileChosen, this, &MainWindow::openFile);
+    connect(m_welcome, &WelcomeWidget::recentFolderChosen, this, [this](const QString &path) {
+        openFolderPath(path);
+    });
+
+    m_centralStack = new QStackedWidget(this);
+    m_centralStack->addWidget(m_welcome); // index 0
+    m_centralStack->addWidget(m_tabs);    // index 1
+
     auto *central = new QWidget(this);
     auto *centralLayout = new QVBoxLayout(central);
     centralLayout->setContentsMargins(0, 0, 0, 0);
     centralLayout->setSpacing(0);
     centralLayout->addWidget(m_findBar);
-    centralLayout->addWidget(m_tabs, 1);
+    centralLayout->addWidget(m_centralStack, 1);
     setCentralWidget(central);
 
     connect(m_findBar, &FindBar::searchChanged, this,
@@ -408,6 +426,7 @@ MainWindow::MainWindow(QWidget *parent)
     }
     updateWindowTitle();
     updateLanguageBox();
+    updateCentralView(); // welcome page until a tab is opened/restored
 
     // Restore plugins the user had enabled last session.
     m_pluginHost->startEnabledPlugins(this);
@@ -580,6 +599,18 @@ void MainWindow::newFile()
     addEditorTab();
 }
 
+void MainWindow::updateCentralView()
+{
+    const bool hasTabs = m_tabs->count() > 0;
+    if (!hasTabs) {
+        m_welcome->refresh();
+        if (m_findBar->isVisible())
+            hideFindBar();
+    }
+    m_centralStack->setCurrentWidget(hasTabs ? static_cast<QWidget *>(m_tabs)
+                                             : static_cast<QWidget *>(m_welcome));
+}
+
 void MainWindow::refreshTabTitles()
 {
     for (int i = 0; i < m_tabs->count(); ++i) {
@@ -598,8 +629,12 @@ void MainWindow::open()
 void MainWindow::openFolder()
 {
     const QString path = QFileDialog::getExistingDirectory(this, tr("Open Folder"));
-    if (path.isEmpty())
-        return;
+    if (!path.isEmpty())
+        openFolderPath(path);
+}
+
+void MainWindow::openFolderPath(const QString &path)
+{
     m_projectRoot = path;
     m_fileTree->setRootPath(path);
     m_fileTree->show();
@@ -635,16 +670,10 @@ void MainWindow::rebuildRecentMenus()
         for (const QString &path : recent) {
             QAction *action = menu->addAction(path);
             connect(action, &QAction::triggered, this, [this, path, folders] {
-                if (folders) {
-                    m_projectRoot = path;
-                    m_fileTree->setRootPath(path);
-                    m_fileTree->show();
-                    recordRecent(QStringLiteral("recent/folders"), path);
-                    m_sessionTracking = true;
-                    saveSession();
-                } else {
+                if (folders)
+                    openFolderPath(path);
+                else
                     openFile(path);
-                }
             });
         }
         menu->addSeparator();
@@ -801,7 +830,8 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
 
     const int index = m_tabs->addTab(editor, tabTitle(editor));
     m_tabs->setCurrentIndex(index);
-    refreshTabTitles(); // a new same-named file disambiguates existing tabs
+    updateCentralView(); // leave the welcome page now that a tab exists
+    refreshTabTitles();  // a new same-named file disambiguates existing tabs
     if (editor->hasDecodeError()) {
         statusBar()->showMessage(
             tr("\"%1\" is not valid UTF-8 — opened read-only").arg(editor->displayName()), 8000);
@@ -926,7 +956,8 @@ void MainWindow::closeTab(int index)
     }
     m_tabs->removeTab(index);
     editor->deleteLater();
-    refreshTabTitles(); // a removed duplicate may no longer need its dir suffix
+    refreshTabTitles();  // a removed duplicate may no longer need its dir suffix
+    updateCentralView(); // back to the welcome page if that was the last tab
     saveSession();
 }
 
@@ -988,16 +1019,10 @@ void MainWindow::openDroppedUrls(const QList<QUrl> &urls)
         if (!url.isLocalFile())
             continue;
         const QString path = url.toLocalFile();
-        if (QFileInfo(path).isDir()) {
-            m_projectRoot = path;
-            m_fileTree->setRootPath(path);
-            m_fileTree->show();
-            recordRecent(QStringLiteral("recent/folders"), path);
-            m_sessionTracking = true;
-            saveSession();
-        } else {
+        if (QFileInfo(path).isDir())
+            openFolderPath(path);
+        else
             openFile(path);
-        }
     }
 }
 

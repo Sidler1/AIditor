@@ -20,6 +20,8 @@ qt_add_library(aiditor_lib STATIC
     src/app/MainWindow.h
     src/app/SettingsDialog.cpp
     src/app/SettingsDialog.h
+    src/app/WelcomeWidget.cpp
+    src/app/WelcomeWidget.h
     src/editor/EditorWidget.cpp
     src/editor/EditorWidget.h
     src/editor/Language.cpp
