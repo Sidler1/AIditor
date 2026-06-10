@@ -10,6 +10,8 @@
 #include <QJsonObject>
 #include <QMessageBox>
 #include <QSet>
+
+#include <utility>
 #include <QSettings>
 #include <QStandardPaths>
 
@@ -21,8 +23,14 @@ PluginHost::PluginHost(HostServices *services, QObject *parent)
 
 PluginHost::~PluginHost()
 {
-    for (PluginProcess *plugin : std::as_const(m_running))
+    // stop() waits on the process, which delivers QProcess::finished
+    // synchronously and would run the stopped-lambda that removes the entry
+    // from m_running mid-iteration; detach the plugins first.
+    const QHash<QString, PluginProcess *> running = std::exchange(m_running, {});
+    for (PluginProcess *plugin : running) {
+        plugin->disconnect(this);
         plugin->stop();
+    }
 }
 
 QString PluginHost::installRoot()
