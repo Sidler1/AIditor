@@ -2,6 +2,9 @@
 
 #include <QPlainTextEdit>
 
+struct Language;
+class SyntaxHighlighter;
+
 // Core text editing widget. Currently backed by QPlainTextEdit; the public
 // surface (load/save, file path, display name) is what the rest of the app
 // depends on, so the backing implementation can be swapped later without
@@ -19,11 +22,15 @@ public:
     // Saves to the given path, or to the current file path if empty.
     bool saveFile(const QString &path = {});
 
+    const Language *language() const { return m_language; }
+    void setLanguage(const Language *language);
+
     int lineNumberAreaWidth() const;
     void lineNumberAreaPaintEvent(QPaintEvent *event);
 
 signals:
     void filePathChanged(const QString &path);
+    void languageChanged(const Language *language);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -36,4 +43,6 @@ private:
 
     QString m_filePath;
     QWidget *m_lineNumberArea;
+    SyntaxHighlighter *m_highlighter;
+    const Language *m_language = nullptr;
 };

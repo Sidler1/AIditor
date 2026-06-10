@@ -2,9 +2,11 @@
 
 #include <QMainWindow>
 
+class QComboBox;
 class QLabel;
 class QTabWidget;
 class EditorWidget;
+class FileTreeDock;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -23,11 +25,13 @@ protected:
 
 private slots:
     void open();
+    void openFolder();
     bool save();
     bool saveAs();
     void closeTab(int index);
     void updateCursorPosition();
     void updateWindowTitle();
+    void updateLanguageBox();
 
 private:
     static QString tabTitle(const EditorWidget *editor);
@@ -38,4 +42,6 @@ private:
 
     QTabWidget *m_tabs;
     QLabel *m_cursorLabel;
+    QComboBox *m_languageBox;
+    FileTreeDock *m_fileTree;
 };

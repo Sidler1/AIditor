@@ -1,8 +1,11 @@
 #include "MainWindow.h"
 
+#include "FileTreeDock.h"
 #include "editor/EditorWidget.h"
+#include "editor/Language.h"
 
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QLabel>
@@ -15,6 +18,8 @@ MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , m_tabs(new QTabWidget(this))
     , m_cursorLabel(new QLabel(this))
+    , m_languageBox(new QComboBox(this))
+    , m_fileTree(new FileTreeDock(this))
 {
     m_tabs->setTabsClosable(true);
     m_tabs->setMovable(true);
@@ -25,11 +30,18 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_tabs, &QTabWidget::currentChanged, this, [this] {
         updateWindowTitle();
         updateCursorPosition();
+        updateLanguageBox();
     });
+
+    addDockWidget(Qt::LeftDockWidgetArea, m_fileTree);
+    m_fileTree->hide();
+    connect(m_fileTree, &FileTreeDock::fileActivated, this, &MainWindow::openFile);
 
     auto *fileMenu = menuBar()->addMenu(tr("&File"));
     fileMenu->addAction(tr("&New"), QKeySequence::New, this, &MainWindow::newFile);
     fileMenu->addAction(tr("&Open…"), QKeySequence::Open, this, &MainWindow::open);
+    fileMenu->addAction(tr("Open &Folder…"), QKeySequence(QStringLiteral("Ctrl+Shift+O")),
+                        this, &MainWindow::openFolder);
     fileMenu->addAction(tr("&Save"), QKeySequence::Save, this, &MainWindow::save);
     fileMenu->addAction(tr("Save &As…"), QKeySequence::SaveAs, this, &MainWindow::saveAs);
     fileMenu->addSeparator();
@@ -37,10 +49,24 @@ MainWindow::MainWindow(QWidget *parent)
                         [this] { closeTab(m_tabs->currentIndex()); });
     fileMenu->addAction(tr("&Quit"), QKeySequence::Quit, this, &QWidget::close);
 
+    auto *viewMenu = menuBar()->addMenu(tr("&View"));
+    viewMenu->addAction(m_fileTree->toggleViewAction());
+
+    for (const Language &lang : LanguageRegistry::instance().all())
+        m_languageBox->addItem(lang.name, lang.id);
+    connect(m_languageBox, &QComboBox::activated, this, [this](int index) {
+        if (auto *editor = currentEditor()) {
+            editor->setLanguage(
+                LanguageRegistry::instance().byId(m_languageBox->itemData(index).toString()));
+        }
+    });
+
     statusBar()->addPermanentWidget(m_cursorLabel);
+    statusBar()->addPermanentWidget(m_languageBox);
 
     resize(1200, 800);
     updateWindowTitle();
+    updateLanguageBox();
 }
 
 int MainWindow::tabCount() const
@@ -58,6 +84,15 @@ void MainWindow::open()
     const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Open Files"));
     for (const QString &path : paths)
         openFile(path);
+}
+
+void MainWindow::openFolder()
+{
+    const QString path = QFileDialog::getExistingDirectory(this, tr("Open Folder"));
+    if (path.isEmpty())
+        return;
+    m_fileTree->setRootPath(path);
+    m_fileTree->show();
 }
 
 void MainWindow::openFile(const QString &path)
@@ -95,8 +130,13 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
         m_tabs->setTabText(m_tabs->indexOf(editor), tabTitle(editor));
         updateWindowTitle();
     });
+    connect(editor, &EditorWidget::languageChanged, this, [this, editor] {
+        if (editor == currentEditor())
+            updateLanguageBox();
+    });
 
     editor->setFocus();
+    updateLanguageBox();
     return editor;
 }
 
@@ -188,6 +228,17 @@ void MainWindow::updateWindowTitle()
     auto *editor = currentEditor();
     setWindowTitle(editor ? tr("%1 — AIditor").arg(tabTitle(editor))
                           : QStringLiteral("AIditor"));
+}
+
+void MainWindow::updateLanguageBox()
+{
+    auto *editor = currentEditor();
+    m_languageBox->setEnabled(editor != nullptr);
+    if (!editor)
+        return;
+    const int index = m_languageBox->findData(editor->language()->id);
+    if (index >= 0)
+        m_languageBox->setCurrentIndex(index);
 }
 
 QString MainWindow::tabTitle(const EditorWidget *editor)

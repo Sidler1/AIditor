@@ -1,0 +1,313 @@
+#include "Language.h"
+
+#include <QFileInfo>
+
+namespace {
+
+HighlightRule rule(const QString &pattern, TokenKind kind)
+{
+    return {QRegularExpression(pattern), kind};
+}
+
+HighlightRule words(const QStringList &list, TokenKind kind)
+{
+    return {QRegularExpression(QStringLiteral("\\b(?:%1)\\b").arg(list.join(QLatin1Char('|')))),
+            kind};
+}
+
+// Rule order matters: later rules overwrite earlier ones, so comments go last.
+const QString kCall = QStringLiteral(R"(\b[A-Za-z_]\w*(?=\s*\())");
+const QString kNumber = QStringLiteral(
+    R"(\b(?:0[xXbB][0-9a-fA-F']+|\d[\d']*(?:\.\d*)?(?:[eE][+-]?\d+)?[uUlLfF]*)\b)");
+const QString kDoubleQuoted = QStringLiteral(R"("(?:[^"\\]|\\.)*")");
+const QString kSingleQuoted = QStringLiteral(R"('(?:[^'\\]|\\.)*')");
+
+Language cFamily(const QString &id, const QString &name, const QStringList &extensions,
+                 const QStringList &keywords, const QStringList &builtins)
+{
+    Language lang;
+    lang.id = id;
+    lang.name = name;
+    lang.extensions = extensions;
+    lang.rules = {
+        rule(kCall, TokenKind::Function),
+        words(keywords, TokenKind::Keyword),
+        words(builtins, TokenKind::Builtin),
+        rule(kNumber, TokenKind::Number),
+        rule(kDoubleQuoted, TokenKind::String),
+        rule(kSingleQuoted, TokenKind::String),
+        rule(QStringLiteral(R"(^\s*#\s*[a-zA-Z_]+)"), TokenKind::Preprocessor),
+        rule(QStringLiteral("//[^\n]*"), TokenKind::Comment),
+    };
+    lang.blockRules = {
+        {QStringLiteral("/*"), QStringLiteral("*/"), TokenKind::Comment},
+    };
+    return lang;
+}
+
+Language ecmaScript(const QString &id, const QString &name, const QStringList &extensions,
+                    const QStringList &extraKeywords)
+{
+    const QStringList keywords = QStringList{
+        QStringLiteral("async"),      QStringLiteral("await"),    QStringLiteral("break"),
+        QStringLiteral("case"),       QStringLiteral("catch"),    QStringLiteral("class"),
+        QStringLiteral("const"),      QStringLiteral("continue"), QStringLiteral("debugger"),
+        QStringLiteral("default"),    QStringLiteral("delete"),   QStringLiteral("do"),
+        QStringLiteral("else"),       QStringLiteral("export"),   QStringLiteral("extends"),
+        QStringLiteral("finally"),    QStringLiteral("for"),      QStringLiteral("function"),
+        QStringLiteral("get"),        QStringLiteral("if"),       QStringLiteral("import"),
+        QStringLiteral("in"),         QStringLiteral("instanceof"), QStringLiteral("let"),
+        QStringLiteral("new"),        QStringLiteral("of"),       QStringLiteral("return"),
+        QStringLiteral("set"),        QStringLiteral("static"),   QStringLiteral("super"),
+        QStringLiteral("switch"),     QStringLiteral("this"),     QStringLiteral("throw"),
+        QStringLiteral("try"),        QStringLiteral("typeof"),   QStringLiteral("var"),
+        QStringLiteral("void"),       QStringLiteral("while"),    QStringLiteral("with"),
+        QStringLiteral("yield"),
+    } + extraKeywords;
+
+    Language lang;
+    lang.id = id;
+    lang.name = name;
+    lang.extensions = extensions;
+    lang.rules = {
+        rule(kCall, TokenKind::Function),
+        words(keywords, TokenKind::Keyword),
+        words({QStringLiteral("true"), QStringLiteral("false"), QStringLiteral("null"),
+               QStringLiteral("undefined"), QStringLiteral("NaN"), QStringLiteral("Infinity"),
+               QStringLiteral("arguments"), QStringLiteral("globalThis"),
+               QStringLiteral("console"), QStringLiteral("Math"), QStringLiteral("JSON"),
+               QStringLiteral("Object"), QStringLiteral("Array"), QStringLiteral("String"),
+               QStringLiteral("Number"), QStringLiteral("Boolean"), QStringLiteral("Symbol"),
+               QStringLiteral("BigInt"), QStringLiteral("Promise"), QStringLiteral("Map"),
+               QStringLiteral("Set"), QStringLiteral("RegExp"), QStringLiteral("Error"),
+               QStringLiteral("Date"), QStringLiteral("document"), QStringLiteral("window"),
+               QStringLiteral("fetch")},
+              TokenKind::Builtin),
+        rule(kNumber, TokenKind::Number),
+        rule(kDoubleQuoted, TokenKind::String),
+        rule(kSingleQuoted, TokenKind::String),
+        rule(QStringLiteral("//[^\n]*"), TokenKind::Comment),
+    };
+    lang.blockRules = {
+        {QStringLiteral("/*"), QStringLiteral("*/"), TokenKind::Comment},
+        {QStringLiteral("`"), QStringLiteral("`"), TokenKind::String},
+    };
+    return lang;
+}
+
+} // namespace
+
+const LanguageRegistry &LanguageRegistry::instance()
+{
+    static const LanguageRegistry registry;
+    return registry;
+}
+
+LanguageRegistry::LanguageRegistry()
+{
+    Language plain;
+    plain.id = QStringLiteral("text");
+    plain.name = QStringLiteral("Plain Text");
+    plain.extensions = {QStringLiteral("txt"), QStringLiteral("log"), QStringLiteral("md")};
+    m_languages.append(plain);
+
+    m_languages.append(cFamily(
+        QStringLiteral("c"), QStringLiteral("C"), {QStringLiteral("c")},
+        {QStringLiteral("auto"), QStringLiteral("break"), QStringLiteral("case"),
+         QStringLiteral("char"), QStringLiteral("const"), QStringLiteral("continue"),
+         QStringLiteral("default"), QStringLiteral("do"), QStringLiteral("double"),
+         QStringLiteral("else"), QStringLiteral("enum"), QStringLiteral("extern"),
+         QStringLiteral("float"), QStringLiteral("for"), QStringLiteral("goto"),
+         QStringLiteral("if"), QStringLiteral("inline"), QStringLiteral("int"),
+         QStringLiteral("long"), QStringLiteral("register"), QStringLiteral("restrict"),
+         QStringLiteral("return"), QStringLiteral("short"), QStringLiteral("signed"),
+         QStringLiteral("sizeof"), QStringLiteral("static"), QStringLiteral("struct"),
+         QStringLiteral("switch"), QStringLiteral("typedef"), QStringLiteral("union"),
+         QStringLiteral("unsigned"), QStringLiteral("void"), QStringLiteral("volatile"),
+         QStringLiteral("while"), QStringLiteral("_Atomic"), QStringLiteral("_Bool"),
+         QStringLiteral("_Generic"), QStringLiteral("_Noreturn"),
+         QStringLiteral("_Static_assert"), QStringLiteral("_Thread_local")},
+        {QStringLiteral("NULL"), QStringLiteral("true"), QStringLiteral("false"),
+         QStringLiteral("bool"), QStringLiteral("size_t"), QStringLiteral("ptrdiff_t"),
+         QStringLiteral("FILE"), QStringLiteral("int8_t"), QStringLiteral("int16_t"),
+         QStringLiteral("int32_t"), QStringLiteral("int64_t"), QStringLiteral("uint8_t"),
+         QStringLiteral("uint16_t"), QStringLiteral("uint32_t"), QStringLiteral("uint64_t")}));
+
+    m_languages.append(cFamily(
+        QStringLiteral("cpp"), QStringLiteral("C++"),
+        {QStringLiteral("cpp"), QStringLiteral("cxx"), QStringLiteral("cc"),
+         QStringLiteral("hpp"), QStringLiteral("hxx"), QStringLiteral("hh"),
+         QStringLiteral("h"), QStringLiteral("ipp"), QStringLiteral("tpp")},
+        {QStringLiteral("alignas"), QStringLiteral("alignof"), QStringLiteral("auto"),
+         QStringLiteral("bool"), QStringLiteral("break"), QStringLiteral("case"),
+         QStringLiteral("catch"), QStringLiteral("char"), QStringLiteral("char8_t"),
+         QStringLiteral("char16_t"), QStringLiteral("char32_t"), QStringLiteral("class"),
+         QStringLiteral("concept"), QStringLiteral("const"), QStringLiteral("consteval"),
+         QStringLiteral("constexpr"), QStringLiteral("constinit"), QStringLiteral("const_cast"),
+         QStringLiteral("continue"), QStringLiteral("co_await"), QStringLiteral("co_return"),
+         QStringLiteral("co_yield"), QStringLiteral("decltype"), QStringLiteral("default"),
+         QStringLiteral("delete"), QStringLiteral("do"), QStringLiteral("double"),
+         QStringLiteral("dynamic_cast"), QStringLiteral("else"), QStringLiteral("enum"),
+         QStringLiteral("explicit"), QStringLiteral("export"), QStringLiteral("extern"),
+         QStringLiteral("final"), QStringLiteral("float"), QStringLiteral("for"),
+         QStringLiteral("friend"), QStringLiteral("goto"), QStringLiteral("if"),
+         QStringLiteral("inline"), QStringLiteral("int"), QStringLiteral("long"),
+         QStringLiteral("mutable"), QStringLiteral("namespace"), QStringLiteral("new"),
+         QStringLiteral("noexcept"), QStringLiteral("nullptr"), QStringLiteral("operator"),
+         QStringLiteral("override"), QStringLiteral("private"), QStringLiteral("protected"),
+         QStringLiteral("public"), QStringLiteral("register"), QStringLiteral("reinterpret_cast"),
+         QStringLiteral("requires"), QStringLiteral("return"), QStringLiteral("short"),
+         QStringLiteral("signed"), QStringLiteral("sizeof"), QStringLiteral("static"),
+         QStringLiteral("static_assert"), QStringLiteral("static_cast"), QStringLiteral("struct"),
+         QStringLiteral("switch"), QStringLiteral("template"), QStringLiteral("this"),
+         QStringLiteral("thread_local"), QStringLiteral("throw"), QStringLiteral("try"),
+         QStringLiteral("typedef"), QStringLiteral("typeid"), QStringLiteral("typename"),
+         QStringLiteral("union"), QStringLiteral("unsigned"), QStringLiteral("using"),
+         QStringLiteral("virtual"), QStringLiteral("void"), QStringLiteral("volatile"),
+         QStringLiteral("wchar_t"), QStringLiteral("while")},
+        {QStringLiteral("true"), QStringLiteral("false"), QStringLiteral("std"),
+         QStringLiteral("size_t"), QStringLiteral("string"), QStringLiteral("wstring"),
+         QStringLiteral("vector"), QStringLiteral("map"), QStringLiteral("set"),
+         QStringLiteral("unordered_map"), QStringLiteral("unique_ptr"),
+         QStringLiteral("shared_ptr"), QStringLiteral("weak_ptr"), QStringLiteral("optional"),
+         QStringLiteral("variant"), QStringLiteral("int8_t"), QStringLiteral("int16_t"),
+         QStringLiteral("int32_t"), QStringLiteral("int64_t"), QStringLiteral("uint8_t"),
+         QStringLiteral("uint16_t"), QStringLiteral("uint32_t"), QStringLiteral("uint64_t")}));
+
+    {
+        Language python;
+        python.id = QStringLiteral("python");
+        python.name = QStringLiteral("Python");
+        python.extensions = {QStringLiteral("py"), QStringLiteral("pyw"), QStringLiteral("pyi")};
+        python.rules = {
+            rule(kCall, TokenKind::Function),
+            words({QStringLiteral("False"), QStringLiteral("None"), QStringLiteral("True"),
+                   QStringLiteral("and"), QStringLiteral("as"), QStringLiteral("assert"),
+                   QStringLiteral("async"), QStringLiteral("await"), QStringLiteral("break"),
+                   QStringLiteral("case"), QStringLiteral("class"), QStringLiteral("continue"),
+                   QStringLiteral("def"), QStringLiteral("del"), QStringLiteral("elif"),
+                   QStringLiteral("else"), QStringLiteral("except"), QStringLiteral("finally"),
+                   QStringLiteral("for"), QStringLiteral("from"), QStringLiteral("global"),
+                   QStringLiteral("if"), QStringLiteral("import"), QStringLiteral("in"),
+                   QStringLiteral("is"), QStringLiteral("lambda"), QStringLiteral("match"),
+                   QStringLiteral("nonlocal"), QStringLiteral("not"), QStringLiteral("or"),
+                   QStringLiteral("pass"), QStringLiteral("raise"), QStringLiteral("return"),
+                   QStringLiteral("try"), QStringLiteral("while"), QStringLiteral("with"),
+                   QStringLiteral("yield")},
+                  TokenKind::Keyword),
+            words({QStringLiteral("abs"), QStringLiteral("all"), QStringLiteral("any"),
+                   QStringLiteral("bool"), QStringLiteral("bytes"), QStringLiteral("callable"),
+                   QStringLiteral("chr"), QStringLiteral("cls"), QStringLiteral("dict"),
+                   QStringLiteral("dir"), QStringLiteral("enumerate"), QStringLiteral("filter"),
+                   QStringLiteral("float"), QStringLiteral("format"), QStringLiteral("frozenset"),
+                   QStringLiteral("getattr"), QStringLiteral("hasattr"), QStringLiteral("hash"),
+                   QStringLiteral("id"), QStringLiteral("input"), QStringLiteral("int"),
+                   QStringLiteral("isinstance"), QStringLiteral("issubclass"),
+                   QStringLiteral("iter"), QStringLiteral("len"), QStringLiteral("list"),
+                   QStringLiteral("map"), QStringLiteral("max"), QStringLiteral("min"),
+                   QStringLiteral("next"), QStringLiteral("object"), QStringLiteral("open"),
+                   QStringLiteral("ord"), QStringLiteral("print"), QStringLiteral("property"),
+                   QStringLiteral("range"), QStringLiteral("repr"), QStringLiteral("reversed"),
+                   QStringLiteral("round"), QStringLiteral("self"), QStringLiteral("set"),
+                   QStringLiteral("setattr"), QStringLiteral("slice"), QStringLiteral("sorted"),
+                   QStringLiteral("staticmethod"), QStringLiteral("str"), QStringLiteral("sum"),
+                   QStringLiteral("super"), QStringLiteral("tuple"), QStringLiteral("type"),
+                   QStringLiteral("vars"), QStringLiteral("zip")},
+                  TokenKind::Builtin),
+            rule(QStringLiteral(R"(@\w[\w.]*)"), TokenKind::Preprocessor),
+            rule(kNumber, TokenKind::Number),
+            rule(kDoubleQuoted, TokenKind::String),
+            rule(kSingleQuoted, TokenKind::String),
+            rule(QStringLiteral("#[^\n]*"), TokenKind::Comment),
+        };
+        python.blockRules = {
+            {QStringLiteral("\"\"\""), QStringLiteral("\"\"\""), TokenKind::String},
+            {QStringLiteral("'''"), QStringLiteral("'''"), TokenKind::String},
+        };
+        m_languages.append(python);
+    }
+
+    m_languages.append(ecmaScript(
+        QStringLiteral("javascript"), QStringLiteral("JavaScript"),
+        {QStringLiteral("js"), QStringLiteral("mjs"), QStringLiteral("cjs"),
+         QStringLiteral("jsx")},
+        {}));
+
+    m_languages.append(ecmaScript(
+        QStringLiteral("typescript"), QStringLiteral("TypeScript"),
+        {QStringLiteral("ts"), QStringLiteral("tsx"), QStringLiteral("mts"),
+         QStringLiteral("cts")},
+        {QStringLiteral("abstract"), QStringLiteral("any"), QStringLiteral("asserts"),
+         QStringLiteral("bigint"), QStringLiteral("boolean"), QStringLiteral("declare"),
+         QStringLiteral("enum"), QStringLiteral("implements"), QStringLiteral("infer"),
+         QStringLiteral("interface"), QStringLiteral("is"), QStringLiteral("keyof"),
+         QStringLiteral("module"), QStringLiteral("namespace"), QStringLiteral("never"),
+         QStringLiteral("number"), QStringLiteral("object"), QStringLiteral("out"),
+         QStringLiteral("override"), QStringLiteral("private"), QStringLiteral("protected"),
+         QStringLiteral("public"), QStringLiteral("readonly"), QStringLiteral("satisfies"),
+         QStringLiteral("string"), QStringLiteral("symbol"), QStringLiteral("type"),
+         QStringLiteral("unknown")}));
+
+    {
+        Language json;
+        json.id = QStringLiteral("json");
+        json.name = QStringLiteral("JSON");
+        json.extensions = {QStringLiteral("json"), QStringLiteral("jsonc")};
+        json.rules = {
+            words({QStringLiteral("true"), QStringLiteral("false"), QStringLiteral("null")},
+                  TokenKind::Keyword),
+            rule(QStringLiteral(R"(-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)"), TokenKind::Number),
+            rule(kDoubleQuoted, TokenKind::String),
+            // Object keys overwrite the generic string format.
+            rule(QStringLiteral(R"("(?:[^"\\]|\\.)*"(?=\s*:))"), TokenKind::Builtin),
+        };
+        m_languages.append(json);
+    }
+
+    {
+        Language cmake;
+        cmake.id = QStringLiteral("cmake");
+        cmake.name = QStringLiteral("CMake");
+        cmake.extensions = {QStringLiteral("cmake")};
+        cmake.fileNames = {QStringLiteral("CMakeLists.txt")};
+        cmake.rules = {
+            rule(QStringLiteral(R"(^\s*[A-Za-z_]\w*(?=\s*\())"), TokenKind::Function),
+            rule(QStringLiteral(R"(\b[A-Z_]{2,}\b)"), TokenKind::Keyword),
+            rule(QStringLiteral(R"(\$\{[^}]+\})"), TokenKind::Builtin),
+            rule(kNumber, TokenKind::Number),
+            rule(kDoubleQuoted, TokenKind::String),
+            rule(QStringLiteral("#[^\n]*"), TokenKind::Comment),
+        };
+        m_languages.append(cmake);
+    }
+}
+
+const Language *LanguageRegistry::byId(const QString &id) const
+{
+    for (const Language &lang : m_languages) {
+        if (lang.id == id)
+            return &lang;
+    }
+    return nullptr;
+}
+
+const Language *LanguageRegistry::forFile(const QString &path) const
+{
+    const QFileInfo info(path);
+    const QString fileName = info.fileName();
+    for (const Language &lang : m_languages) {
+        if (lang.fileNames.contains(fileName))
+            return &lang;
+    }
+    const QString ext = info.suffix().toLower();
+    for (const Language &lang : m_languages) {
+        if (lang.extensions.contains(ext))
+            return &lang;
+    }
+    return plainText();
+}
+
+const Language *LanguageRegistry::plainText() const
+{
+    return &m_languages.first();
+}

@@ -1,5 +1,8 @@
 #include "EditorWidget.h"
 
+#include "Language.h"
+#include "SyntaxHighlighter.h"
+
 #include <QFile>
 #include <QFileInfo>
 #include <QFontDatabase>
@@ -34,7 +37,10 @@ private:
 EditorWidget::EditorWidget(QWidget *parent)
     : QPlainTextEdit(parent)
     , m_lineNumberArea(new LineNumberArea(this))
+    , m_highlighter(new SyntaxHighlighter(document()))
+    , m_language(LanguageRegistry::instance().plainText())
 {
+    m_highlighter->setLanguage(m_language);
     setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     setTabStopDistance(4 * fontMetrics().horizontalAdvance(QLatin1Char(' ')));
     setLineWrapMode(QPlainTextEdit::NoWrap);
@@ -60,7 +66,21 @@ void EditorWidget::setFilePath(const QString &path)
     if (m_filePath == path)
         return;
     m_filePath = path;
+    // Re-detect on every path change (open, save-as); a manual language
+    // choice sticks only as long as the file path does.
+    setLanguage(LanguageRegistry::instance().forFile(m_filePath));
     emit filePathChanged(m_filePath);
+}
+
+void EditorWidget::setLanguage(const Language *language)
+{
+    if (!language)
+        language = LanguageRegistry::instance().plainText();
+    if (m_language == language)
+        return;
+    m_language = language;
+    m_highlighter->setLanguage(language);
+    emit languageChanged(language);
 }
 
 bool EditorWidget::loadFile(const QString &path)

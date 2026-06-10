@@ -9,10 +9,16 @@ qt_standard_project_setup()
 
 qt_add_executable(AIditor
     src/main.cpp
+    src/app/FileTreeDock.cpp
+    src/app/FileTreeDock.h
     src/app/MainWindow.cpp
     src/app/MainWindow.h
     src/editor/EditorWidget.cpp
     src/editor/EditorWidget.h
+    src/editor/Language.cpp
+    src/editor/Language.h
+    src/editor/SyntaxHighlighter.cpp
+    src/editor/SyntaxHighlighter.h
 )
 
 target_include_directories(AIditor PRIVATE src)

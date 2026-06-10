@@ -19,8 +19,11 @@ When making architectural decisions, weigh them against these goals — e.g. pre
 
 Layout under `src/`:
 - `src/main.cpp` — `QApplication` setup, CLI parsing (positional args are files to open).
-- `src/app/` — application shell. `MainWindow` owns a `QTabWidget` of editors, the menu/actions, and save-prompt logic.
-- `src/editor/` — `EditorWidget`, the core editing widget. Currently a `QPlainTextEdit` subclass (with line-number gutter); its public surface (`loadFile`/`saveFile`/`filePath`/`displayName`) is the contract the app depends on, so the backing implementation can be replaced with a custom buffer later without touching callers. Keep app-shell code out of `src/editor/`.
+- `src/app/` — application shell. `MainWindow` owns a `QTabWidget` of editors, the menu/actions, save-prompt logic, the file-tree dock (`FileTreeDock`, a `QFileSystemModel`-backed Explorer set via File → Open Folder), and the language selector combo in the status bar.
+- `src/editor/` — editor core; keep app-shell code out of here.
+  - `EditorWidget` — the editing widget. Currently a `QPlainTextEdit` subclass (line-number gutter); its public surface (`loadFile`/`saveFile`/`filePath`/`language`/`setLanguage`) is the contract the app depends on, so the backing implementation can be replaced with a custom buffer later without touching callers. Language is auto-detected on every file-path change (open/save-as); manual `setLanguage` overrides until the path changes.
+  - `Language` / `LanguageRegistry` — data-driven language definitions (id, name, extensions, regex highlight rules, multi-line block rules). To add a language, add an entry in `LanguageRegistry`'s constructor — no highlighter changes needed.
+  - `SyntaxHighlighter` — generic `QSyntaxHighlighter` driven by a `Language`. Single-line regex rules run in order (later rules overwrite, comments last); multi-line constructs (block comments, docstrings, template literals) use `BlockRule`s with the block-state encoding the active rule index. Colors are two fixed light/dark schemes pending real theme support.
 
 Still open: text buffer data structure (custom replacement for QPlainTextEdit), plugin host/JS runtime, extension API surface, theme loading.
 
