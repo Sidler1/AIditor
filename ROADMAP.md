@@ -51,8 +51,9 @@ fixes stop being one edit away from regressing. Spans versions; seed it now.
 - [ ] **v0.3** — CI: headless `QT_QPA_PLATFORM=offscreen` build + smoke test + `ctest` on
       every push (Linux/Ninja first; the smoke test already exists and could gate today)
 - [ ] **v0.3** — `.clang-format` encoding the documented style (4-space, `QStringLiteral`,
-      palette-not-hardcoded); single-source the app version from CMake `PROJECT_VERSION`
-      (today `main.cpp` hardcodes a stale `0.1.0` while shipping v0.2+)
+      palette-not-hardcoded)
+- [x] **v0.3** — Single-source the app version from CMake `PROJECT_VERSION` (was a stale
+      `0.1.0` literal in `main.cpp`); `--version` now reads `AIDITOR_VERSION`, bumped to 0.2.0
 - [ ] **v0.3** — Performance benchmark harness with asserted budgets (open-200k-line-file,
       typing latency) runnable in CI — "fast" is goal #1 but is currently never measured
 - [ ] **v0.4** — `.clang-tidy` / static analysis (scan-build/cppcheck), aimed at the
