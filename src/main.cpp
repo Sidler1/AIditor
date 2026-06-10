@@ -188,6 +188,8 @@ int main(int argc, char *argv[])
     MainWindow window;
     for (const QString &path : parser.positionalArguments())
         window.openFile(path);
+    if (parser.positionalArguments().isEmpty())
+        window.restoreSession();
     if (window.tabCount() == 0)
         window.newFile();
     if (parser.isSet(screenshotOption)) {

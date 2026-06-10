@@ -9,7 +9,7 @@ VSCode ecosystem compatibility long-term. Dark theme (Dracula) is the default lo
 - [x] Edit menu: Undo/Redo/Cut/Copy/Paste/Select All
 - [x] Auto-indent on newline, bracket auto-close, matching-bracket highlight
 - [x] Detect & reload files changed on disk — critical, AI plugins edit project files
-- [ ] Session restore: last folder, open tabs, window geometry
+- [x] Session restore: last folder, open tabs, window geometry
 - [ ] Recent Files / Recent Folders menu
 - [ ] Drag & drop files onto the window to open
 - [ ] Word-wrap toggle; line-ending (LF/CRLF) and encoding shown in the status bar

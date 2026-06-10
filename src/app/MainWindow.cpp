@@ -21,6 +21,7 @@
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QSettings>
 #include <QStatusBar>
 #include <QTabBar>
 #include <QTabWidget>
@@ -275,7 +276,16 @@ MainWindow::MainWindow(QWidget *parent)
     statusBar()->addPermanentWidget(m_cursorLabel);
     statusBar()->addPermanentWidget(m_languageBox);
 
-    resize(1200, 800);
+    {
+        const QSettings settings;
+        if (!restoreGeometry(
+                settings.value(QStringLiteral("session/geometry")).toByteArray()))
+            resize(1200, 800);
+        restoreState(settings.value(QStringLiteral("session/windowState")).toByteArray());
+        // The state may re-show the Explorer; without a root it would list
+        // the whole filesystem. restoreSession() re-shows it with one.
+        m_fileTree->hide();
+    }
     updateWindowTitle();
     updateLanguageBox();
 
@@ -464,6 +474,42 @@ void MainWindow::openFolder()
     m_projectRoot = path;
     m_fileTree->setRootPath(path);
     m_fileTree->show();
+    saveSession();
+}
+
+void MainWindow::saveSession()
+{
+    QSettings settings;
+    settings.setValue(QStringLiteral("session/projectRoot"), m_projectRoot);
+    QStringList files;
+    for (int i = 0; i < m_tabs->count(); ++i) {
+        const auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i));
+        if (editor && !editor->filePath().isEmpty())
+            files << editor->filePath();
+    }
+    settings.setValue(QStringLiteral("session/openFiles"), files);
+    settings.setValue(QStringLiteral("session/currentTab"), m_tabs->currentIndex());
+}
+
+void MainWindow::restoreSession()
+{
+    const QSettings settings;
+    const QString root =
+        settings.value(QStringLiteral("session/projectRoot")).toString();
+    if (!root.isEmpty() && QDir(root).exists()) {
+        m_projectRoot = root;
+        m_fileTree->setRootPath(root);
+        m_fileTree->show();
+    }
+    const QStringList files =
+        settings.value(QStringLiteral("session/openFiles")).toStringList();
+    for (const QString &file : files) {
+        if (QFile::exists(file))
+            openFile(file);
+    }
+    const int current = settings.value(QStringLiteral("session/currentTab"), -1).toInt();
+    if (current >= 0 && current < m_tabs->count())
+        m_tabs->setCurrentIndex(current);
 }
 
 void MainWindow::openFile(const QString &path)
@@ -477,6 +523,7 @@ void MainWindow::openFile(const QString &path)
         }
     }
     addEditorTab(absolute);
+    saveSession();
 }
 
 EditorWidget *MainWindow::addEditorTab(const QString &path)
@@ -574,6 +621,7 @@ void MainWindow::closeTab(int index)
         return;
     m_tabs->removeTab(index);
     editor->deleteLater();
+    saveSession();
 }
 
 bool MainWindow::maybeSave(EditorWidget *editor)
@@ -604,6 +652,10 @@ void MainWindow::closeEvent(QCloseEvent *event)
             return;
         }
     }
+    saveSession();
+    QSettings settings;
+    settings.setValue(QStringLiteral("session/geometry"), saveGeometry());
+    settings.setValue(QStringLiteral("session/windowState"), saveState());
     event->accept();
 }
 

@@ -32,6 +32,8 @@ public:
     void openFindForScreenshot(const QString &term);
     // Re-applies the persisted editor font / tab width to all open editors.
     void applyEditorSettings();
+    // Reopens last session's folder and tabs; called on launch without files.
+    void restoreSession();
 
     // HostServices (plugin-facing editor access)
     QString projectRootPath() const override;
@@ -69,6 +71,7 @@ private:
     EditorWidget *addEditorTab(const QString &path = {});
     bool maybeSave(EditorWidget *editor);
     void rebuildPluginsMenu();
+    void saveSession();
 
     QTabWidget *m_tabs;
     FindBar *m_findBar = nullptr;
