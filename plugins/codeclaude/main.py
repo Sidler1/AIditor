@@ -86,43 +86,57 @@ def run_claude(request_id, prompt, context):
         respond(request_id, error={"code": -32000, "message": f"Failed to start claude: {exc}"})
         return
 
-    proc.stdin.write(build_prompt(prompt, context))
-    proc.stdin.close()
+    # Drain stderr concurrently: with --verbose claude can write more than
+    # the pipe buffer, which would deadlock the stdout loop below.
+    stderr_chunks = []
+    stderr_thread = threading.Thread(
+        target=lambda: stderr_chunks.append(proc.stderr.read()), daemon=True)
+    stderr_thread.start()
 
-    streamed = False
-    result_text = None
-    for line in proc.stdout:
-        line = line.strip()
-        if not line:
-            continue
+    try:
         try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        kind = event.get("type")
-        if kind == "stream_event":
-            delta = event.get("event", {}).get("delta", {})
-            if delta.get("type") == "text_delta" and delta.get("text"):
-                streamed = True
-                notify("assistant.delta", {"for": request_id, "text": delta["text"]})
-        elif kind == "assistant" and not streamed:
-            # Fallback for CLI versions without partial message streaming.
-            for block in event.get("message", {}).get("content", []):
-                if block.get("type") == "text" and block.get("text"):
-                    notify("assistant.delta", {"for": request_id, "text": block["text"]})
-                    streamed = True
-        elif kind == "result":
-            result_text = event.get("result")
+            proc.stdin.write(build_prompt(prompt, context))
+            proc.stdin.close()
+        except OSError:
+            pass  # claude exited early; its exit code / stderr tell the story
 
-    proc.wait()
-    if proc.returncode != 0 and result_text is None:
-        stderr = proc.stderr.read().strip()
-        respond(request_id, error={
-            "code": -32000,
-            "message": stderr or f"claude exited with code {proc.returncode}",
-        })
-    else:
-        respond(request_id, result={"text": result_text or ""})
+        streamed = False
+        result_text = None
+        for line in proc.stdout:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            kind = event.get("type")
+            if kind == "stream_event":
+                delta = event.get("event", {}).get("delta", {})
+                if delta.get("type") == "text_delta" and delta.get("text"):
+                    streamed = True
+                    notify("assistant.delta", {"for": request_id, "text": delta["text"]})
+            elif kind == "assistant" and not streamed:
+                # Fallback for CLI versions without partial message streaming.
+                for block in event.get("message", {}).get("content", []):
+                    if block.get("type") == "text" and block.get("text"):
+                        notify("assistant.delta", {"for": request_id, "text": block["text"]})
+                        streamed = True
+            elif kind == "result":
+                result_text = event.get("result")
+
+        proc.wait()
+        stderr_thread.join(timeout=5)
+        if proc.returncode != 0 and result_text is None:
+            stderr = "".join(stderr_chunks).strip()
+            respond(request_id, error={
+                "code": -32000,
+                "message": stderr or f"claude exited with code {proc.returncode}",
+            })
+        else:
+            respond(request_id, result={"text": result_text or ""})
+    except Exception as exc:  # the host must always get exactly one reply
+        respond(request_id, error={"code": -32000, "message": f"plugin error: {exc}"})
 
 
 def handle_prompt(request_id, params):
