@@ -587,6 +587,11 @@ bool EditorWidget::handleAutoIndent(QKeyEvent *event)
         return false;
 
     QTextCursor cursor = textCursor();
+    cursor.beginEditBlock();
+    // Drop the selection first; line, position and indent must come from the
+    // post-deletion content or a multi-line selection mis-indents.
+    if (cursor.hasSelection())
+        cursor.removeSelectedText();
     const QString line = cursor.block().text();
     const int pos = cursor.positionInBlock();
 
@@ -604,9 +609,6 @@ bool EditorWidget::handleAutoIndent(QKeyEvent *event)
         || (last == QLatin1Char(':') && m_language
             && m_language->id == QLatin1String("python"));
 
-    cursor.beginEditBlock();
-    if (cursor.hasSelection())
-        cursor.removeSelectedText();
     cursor.insertText(QStringLiteral("\n") + indent);
     if (blockOpener) {
         cursor.insertText(QString(indentWidth(), QLatin1Char(' ')));
