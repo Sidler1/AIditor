@@ -289,11 +289,10 @@ MainWindow::MainWindow(QWidget *parent)
         zoomAction(tr("Zoom &Out"), QKeySequence::ZoomOut, &QPlainTextEdit::zoomOut, 1);
     auto *actionZoomReset = new QAction(tr("&Reset Zoom"), this);
     actionZoomReset->setShortcut(QKeySequence(QStringLiteral("Ctrl+0")));
+    // Per-tab, like Zoom In/Out.
     connect(actionZoomReset, &QAction::triggered, this, [this] {
-        if (auto *editor = currentEditor()) {
+        if (auto *editor = currentEditor())
             editor->setFont(SettingsDialog::editorFont());
-            applyEditorSettings();
-        }
     });
     viewMenu->addActions({actionZoomIn, actionZoomOut, actionZoomReset});
 
@@ -580,6 +579,8 @@ void MainWindow::recordRecent(const QString &key, const QString &path)
 {
     QSettings settings;
     QStringList recent = settings.value(key).toStringList();
+    if (!recent.isEmpty() && recent.first() == path)
+        return; // already on top — skip the settings write and menu rebuild
     recent.removeAll(path);
     recent.prepend(path);
     while (recent.size() > 10)
@@ -656,10 +657,12 @@ void MainWindow::restoreSession()
     }
     const QStringList files =
         settings.value(QStringLiteral("session/openFiles")).toStringList();
+    m_restoringSession = true;
     for (const QString &file : files) {
         if (QFile::exists(file))
             openFile(file);
     }
+    m_restoringSession = false;
     const QString current =
         settings.value(QStringLiteral("session/currentFile")).toString();
     for (int i = 0; !current.isEmpty() && i < m_tabs->count(); ++i) {
@@ -683,7 +686,7 @@ void MainWindow::openFile(const QString &path)
             return;
         }
     }
-    if (addEditorTab(absolute))
+    if (addEditorTab(absolute) && !m_restoringSession)
         recordRecent(QStringLiteral("recent/files"), absolute);
     saveSession();
 }
@@ -809,6 +812,8 @@ bool MainWindow::saveAs()
         QMessageBox::warning(this, tr("AIditor"), tr("Could not save \"%1\".").arg(path));
         return false;
     }
+    recordRecent(QStringLiteral("recent/files"), editor->filePath());
+    saveSession();
     return true;
 }
 

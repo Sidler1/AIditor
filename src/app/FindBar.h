@@ -4,7 +4,6 @@
 
 class QLabel;
 class QLineEdit;
-class QPushButton;
 class QToolButton;
 
 // Inline find/replace bar shown above the editor tabs (Ctrl+F / Ctrl+H).

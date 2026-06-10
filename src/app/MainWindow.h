@@ -103,4 +103,6 @@ private:
     // a folder, so a quick `aiditor file.txt` launch can't wipe the saved
     // workspace session.
     bool m_sessionTracking = false;
+    // Reopening last session's tabs must not reshuffle the Recent Files order.
+    bool m_restoringSession = false;
 };

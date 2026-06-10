@@ -103,8 +103,12 @@ void FindBar::open(bool withReplace, const QString &initialText)
 {
     m_replaceRow->setVisible(withReplace);
     show();
-    if (!initialText.isEmpty())
+    if (!initialText.isEmpty()) {
+        // Quietly: textChanged would emit searchChanged a first time,
+        // doubling the document scan with the emit below.
+        const QSignalBlocker blocker(m_find);
         m_find->setText(initialText);
+    }
     m_find->selectAll();
     m_find->setFocus();
     emit searchChanged(m_find->text(), m_caseButton->isChecked());

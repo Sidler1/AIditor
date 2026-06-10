@@ -260,6 +260,11 @@ LanguageRegistry::LanguageRegistry()
             rule(kDoubleQuoted, TokenKind::String),
             // Object keys overwrite the generic string format.
             rule(QStringLiteral(R"("(?:[^"\\]|\\.)*"(?=\s*:))"), TokenKind::Builtin),
+            // For the jsonc variant; harmless in strict JSON.
+            rule(QStringLiteral("//[^\n]*"), TokenKind::Comment),
+        };
+        json.blockRules = {
+            {QStringLiteral("/*"), QStringLiteral("*/"), TokenKind::Comment},
         };
         m_languages.append(json);
     }

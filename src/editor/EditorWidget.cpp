@@ -311,6 +311,9 @@ bool EditorWidget::loadFile(const QString &path)
     if (!file.open(QIODevice::ReadOnly))
         return false;
     m_diskContent = file.readAll();
+    // Pick the language before inserting text: setPlainText runs a full
+    // highlight pass, and detection in setFilePath() would run a second one.
+    setLanguage(LanguageRegistry::instance().forFile(path));
     setPlainText(decodeDiskContent());
     document()->setModified(false);
     setFilePath(QFileInfo(path).absoluteFilePath());
