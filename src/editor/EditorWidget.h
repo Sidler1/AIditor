@@ -43,6 +43,7 @@ signals:
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
 
 private:
     void setFilePath(const QString &path);
@@ -52,6 +53,10 @@ private:
     void updateSearchHighlights();
     void applyExtraSelections();
     QTextDocument::FindFlags searchFlags(bool backward = false) const;
+    bool handleAutoPair(QKeyEvent *event);
+    bool handleAutoIndent(QKeyEvent *event);
+    void updateBracketMatch();
+    int indentWidth() const;
 
     QString m_filePath;
     QWidget *m_lineNumberArea;
@@ -60,4 +65,5 @@ private:
     QString m_searchTerm;
     bool m_searchCaseSensitive = false;
     QList<QTextEdit::ExtraSelection> m_searchSelections;
+    QList<QTextEdit::ExtraSelection> m_bracketSelections;
 };

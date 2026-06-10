@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QKeyEvent>
 #include <QPainter>
 #include <QSettings>
 #include <QSaveFile>
@@ -61,8 +62,10 @@ EditorWidget::EditorWidget(QWidget *parent)
             this, &EditorWidget::updateLineNumberAreaWidth);
     connect(this, &QPlainTextEdit::updateRequest,
             this, &EditorWidget::updateLineNumberArea);
-    connect(this, &QPlainTextEdit::cursorPositionChanged,
-            this, &EditorWidget::highlightCurrentLine);
+    connect(this, &QPlainTextEdit::cursorPositionChanged, this, [this] {
+        updateBracketMatch();
+        applyExtraSelections();
+    });
     connect(document(), &QTextDocument::contentsChanged, this, [this] {
         if (!m_searchTerm.isEmpty())
             updateSearchHighlights();
@@ -264,6 +267,219 @@ void EditorWidget::highlightCurrentLine()
     applyExtraSelections();
 }
 
+void EditorWidget::keyPressEvent(QKeyEvent *event)
+{
+    if (handleAutoPair(event) || handleAutoIndent(event))
+        return;
+    QPlainTextEdit::keyPressEvent(event);
+}
+
+int EditorWidget::indentWidth() const
+{
+    const qreal advance = fontMetrics().horizontalAdvance(QLatin1Char(' '));
+    return advance > 0 ? qMax(1, qRound(tabStopDistance() / advance)) : 4;
+}
+
+namespace {
+
+QChar closingFor(QChar open)
+{
+    switch (open.unicode()) {
+    case '(': return QLatin1Char(')');
+    case '[': return QLatin1Char(']');
+    case '{': return QLatin1Char('}');
+    case '"': return QLatin1Char('"');
+    case '\'': return QLatin1Char('\'');
+    default: return {};
+    }
+}
+
+bool isCloser(QChar c)
+{
+    return c == QLatin1Char(')') || c == QLatin1Char(']') || c == QLatin1Char('}')
+        || c == QLatin1Char('"') || c == QLatin1Char('\'');
+}
+
+} // namespace
+
+bool EditorWidget::handleAutoPair(QKeyEvent *event)
+{
+    if (isReadOnly())
+        return false;
+
+    QTextCursor cursor = textCursor();
+
+    if (event->key() == Qt::Key_Backspace && !cursor.hasSelection()) {
+        const QString line = cursor.block().text();
+        const int pos = cursor.positionInBlock();
+        if (pos > 0 && pos < line.size() && closingFor(line.at(pos - 1)) == line.at(pos)) {
+            cursor.beginEditBlock();
+            cursor.deleteChar();
+            cursor.deletePreviousChar();
+            cursor.endEditBlock();
+            return true;
+        }
+        return false;
+    }
+
+    const QString typed = event->text();
+    if (typed.size() != 1)
+        return false;
+    const QChar ch = typed.at(0);
+    const QChar closing = closingFor(ch);
+
+    // Wrap a selection instead of replacing it.
+    if (!closing.isNull() && cursor.hasSelection()) {
+        const QString selected = cursor.selectedText();
+        cursor.insertText(ch + selected + closing);
+        setTextCursor(cursor);
+        return true;
+    }
+
+    const QString line = cursor.block().text();
+    const int pos = cursor.positionInBlock();
+    const QChar next = pos < line.size() ? line.at(pos) : QChar();
+
+    // Typing a closer right before the identical auto-inserted one: step over.
+    if (isCloser(ch) && next == ch) {
+        cursor.movePosition(QTextCursor::Right);
+        setTextCursor(cursor);
+        return true;
+    }
+
+    if (!closing.isNull()) {
+        const bool quote = (ch == QLatin1Char('"') || ch == QLatin1Char('\''));
+        const QChar previous = pos > 0 ? line.at(pos - 1) : QChar();
+        // No quote pairing inside words (apostrophes, suffixes).
+        if (quote && (previous.isLetterOrNumber() || previous == ch))
+            return false;
+        if (next.isNull() || next.isSpace()
+            || QStringLiteral(")]};,").contains(next)) {
+            cursor.beginEditBlock();
+            cursor.insertText(QString(ch) + closing);
+            cursor.movePosition(QTextCursor::Left);
+            cursor.endEditBlock();
+            setTextCursor(cursor);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool EditorWidget::handleAutoIndent(QKeyEvent *event)
+{
+    if (isReadOnly()
+        || (event->key() != Qt::Key_Return && event->key() != Qt::Key_Enter))
+        return false;
+
+    QTextCursor cursor = textCursor();
+    const QString line = cursor.block().text();
+    const int pos = cursor.positionInBlock();
+
+    QString indent;
+    for (const QChar c : line) {
+        if (c != QLatin1Char(' ') && c != QLatin1Char('\t'))
+            break;
+        indent += c;
+    }
+
+    const QString beforeCursor = line.left(pos).trimmed();
+    const QChar last = beforeCursor.isEmpty() ? QChar() : beforeCursor.back();
+    const bool blockOpener = last == QLatin1Char('{') || last == QLatin1Char('(')
+        || last == QLatin1Char('[')
+        || (last == QLatin1Char(':') && m_language
+            && m_language->id == QLatin1String("python"));
+
+    cursor.beginEditBlock();
+    if (cursor.hasSelection())
+        cursor.removeSelectedText();
+    cursor.insertText(QStringLiteral("\n") + indent);
+    if (blockOpener) {
+        cursor.insertText(QString(indentWidth(), QLatin1Char(' ')));
+        // "{|}" + Enter: move the closer to its own line below the cursor.
+        const QChar next = pos < line.size() ? line.at(pos) : QChar();
+        if (!last.isNull() && closingFor(last) == next && last != QLatin1Char(':')) {
+            const int restorePos = cursor.position();
+            cursor.insertText(QStringLiteral("\n") + indent);
+            cursor.setPosition(restorePos);
+        }
+    }
+    cursor.endEditBlock();
+    setTextCursor(cursor);
+    return true;
+}
+
+void EditorWidget::updateBracketMatch()
+{
+    m_bracketSelections.clear();
+
+    const auto isOpenBracket = [](QChar c) {
+        return c == QLatin1Char('(') || c == QLatin1Char('[') || c == QLatin1Char('{');
+    };
+    const auto isCloseBracket = [](QChar c) {
+        return c == QLatin1Char(')') || c == QLatin1Char(']') || c == QLatin1Char('}');
+    };
+    const auto partnerOf = [](QChar c) -> QChar {
+        switch (c.unicode()) {
+        case '(': return QLatin1Char(')');
+        case ')': return QLatin1Char('(');
+        case '[': return QLatin1Char(']');
+        case ']': return QLatin1Char('[');
+        case '{': return QLatin1Char('}');
+        case '}': return QLatin1Char('{');
+        default: return {};
+        }
+    };
+
+    const int cursorPos = textCursor().position();
+    int bracketPos = -1;
+    QChar bracket = document()->characterAt(cursorPos - 1);
+    if (isOpenBracket(bracket) || isCloseBracket(bracket)) {
+        bracketPos = cursorPos - 1;
+    } else {
+        bracket = document()->characterAt(cursorPos);
+        if (isOpenBracket(bracket) || isCloseBracket(bracket))
+            bracketPos = cursorPos;
+    }
+    if (bracketPos < 0)
+        return;
+
+    const bool forward = isOpenBracket(bracket);
+    const QChar partner = partnerOf(bracket);
+    const int documentEnd = document()->characterCount();
+    int depth = 0;
+    int matchPos = -1;
+    // Scan cap keeps cursor movement cheap in huge documents.
+    for (int i = bracketPos, steps = 0; i >= 0 && i < documentEnd && steps < 200000;
+         i += forward ? 1 : -1, ++steps) {
+        const QChar c = document()->characterAt(i);
+        if (c == bracket) {
+            ++depth;
+        } else if (c == partner) {
+            if (--depth == 0) {
+                matchPos = i;
+                break;
+            }
+        }
+    }
+    if (matchPos < 0)
+        return;
+
+    QTextCharFormat format;
+    QColor color = palette().color(QPalette::Highlight);
+    color.setAlpha(160);
+    format.setBackground(color);
+    format.setFontWeight(QFont::Bold);
+    for (const int position : {bracketPos, matchPos}) {
+        QTextEdit::ExtraSelection selection;
+        selection.cursor = textCursor();
+        selection.cursor.setPosition(position);
+        selection.cursor.setPosition(position + 1, QTextCursor::KeepAnchor);
+        selection.format = format;
+        m_bracketSelections.append(selection);
+    }
+}
+
 void EditorWidget::applyExtraSelections()
 {
     QTextEdit::ExtraSelection line;
@@ -274,6 +490,7 @@ void EditorWidget::applyExtraSelections()
 
     QList<QTextEdit::ExtraSelection> selections{line};
     selections += m_searchSelections;
+    selections += m_bracketSelections; // last: painted on top
     setExtraSelections(selections);
 }
 
