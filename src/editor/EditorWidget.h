@@ -61,6 +61,7 @@ signals:
 protected:
     void resizeEvent(QResizeEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
+    void wheelEvent(QWheelEvent *event) override;
     bool canInsertFromMimeData(const QMimeData *source) const override;
     void insertFromMimeData(const QMimeData *source) override;
 
@@ -74,6 +75,8 @@ private:
     QTextDocument::FindFlags searchFlags(bool backward = false) const;
     bool handleAutoPair(QKeyEvent *event);
     bool handleAutoIndent(QKeyEvent *event);
+    bool handleIndent(QKeyEvent *event);
+    void indentSelection(bool outdent);
     void updateBracketMatch();
     int indentWidth() const;
     void watchCurrentFile();

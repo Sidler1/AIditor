@@ -256,6 +256,38 @@ MainWindow::MainWindow(QWidget *parent)
         }
     });
     viewMenu->addAction(actionWordWrap);
+    viewMenu->addSeparator();
+    const auto zoomAction = [this](const QString &text, const QKeySequence &shortcut,
+                                   void (QPlainTextEdit::*slot)(int), int arg) {
+        auto *action = new QAction(text, this);
+        action->setShortcut(shortcut);
+        connect(action, &QAction::triggered, this, [this, slot, arg] {
+            if (auto *editor = currentEditor())
+                (editor->*slot)(arg);
+        });
+        return action;
+    };
+    auto *actionZoomIn =
+        zoomAction(tr("Zoom &In"), QKeySequence::ZoomIn, &QPlainTextEdit::zoomIn, 1);
+    // Ctrl+= is the de-facto zoom-in key (no Shift needed); add it explicitly.
+    auto *zoomInAlt = new QAction(this);
+    zoomInAlt->setShortcut(QKeySequence(QStringLiteral("Ctrl+=")));
+    connect(zoomInAlt, &QAction::triggered, this, [this] {
+        if (auto *editor = currentEditor())
+            editor->zoomIn(1);
+    });
+    addAction(zoomInAlt);
+    auto *actionZoomOut =
+        zoomAction(tr("Zoom &Out"), QKeySequence::ZoomOut, &QPlainTextEdit::zoomOut, 1);
+    auto *actionZoomReset = new QAction(tr("&Reset Zoom"), this);
+    actionZoomReset->setShortcut(QKeySequence(QStringLiteral("Ctrl+0")));
+    connect(actionZoomReset, &QAction::triggered, this, [this] {
+        if (auto *editor = currentEditor()) {
+            editor->setFont(SettingsDialog::editorFont());
+            applyEditorSettings();
+        }
+    });
+    viewMenu->addActions({actionZoomIn, actionZoomOut, actionZoomReset});
 
     m_pluginsMenu = menuBar()->addMenu(tr("&Plugins"));
     connect(m_pluginHost, &PluginHost::pluginStarted, this, [this](PluginProcess *plugin) {

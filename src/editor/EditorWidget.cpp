@@ -10,6 +10,7 @@
 #include <QKeyEvent>
 #include <QMimeData>
 #include <QPainter>
+#include <QWheelEvent>
 #include <QScrollBar>
 #include <QSettings>
 #include <QSaveFile>
@@ -360,9 +361,80 @@ void EditorWidget::highlightCurrentLine()
 
 void EditorWidget::keyPressEvent(QKeyEvent *event)
 {
-    if (handleAutoPair(event) || handleAutoIndent(event))
+    if (handleIndent(event) || handleAutoPair(event) || handleAutoIndent(event))
         return;
     QPlainTextEdit::keyPressEvent(event);
+}
+
+void EditorWidget::wheelEvent(QWheelEvent *event)
+{
+    if (event->modifiers() & Qt::ControlModifier) {
+        const int steps = event->angleDelta().y() / 120;
+        if (steps > 0)
+            zoomIn(steps);
+        else if (steps < 0)
+            zoomOut(-steps);
+        event->accept();
+        return;
+    }
+    QPlainTextEdit::wheelEvent(event);
+}
+
+bool EditorWidget::handleIndent(QKeyEvent *event)
+{
+    if (isReadOnly())
+        return false;
+    const bool tab = event->key() == Qt::Key_Tab;
+    const bool backtab =
+        event->key() == Qt::Key_Backtab
+        || (event->key() == Qt::Key_Tab && (event->modifiers() & Qt::ShiftModifier));
+    if (!tab && !backtab)
+        return false;
+
+    QTextCursor cursor = textCursor();
+    const bool multiLine =
+        cursor.hasSelection()
+        && cursor.selectedText().contains(QChar(QChar::ParagraphSeparator));
+    // Plain Tab without a multi-line selection keeps normal insert behavior.
+    if (tab && !backtab && !multiLine)
+        return false;
+
+    indentSelection(backtab);
+    return true;
+}
+
+void EditorWidget::indentSelection(bool outdent)
+{
+    QTextCursor cursor = textCursor();
+    const QString pad(indentWidth(), QLatin1Char(' '));
+
+    cursor.beginEditBlock();
+    const int startBlock = document()->findBlock(cursor.selectionStart()).blockNumber();
+    const int endBlock = document()->findBlock(cursor.selectionEnd()).blockNumber();
+
+    QTextCursor edit(document());
+    for (int blockNo = startBlock; blockNo <= endBlock; ++blockNo) {
+        const QTextBlock block = document()->findBlockByNumber(blockNo);
+        edit.setPosition(block.position());
+        if (outdent) {
+            const QString text = block.text();
+            int remove = 0;
+            while (remove < indentWidth() && remove < text.size()
+                   && (text.at(remove) == QLatin1Char(' ')
+                       || (remove == 0 && text.at(remove) == QLatin1Char('\t')))) {
+                if (text.at(remove) == QLatin1Char('\t')) {
+                    ++remove;
+                    break; // a leading tab counts as one indent level
+                }
+                ++remove;
+            }
+            for (int i = 0; i < remove; ++i)
+                edit.deleteChar();
+        } else if (!block.text().isEmpty() || startBlock == endBlock) {
+            edit.insertText(pad);
+        }
+    }
+    cursor.endEditBlock();
 }
 
 bool EditorWidget::canInsertFromMimeData(const QMimeData *source) const
