@@ -20,6 +20,8 @@ qt_add_library(aiditor_lib STATIC
     src/app/GitFileSystemModel.h
     src/app/GitStatus.cpp
     src/app/GitStatus.h
+    src/app/FindInFilesDock.cpp
+    src/app/FindInFilesDock.h
     src/app/MainWindow.cpp
     src/app/MainWindow.h
     src/app/SettingsDialog.cpp

@@ -14,6 +14,7 @@ class AssistantDock;
 class EditorWidget;
 class FileTreeDock;
 class FindBar;
+class FindInFilesDock;
 class PluginHost;
 class PluginProcess;
 class WelcomeWidget;
@@ -101,6 +102,7 @@ private:
     QToolButton *m_eolButton = nullptr;
     QComboBox *m_languageBox;
     FileTreeDock *m_fileTree;
+    FindInFilesDock *m_findInFiles = nullptr;
     PluginHost *m_pluginHost;
     AssistantDock *m_assistant;
     QMenu *m_pluginsMenu = nullptr;

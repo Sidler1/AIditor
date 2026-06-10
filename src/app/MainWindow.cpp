@@ -3,6 +3,7 @@
 #include "AssistantDock.h"
 #include "FileTreeDock.h"
 #include "FindBar.h"
+#include "FindInFilesDock.h"
 #include "SettingsDialog.h"
 #include "WelcomeWidget.h"
 #include "editor/EditorWidget.h"
@@ -153,6 +154,16 @@ MainWindow::MainWindow(QWidget *parent)
     addDockWidget(Qt::LeftDockWidgetArea, m_fileTree);
     m_fileTree->hide();
     connect(m_fileTree, &FileTreeDock::fileActivated, this, &MainWindow::openFile);
+
+    m_findInFiles = new FindInFilesDock(this);
+    addDockWidget(Qt::LeftDockWidgetArea, m_findInFiles);
+    m_findInFiles->hide();
+    connect(m_findInFiles, &FindInFilesDock::openLocation, this,
+            [this](const QString &path, int line, int) {
+                openFile(path);
+                if (auto *editor = currentEditor())
+                    editor->gotoLine(line);
+            });
     connect(m_fileTree, &FileTreeDock::branchChanged, this, [this](const QString &branch) {
         m_branchLabel->setText(branch.isEmpty() ? QString()
                                                 : QStringLiteral("⎇ ") + branch);
@@ -275,6 +286,14 @@ MainWindow::MainWindow(QWidget *parent)
     auto *actionFindPrevious = new QAction(tr("Find &Previous"), this);
     actionFindPrevious->setShortcut(QKeySequence::FindPrevious);
     connect(actionFindPrevious, &QAction::triggered, this, [findAgain] { findAgain(true); });
+    auto *actionFindInFiles = new QAction(tr("Find in &Files…"), this);
+    actionFindInFiles->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+F")));
+    connect(actionFindInFiles, &QAction::triggered, this, [this] {
+        m_findInFiles->show();
+        m_findInFiles->raise();
+        m_findInFiles->focusInput();
+    });
+
     auto *actionGotoLine = new QAction(tr("&Go to Line…"), this);
     actionGotoLine->setShortcut(QKeySequence(QStringLiteral("Ctrl+G")));
     connect(actionGotoLine, &QAction::triggered, this, &MainWindow::gotoLine);
@@ -285,6 +304,7 @@ MainWindow::MainWindow(QWidget *parent)
     editMenu->addActions({actionCut, actionCopy, actionPaste, actionSelectAll});
     editMenu->addSeparator();
     editMenu->addActions({actionFind, actionReplace, actionFindNext, actionFindPrevious});
+    editMenu->addAction(actionFindInFiles);
     editMenu->addSeparator();
     editMenu->addAction(actionGotoLine);
 
@@ -474,6 +494,7 @@ void MainWindow::showAllPanels(const QString &folder)
     if (!folder.isEmpty()) {
         m_projectRoot = folder;
         m_fileTree->setRootPath(folder);
+        m_findInFiles->setProjectRoot(folder);
     }
     m_fileTree->show();
     m_assistant->show();
@@ -663,6 +684,7 @@ void MainWindow::openFolderPath(const QString &path)
     m_projectRoot = path;
     m_fileTree->setRootPath(path);
     m_fileTree->show();
+    m_findInFiles->setProjectRoot(path);
     recordRecent(QStringLiteral("recent/folders"), path);
     m_sessionTracking = true; // opening a folder makes this the workspace
     saveSession();
@@ -740,6 +762,7 @@ void MainWindow::restoreSession()
     if (!root.isEmpty() && QDir(root).exists()) {
         m_projectRoot = root;
         m_fileTree->setRootPath(root);
+        m_findInFiles->setProjectRoot(root);
         m_fileTree->show();
     }
     const QStringList files = settings.value(QStringLiteral("session/openFiles")).toStringList();
