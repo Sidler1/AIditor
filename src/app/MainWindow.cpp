@@ -556,6 +556,7 @@ void MainWindow::openFolder()
     m_fileTree->setRootPath(path);
     m_fileTree->show();
     recordRecent(QStringLiteral("recent/folders"), path);
+    m_sessionTracking = true; // opening a folder makes this the workspace
     saveSession();
 }
 
@@ -589,6 +590,7 @@ void MainWindow::rebuildRecentMenus()
                     m_fileTree->setRootPath(path);
                     m_fileTree->show();
                     recordRecent(QStringLiteral("recent/folders"), path);
+                    m_sessionTracking = true;
                     saveSession();
                 } else {
                     openFile(path);
@@ -608,6 +610,8 @@ void MainWindow::rebuildRecentMenus()
 
 void MainWindow::saveSession()
 {
+    if (!m_sessionTracking)
+        return;
     QSettings settings;
     settings.setValue(QStringLiteral("session/projectRoot"), m_projectRoot);
     QStringList files;
@@ -617,7 +621,11 @@ void MainWindow::saveSession()
             files << editor->filePath();
     }
     settings.setValue(QStringLiteral("session/openFiles"), files);
-    settings.setValue(QStringLiteral("session/currentTab"), m_tabs->currentIndex());
+    // The path, not the tab index: untitled tabs are skipped above, so an
+    // index would point at the wrong tab after restore.
+    const auto *current = currentEditor();
+    settings.setValue(QStringLiteral("session/currentFile"),
+                      current ? current->filePath() : QString());
 }
 
 void MainWindow::restoreSession()
@@ -636,9 +644,17 @@ void MainWindow::restoreSession()
         if (QFile::exists(file))
             openFile(file);
     }
-    const int current = settings.value(QStringLiteral("session/currentTab"), -1).toInt();
-    if (current >= 0 && current < m_tabs->count())
-        m_tabs->setCurrentIndex(current);
+    const QString current =
+        settings.value(QStringLiteral("session/currentFile")).toString();
+    for (int i = 0; !current.isEmpty() && i < m_tabs->count(); ++i) {
+        const auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i));
+        if (editor && editor->filePath() == current) {
+            m_tabs->setCurrentIndex(i);
+            break;
+        }
+    }
+    m_sessionTracking = true;
+    saveSession();
 }
 
 void MainWindow::openFile(const QString &path)
@@ -780,6 +796,9 @@ bool MainWindow::maybeSave(EditorWidget *editor)
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    // Save first: maybeSave() focuses each modified tab, which would persist
+    // the wrong current file if we saved afterwards.
+    saveSession();
     for (int i = 0; i < m_tabs->count(); ++i) {
         auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i));
         if (editor && !maybeSave(editor)) {
@@ -787,7 +806,6 @@ void MainWindow::closeEvent(QCloseEvent *event)
             return;
         }
     }
-    saveSession();
     QSettings settings;
     settings.setValue(QStringLiteral("session/geometry"), saveGeometry());
     settings.setValue(QStringLiteral("session/windowState"), saveState());
@@ -817,6 +835,7 @@ void MainWindow::openDroppedUrls(const QList<QUrl> &urls)
             m_fileTree->setRootPath(path);
             m_fileTree->show();
             recordRecent(QStringLiteral("recent/folders"), path);
+            m_sessionTracking = true;
             saveSession();
         } else {
             openFile(path);

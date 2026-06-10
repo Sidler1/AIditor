@@ -94,4 +94,8 @@ private:
     QAction *m_actionInstallPlugin = nullptr;
     QHash<QString, QAction *> m_pluginActions;
     QString m_projectRoot;
+    // saveSession() is a no-op until restoreSession() ran or the user opened
+    // a folder, so a quick `aiditor file.txt` launch can't wipe the saved
+    // workspace session.
+    bool m_sessionTracking = false;
 };
