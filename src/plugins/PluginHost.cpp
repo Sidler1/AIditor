@@ -118,14 +118,25 @@ bool PluginHost::startPlugin(const QString &id, QWidget *dialogParent)
 
     m_running.insert(id, plugin);
     plugin->start();
+    QSettings().setValue(QStringLiteral("plugins/%1/enabled").arg(id), true);
     emit pluginStarted(plugin);
     return true;
 }
 
 void PluginHost::stopPlugin(const QString &id)
 {
+    QSettings().setValue(QStringLiteral("plugins/%1/enabled").arg(id), false);
     if (PluginProcess *plugin = m_running.value(id))
         plugin->stop(); // cleanup happens in the stopped() handler
+}
+
+void PluginHost::startEnabledPlugins(QWidget *dialogParent)
+{
+    QSettings settings;
+    for (const PluginManifest &manifest : std::as_const(m_manifests)) {
+        if (settings.value(QStringLiteral("plugins/%1/enabled").arg(manifest.id)).toBool())
+            startPlugin(manifest.id, dialogParent);
+    }
 }
 
 bool PluginHost::ensurePermissions(const PluginManifest &manifest, QWidget *dialogParent)

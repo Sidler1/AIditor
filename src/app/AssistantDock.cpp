@@ -22,7 +22,7 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     setObjectName(QStringLiteral("AssistantDock"));
 
     m_transcript->setReadOnly(true);
-    m_input->setPlaceholderText(tr("Ask the assistant…"));
+    m_pluginBox->setPlaceholderText(tr("No assistant plugin running"));
 
     auto *body = new QWidget(this);
     auto *layout = new QVBoxLayout(body);
@@ -75,9 +75,13 @@ void AssistantDock::refreshPlugins()
     if (index >= 0)
         m_pluginBox->setCurrentIndex(index);
 
-    const bool ready = m_pluginBox->count() > 0 && !m_busy;
+    const bool any = m_pluginBox->count() > 0;
+    const bool ready = any && !m_busy;
     m_input->setEnabled(ready);
     m_sendButton->setEnabled(ready);
+    m_input->setPlaceholderText(
+        any ? tr("Ask the assistant…")
+            : tr("Enable an assistant plugin in the Plugins menu"));
 }
 
 void AssistantDock::sendPrompt()

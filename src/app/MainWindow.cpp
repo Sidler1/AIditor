@@ -141,11 +141,18 @@ MainWindow::MainWindow(QWidget *parent)
     viewMenu->addAction(assistantToggle);
 
     m_pluginsMenu = menuBar()->addMenu(tr("&Plugins"));
+    connect(m_pluginHost, &PluginHost::pluginStarted, this, [this](PluginProcess *plugin) {
+        if (QAction *action = m_pluginActions.value(plugin->manifest().id)) {
+            const QSignalBlocker blocker(action);
+            action->setChecked(true);
+        }
+    });
     connect(m_pluginHost, &PluginHost::pluginStopped, this, [this](PluginProcess *plugin) {
         if (QAction *action = m_pluginActions.value(plugin->manifest().id)) {
             const QSignalBlocker blocker(action);
             action->setChecked(false);
         }
+        statusBar()->showMessage(tr("Plugin %1 stopped").arg(plugin->manifest().name), 5000);
     });
     rebuildPluginsMenu();
 
@@ -175,6 +182,9 @@ MainWindow::MainWindow(QWidget *parent)
     resize(1200, 800);
     updateWindowTitle();
     updateLanguageBox();
+
+    // Restore plugins the user had enabled last session.
+    m_pluginHost->startEnabledPlugins(this);
 }
 
 int MainWindow::tabCount() const
@@ -232,6 +242,7 @@ void MainWindow::installPlugin()
     }
 
     const QString destination = PluginHost::installRoot() + QLatin1Char('/') + manifest.id;
+    const bool wasRunning = m_pluginHost->runningPlugin(manifest.id) != nullptr;
     if (QDir(destination).exists()) {
         const auto choice = QMessageBox::question(
             this, tr("AIditor"),
@@ -252,6 +263,8 @@ void MainWindow::installPlugin()
 
     m_pluginHost->discoverPlugins();
     rebuildPluginsMenu();
+    if (wasRunning)
+        m_pluginHost->startPlugin(manifest.id, this);
     statusBar()->showMessage(
         tr("Installed plugin %1 %2").arg(manifest.name, manifest.version), 5000);
 }

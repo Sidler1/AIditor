@@ -30,8 +30,11 @@ public:
     PluginProcess *runningPlugin(const QString &id) const { return m_running.value(id); }
 
     // Prompts the user to approve manifest permissions on first start.
+    // A successful start marks the plugin enabled (persisted); stopPlugin
+    // marks it disabled. startEnabledPlugins restores the set on launch.
     bool startPlugin(const QString &id, QWidget *dialogParent);
     void stopPlugin(const QString &id);
+    void startEnabledPlugins(QWidget *dialogParent);
 
 signals:
     void pluginStarted(PluginProcess *plugin);
