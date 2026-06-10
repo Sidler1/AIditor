@@ -48,6 +48,8 @@ public slots:
 
 protected:
     void closeEvent(QCloseEvent *event) override;
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
 
 private slots:
     void open();
@@ -74,6 +76,7 @@ private:
     void saveSession();
     void recordRecent(const QString &key, const QString &path);
     void rebuildRecentMenus();
+    void openDroppedUrls(const QList<QUrl> &urls);
 
     QTabWidget *m_tabs;
     FindBar *m_findBar = nullptr;

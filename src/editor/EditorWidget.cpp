@@ -8,6 +8,7 @@
 #include <QFileSystemWatcher>
 #include <QFontDatabase>
 #include <QKeyEvent>
+#include <QMimeData>
 #include <QPainter>
 #include <QScrollBar>
 #include <QSettings>
@@ -341,6 +342,20 @@ void EditorWidget::keyPressEvent(QKeyEvent *event)
     if (handleAutoPair(event) || handleAutoIndent(event))
         return;
     QPlainTextEdit::keyPressEvent(event);
+}
+
+bool EditorWidget::canInsertFromMimeData(const QMimeData *source) const
+{
+    return source->hasUrls() || QPlainTextEdit::canInsertFromMimeData(source);
+}
+
+void EditorWidget::insertFromMimeData(const QMimeData *source)
+{
+    if (source->hasUrls()) {
+        emit urlsDropped(source->urls());
+        return;
+    }
+    QPlainTextEdit::insertFromMimeData(source);
 }
 
 int EditorWidget::indentWidth() const

@@ -13,6 +13,9 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QMimeData>
 #include <QInputDialog>
 #include <QVBoxLayout>
 #include <QFileDialog>
@@ -279,6 +282,8 @@ MainWindow::MainWindow(QWidget *parent)
     statusBar()->setSizeGripEnabled(false);
     statusBar()->addPermanentWidget(m_cursorLabel);
     statusBar()->addPermanentWidget(m_languageBox);
+
+    setAcceptDrops(true);
 
     {
         const QSettings settings;
@@ -608,6 +613,7 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
                                      .arg(editor->displayName()),
                                  6000);
     });
+    connect(editor, &EditorWidget::urlsDropped, this, &MainWindow::openDroppedUrls);
     connect(editor, &EditorWidget::externalChangeConflict, this, [this, editor] {
         m_tabs->setCurrentWidget(editor);
         const auto choice = QMessageBox::warning(
@@ -710,6 +716,36 @@ void MainWindow::closeEvent(QCloseEvent *event)
     settings.setValue(QStringLiteral("session/geometry"), saveGeometry());
     settings.setValue(QStringLiteral("session/windowState"), saveState());
     event->accept();
+}
+
+void MainWindow::dragEnterEvent(QDragEnterEvent *event)
+{
+    if (event->mimeData()->hasUrls())
+        event->acceptProposedAction();
+}
+
+void MainWindow::dropEvent(QDropEvent *event)
+{
+    openDroppedUrls(event->mimeData()->urls());
+    event->acceptProposedAction();
+}
+
+void MainWindow::openDroppedUrls(const QList<QUrl> &urls)
+{
+    for (const QUrl &url : urls) {
+        if (!url.isLocalFile())
+            continue;
+        const QString path = url.toLocalFile();
+        if (QFileInfo(path).isDir()) {
+            m_projectRoot = path;
+            m_fileTree->setRootPath(path);
+            m_fileTree->show();
+            recordRecent(QStringLiteral("recent/folders"), path);
+            saveSession();
+        } else {
+            openFile(path);
+        }
+    }
 }
 
 void MainWindow::showFindBar(bool withReplace)

@@ -49,10 +49,14 @@ signals:
     void reloadedFromDisk();
     void externalChangeConflict();
     void fileRemovedFromDisk();
+    // File/folder drops are an app concern (open them), not a text insert.
+    void urlsDropped(const QList<QUrl> &urls);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
+    bool canInsertFromMimeData(const QMimeData *source) const override;
+    void insertFromMimeData(const QMimeData *source) override;
 
 private:
     void setFilePath(const QString &path);
