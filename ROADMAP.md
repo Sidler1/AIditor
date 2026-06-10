@@ -79,6 +79,11 @@ VSCode ecosystem compatibility long-term. Dark theme (Dracula) is the default lo
       Ctrl+PgUp/PgDown tab cycling, Reopen Closed Tab, Shift+Enter reverse find,
       Escape closes find bar, F3 after close, "x of N" match count, window-wide zoom,
       clickable Ln/Col with selection count, tab disambiguation + untitled numbering
+- [x] Search-path latency (found re-running the panel): match recount and Find
+      Next/Previous used `document()->find()`/per-char scans costing ~140-190ms for a
+      no-match term on a 200k-line file; both now use a `toPlainText()` + `indexOf`
+      sweep (~20-30ms), verified to preserve find/navigation semantics. Panel re-run to
+      CLEAN across security, performance, bugs, and UI conventions.
 
 ## v0.4 — "Assistant & plugins grow up"
 
