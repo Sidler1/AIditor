@@ -166,6 +166,29 @@ MainWindow::MainWindow(QWidget *parent)
     fileMenu->addAction(actionSettings);
     fileMenu->addAction(actionQuit);
 
+    // Edit actions act on the focused editor; QPlainTextEdit already binds the
+    // standard shortcuts itself, so the menu entries skip shortcut ownership
+    // (menu shortcuts would fire instead of the widget and steal them from
+    // line edits in the find bar / assistant).
+    const auto editorAction = [this](const QString &text, void (QPlainTextEdit::*slot)(),
+                                     const QKeySequence &shortcutHint) {
+        auto *action = new QAction(text, this);
+        action->setShortcut(shortcutHint);
+        action->setShortcutContext(Qt::WidgetShortcut); // display only
+        connect(action, &QAction::triggered, this, [this, slot] {
+            if (auto *editor = currentEditor())
+                (editor->*slot)();
+        });
+        return action;
+    };
+    auto *actionUndo = editorAction(tr("&Undo"), &QPlainTextEdit::undo, QKeySequence::Undo);
+    auto *actionRedo = editorAction(tr("&Redo"), &QPlainTextEdit::redo, QKeySequence::Redo);
+    auto *actionCut = editorAction(tr("Cu&t"), &QPlainTextEdit::cut, QKeySequence::Cut);
+    auto *actionCopy = editorAction(tr("&Copy"), &QPlainTextEdit::copy, QKeySequence::Copy);
+    auto *actionPaste = editorAction(tr("&Paste"), &QPlainTextEdit::paste, QKeySequence::Paste);
+    auto *actionSelectAll =
+        editorAction(tr("Select &All"), &QPlainTextEdit::selectAll, QKeySequence::SelectAll);
+
     auto *actionFind = new QAction(tr("&Find…"), this);
     actionFind->setShortcut(QKeySequence::Find);
     connect(actionFind, &QAction::triggered, this, [this] { showFindBar(false); });
@@ -189,6 +212,10 @@ MainWindow::MainWindow(QWidget *parent)
     connect(actionGotoLine, &QAction::triggered, this, &MainWindow::gotoLine);
 
     auto *editMenu = menuBar()->addMenu(tr("&Edit"));
+    editMenu->addActions({actionUndo, actionRedo});
+    editMenu->addSeparator();
+    editMenu->addActions({actionCut, actionCopy, actionPaste, actionSelectAll});
+    editMenu->addSeparator();
     editMenu->addActions({actionFind, actionReplace, actionFindNext, actionFindPrevious});
     editMenu->addSeparator();
     editMenu->addAction(actionGotoLine);
