@@ -362,6 +362,8 @@ void EditorWidget::setCrlfLineEndings(bool crlf)
 void EditorWidget::setWordWrap(bool enabled)
 {
     setLineWrapMode(enabled ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
+    if (!m_searchTerm.isEmpty())
+        updateSearchHighlights(); // rewrapping changes which blocks are visible
 }
 
 bool EditorWidget::saveFile(const QString &path)
@@ -534,9 +536,13 @@ void EditorWidget::applyTabStopDistance()
 void EditorWidget::changeEvent(QEvent *event)
 {
     QPlainTextEdit::changeEvent(event);
-    // Zoom and settings changes alter the font; keep tab stops in step.
-    if (event->type() == QEvent::FontChange)
+    // Zoom and settings changes alter the font; keep tab stops in step and
+    // re-cover the (possibly larger) visible region with match highlights.
+    if (event->type() == QEvent::FontChange) {
         applyTabStopDistance();
+        if (!m_searchTerm.isEmpty())
+            updateSearchHighlights();
+    }
 }
 
 namespace {

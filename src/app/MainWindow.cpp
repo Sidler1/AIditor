@@ -338,15 +338,18 @@ MainWindow::MainWindow(QWidget *parent)
     m_eolButton->setPopupMode(QToolButton::InstantPopup);
     m_eolButton->setToolTip(tr("Line endings (applied on next save)"));
     auto *eolMenu = new QMenu(m_eolButton);
-    // Only dirty the document when the line ending actually flips.
+    // Only dirty the document when the line ending actually flips, and never
+    // a read-only buffer (its edits could not be saved).
     eolMenu->addAction(QStringLiteral("LF"), this, [this] {
-        if (auto *editor = currentEditor(); editor && editor->crlfLineEndings()) {
+        if (auto *editor = currentEditor();
+            editor && !editor->isReadOnly() && editor->crlfLineEndings()) {
             editor->setCrlfLineEndings(false);
             editor->document()->setModified(true);
         }
     });
     eolMenu->addAction(QStringLiteral("CRLF"), this, [this] {
-        if (auto *editor = currentEditor(); editor && !editor->crlfLineEndings()) {
+        if (auto *editor = currentEditor();
+            editor && !editor->isReadOnly() && !editor->crlfLineEndings()) {
             editor->setCrlfLineEndings(true);
             editor->document()->setModified(true);
         }
@@ -541,7 +544,9 @@ QString MainWindow::selectedText() const
 
 void MainWindow::insertAtCursor(const QString &text)
 {
-    if (auto *editor = currentEditor())
+    // Plugins must not dirty a read-only buffer (e.g. a decode-error file
+    // that saveFile() refuses to write — edits would be unsavable).
+    if (auto *editor = currentEditor(); editor && !editor->isReadOnly())
         editor->textCursor().insertText(text);
 }
 
@@ -647,7 +652,8 @@ void MainWindow::saveSession()
 
 void MainWindow::restoreSession()
 {
-    const QSettings settings;
+    QSettings settings;
+    settings.remove(QStringLiteral("session/currentTab")); // pre-currentFile key
     const QString root =
         settings.value(QStringLiteral("session/projectRoot")).toString();
     if (!root.isEmpty() && QDir(root).exists()) {
@@ -731,8 +737,10 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
             updateEolButton();
     });
     connect(editor, &EditorWidget::encodingChanged, this, [this, editor] {
-        if (editor == currentEditor())
+        if (editor == currentEditor()) {
             updateEncodingLabel();
+            updateReadOnlyLabel(); // decode errors imply read-only
+        }
     });
     connect(editor, &EditorWidget::externalChangeConflict, this, [this, editor] {
         m_tabs->setCurrentWidget(editor);
@@ -805,6 +813,13 @@ bool MainWindow::saveAs()
     auto *editor = currentEditor();
     if (!editor)
         return false;
+    if (editor->hasDecodeError()) {
+        QMessageBox::warning(this, tr("AIditor"),
+                             tr("\"%1\" is not valid UTF-8; saving a copy would "
+                                "replace the undecodable bytes with �.")
+                                 .arg(editor->displayName()));
+        return false;
+    }
     const QString path = QFileDialog::getSaveFileName(this, tr("Save As"), editor->filePath());
     if (path.isEmpty())
         return false;
@@ -871,9 +886,10 @@ bool MainWindow::maybeSave(EditorWidget *editor)
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
-    // Save first: maybeSave() focuses each modified tab, which would persist
-    // the wrong current file if we saved afterwards.
-    saveSession();
+    // maybeSave() focuses each modified tab it prompts for; restore the tab
+    // the user actually had focused before persisting the session (saving
+    // afterwards also captures paths assigned by Save As during the prompts).
+    QWidget *current = m_tabs->currentWidget();
     for (int i = 0; i < m_tabs->count(); ++i) {
         auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i));
         if (editor && !maybeSave(editor)) {
@@ -881,6 +897,9 @@ void MainWindow::closeEvent(QCloseEvent *event)
             return;
         }
     }
+    if (current)
+        m_tabs->setCurrentWidget(current);
+    saveSession();
     QSettings settings;
     settings.setValue(QStringLiteral("session/geometry"), saveGeometry());
     settings.setValue(QStringLiteral("session/windowState"), saveState());
@@ -982,7 +1001,16 @@ void MainWindow::updateEolButton()
 void MainWindow::updateReadOnlyLabel()
 {
     const auto *editor = currentEditor();
-    m_readOnlyLabel->setVisible(editor && !editor->isFileWritable());
+    if (editor && editor->hasDecodeError()) {
+        // Read-only because of the encoding, not file permissions.
+        m_readOnlyLabel->setToolTip(
+            tr("Read-only: the file is not valid UTF-8."));
+        m_readOnlyLabel->setVisible(true);
+    } else {
+        m_readOnlyLabel->setToolTip(
+            tr("The file is write-protected; use Save As to save a copy."));
+        m_readOnlyLabel->setVisible(editor && !editor->isFileWritable());
+    }
 }
 
 void MainWindow::updateEncodingLabel()

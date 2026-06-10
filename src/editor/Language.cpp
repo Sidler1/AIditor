@@ -260,8 +260,9 @@ LanguageRegistry::LanguageRegistry()
             rule(kDoubleQuoted, TokenKind::String),
             // Object keys overwrite the generic string format.
             rule(QStringLiteral(R"("(?:[^"\\]|\\.)*"(?=\s*:))"), TokenKind::Builtin),
-            // For the jsonc variant; harmless in strict JSON.
-            rule(QStringLiteral("//[^\n]*"), TokenKind::Comment),
+            // For the jsonc variant. Only after start/whitespace/',' so URL
+            // strings ("https://…") in strict JSON are not clobbered.
+            rule(QStringLiteral(R"((?<=^|\s|,)//[^\n]*)"), TokenKind::Comment),
         };
         json.blockRules = {
             {QStringLiteral("/*"), QStringLiteral("*/"), TokenKind::Comment},

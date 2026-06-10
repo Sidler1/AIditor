@@ -136,6 +136,10 @@ def run_claude(request_id, prompt, context):
         else:
             respond(request_id, result={"text": result_text or ""})
     except Exception as exc:  # the host must always get exactly one reply
+        try:
+            proc.kill()  # don't leave claude blocked on a full, unread pipe
+        except OSError:
+            pass
         respond(request_id, error={"code": -32000, "message": f"plugin error: {exc}"})
 
 
