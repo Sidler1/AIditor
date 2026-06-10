@@ -1,0 +1,22 @@
+#pragma once
+
+#include <QString>
+#include <QStringList>
+
+// Parsed plugin.json. A plugin is a directory containing a manifest and
+// whatever its command needs; the command runs with the plugin directory
+// as working directory and speaks ndjson JSON-RPC on stdin/stdout.
+struct PluginManifest {
+    QString id;
+    QString name;
+    QString version;
+    QString description;
+    QString directory;        // absolute path to the plugin directory
+    QStringList command;      // argv; argv[0] is resolved via PATH
+    QStringList capabilities; // e.g. "assistant"
+    QStringList permissions;  // e.g. "editor.read", "editor.write", "ui"
+
+    bool isValid() const { return !id.isEmpty() && !name.isEmpty() && !command.isEmpty(); }
+
+    static PluginManifest fromFile(const QString &manifestPath);
+};

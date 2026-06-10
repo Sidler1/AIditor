@@ -9,6 +9,8 @@ qt_standard_project_setup()
 
 qt_add_executable(AIditor
     src/main.cpp
+    src/app/AssistantDock.cpp
+    src/app/AssistantDock.h
     src/app/FileTreeDock.cpp
     src/app/FileTreeDock.h
     src/app/MainWindow.cpp
@@ -19,6 +21,13 @@ qt_add_executable(AIditor
     src/editor/Language.h
     src/editor/SyntaxHighlighter.cpp
     src/editor/SyntaxHighlighter.h
+    src/plugins/HostServices.h
+    src/plugins/PluginHost.cpp
+    src/plugins/PluginHost.h
+    src/plugins/PluginManifest.cpp
+    src/plugins/PluginManifest.h
+    src/plugins/PluginProcess.cpp
+    src/plugins/PluginProcess.h
 )
 
 target_include_directories(AIditor PRIVATE src)

@@ -1,7 +1,9 @@
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QTextStream>
 
 #include "app/MainWindow.h"
+#include "plugins/PluginHost.h"
 
 int main(int argc, char *argv[])
 {
@@ -15,7 +17,21 @@ int main(int argc, char *argv[])
     parser.addVersionOption();
     parser.addPositionalArgument(QStringLiteral("files"), QStringLiteral("Files to open."),
                                  QStringLiteral("[files...]"));
+    const QCommandLineOption listPluginsOption(
+        QStringLiteral("list-plugins"), QStringLiteral("List discovered plugins and exit."));
+    parser.addOption(listPluginsOption);
     parser.process(app);
+
+    if (parser.isSet(listPluginsOption)) {
+        PluginHost host(nullptr);
+        host.discoverPlugins();
+        QTextStream out(stdout);
+        for (const PluginManifest &manifest : host.available()) {
+            out << manifest.id << '\t' << manifest.name << ' ' << manifest.version << '\t'
+                << manifest.directory << '\n';
+        }
+        return 0;
+    }
 
     MainWindow window;
     for (const QString &path : parser.positionalArguments())

@@ -1,14 +1,20 @@
 #pragma once
 
+#include <QHash>
 #include <QMainWindow>
+
+#include "plugins/HostServices.h"
 
 class QComboBox;
 class QLabel;
 class QTabWidget;
+class AssistantDock;
 class EditorWidget;
 class FileTreeDock;
+class PluginHost;
+class PluginProcess;
 
-class MainWindow : public QMainWindow {
+class MainWindow : public QMainWindow, public HostServices {
     Q_OBJECT
 
 public:
@@ -16,6 +22,13 @@ public:
 
     void openFile(const QString &path);
     int tabCount() const;
+
+    // HostServices (plugin-facing editor access)
+    QString activeFilePath() const override;
+    QString activeFileText() const override;
+    QString selectedText() const override;
+    void insertAtCursor(const QString &text) override;
+    void showMessage(const QString &text) override;
 
 public slots:
     void newFile();
@@ -39,9 +52,13 @@ private:
     EditorWidget *currentEditor() const;
     EditorWidget *addEditorTab(const QString &path = {});
     bool maybeSave(EditorWidget *editor);
+    void setupPluginsMenu();
 
     QTabWidget *m_tabs;
     QLabel *m_cursorLabel;
     QComboBox *m_languageBox;
     FileTreeDock *m_fileTree;
+    PluginHost *m_pluginHost;
+    AssistantDock *m_assistant;
+    QHash<QString, QAction *> m_pluginActions;
 };

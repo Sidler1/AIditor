@@ -1,0 +1,45 @@
+#pragma once
+
+#include <QHash>
+#include <QList>
+#include <QObject>
+
+#include "PluginManifest.h"
+
+class QWidget;
+class HostServices;
+class PluginProcess;
+
+// Discovers plugins, manages their lifecycle, and answers their JSON-RPC
+// requests subject to manifest permissions the user approved.
+class PluginHost : public QObject {
+    Q_OBJECT
+
+public:
+    explicit PluginHost(HostServices *services, QObject *parent = nullptr);
+    ~PluginHost() override;
+
+    static QStringList searchPaths();
+    void discoverPlugins();
+
+    const QList<PluginManifest> &available() const { return m_manifests; }
+    QList<PluginProcess *> runningPlugins() const { return m_running.values(); }
+    PluginProcess *runningPlugin(const QString &id) const { return m_running.value(id); }
+
+    // Prompts the user to approve manifest permissions on first start.
+    bool startPlugin(const QString &id, QWidget *dialogParent);
+    void stopPlugin(const QString &id);
+
+signals:
+    void pluginStarted(PluginProcess *plugin);
+    void pluginStopped(PluginProcess *plugin);
+
+private:
+    void handleRequest(PluginProcess *plugin, const QJsonObject &message);
+    bool ensurePermissions(const PluginManifest &manifest, QWidget *dialogParent);
+    static QString describePermission(const QString &permission);
+
+    HostServices *m_services;
+    QList<PluginManifest> m_manifests;
+    QHash<QString, PluginProcess *> m_running;
+};

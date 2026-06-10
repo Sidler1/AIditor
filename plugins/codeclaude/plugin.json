@@ -1,0 +1,9 @@
+{
+  "id": "codeclaude",
+  "name": "CodeClaude",
+  "version": "0.1.0",
+  "description": "Chat with Claude Code (the claude CLI) about your code. The active file is included as context.",
+  "command": ["python3", "main.py"],
+  "capabilities": ["assistant"],
+  "permissions": ["editor.read"]
+}

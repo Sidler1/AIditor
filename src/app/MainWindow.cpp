@@ -1,8 +1,12 @@
 #include "MainWindow.h"
 
+#include "AssistantDock.h"
 #include "FileTreeDock.h"
 #include "editor/EditorWidget.h"
 #include "editor/Language.h"
+#include "plugins/PluginHost.h"
+#include "plugins/PluginManifest.h"
+#include "plugins/PluginProcess.h"
 
 #include <QCloseEvent>
 #include <QComboBox>
@@ -20,6 +24,8 @@ MainWindow::MainWindow(QWidget *parent)
     , m_cursorLabel(new QLabel(this))
     , m_languageBox(new QComboBox(this))
     , m_fileTree(new FileTreeDock(this))
+    , m_pluginHost(new PluginHost(this, this))
+    , m_assistant(nullptr)
 {
     m_tabs->setTabsClosable(true);
     m_tabs->setMovable(true);
@@ -49,8 +55,16 @@ MainWindow::MainWindow(QWidget *parent)
                         [this] { closeTab(m_tabs->currentIndex()); });
     fileMenu->addAction(tr("&Quit"), QKeySequence::Quit, this, &QWidget::close);
 
+    m_pluginHost->discoverPlugins();
+    m_assistant = new AssistantDock(m_pluginHost, this);
+    addDockWidget(Qt::RightDockWidgetArea, m_assistant);
+    m_assistant->hide();
+
     auto *viewMenu = menuBar()->addMenu(tr("&View"));
     viewMenu->addAction(m_fileTree->toggleViewAction());
+    viewMenu->addAction(m_assistant->toggleViewAction());
+
+    setupPluginsMenu();
 
     for (const Language &lang : LanguageRegistry::instance().all())
         m_languageBox->addItem(lang.name, lang.id);
@@ -72,6 +86,70 @@ MainWindow::MainWindow(QWidget *parent)
 int MainWindow::tabCount() const
 {
     return m_tabs->count();
+}
+
+void MainWindow::setupPluginsMenu()
+{
+    auto *menu = menuBar()->addMenu(tr("&Plugins"));
+    const QList<PluginManifest> manifests = m_pluginHost->available();
+    if (manifests.isEmpty()) {
+        menu->addAction(tr("No plugins found"))->setEnabled(false);
+        return;
+    }
+    for (const PluginManifest &manifest : manifests) {
+        QAction *action = menu->addAction(manifest.name);
+        action->setCheckable(true);
+        action->setToolTip(manifest.description);
+        m_pluginActions.insert(manifest.id, action);
+        connect(action, &QAction::toggled, this, [this, id = manifest.id, action](bool on) {
+            if (on) {
+                if (!m_pluginHost->startPlugin(id, this)) {
+                    const QSignalBlocker blocker(action);
+                    action->setChecked(false);
+                }
+            } else {
+                m_pluginHost->stopPlugin(id);
+            }
+        });
+    }
+    connect(m_pluginHost, &PluginHost::pluginStopped, this, [this](PluginProcess *plugin) {
+        if (QAction *action = m_pluginActions.value(plugin->manifest().id)) {
+            const QSignalBlocker blocker(action);
+            action->setChecked(false);
+        }
+    });
+}
+
+QString MainWindow::activeFilePath() const
+{
+    auto *editor = currentEditor();
+    return editor ? editor->filePath() : QString();
+}
+
+QString MainWindow::activeFileText() const
+{
+    auto *editor = currentEditor();
+    return editor ? editor->toPlainText() : QString();
+}
+
+QString MainWindow::selectedText() const
+{
+    auto *editor = currentEditor();
+    if (!editor)
+        return {};
+    // QTextCursor uses U+2029 as the line separator in selections.
+    return editor->textCursor().selectedText().replace(QChar(0x2029), QLatin1Char('\n'));
+}
+
+void MainWindow::insertAtCursor(const QString &text)
+{
+    if (auto *editor = currentEditor())
+        editor->textCursor().insertText(text);
+}
+
+void MainWindow::showMessage(const QString &text)
+{
+    statusBar()->showMessage(text, 5000);
 }
 
 void MainWindow::newFile()

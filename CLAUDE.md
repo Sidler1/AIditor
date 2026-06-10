@@ -25,7 +25,18 @@ Layout under `src/`:
   - `Language` / `LanguageRegistry` — data-driven language definitions (id, name, extensions, regex highlight rules, multi-line block rules). To add a language, add an entry in `LanguageRegistry`'s constructor — no highlighter changes needed.
   - `SyntaxHighlighter` — generic `QSyntaxHighlighter` driven by a `Language`. Single-line regex rules run in order (later rules overwrite, comments last); multi-line constructs (block comments, docstrings, template literals) use `BlockRule`s with the block-state encoding the active rule index. Colors are two fixed light/dark schemes pending real theme support.
 
-Still open: text buffer data structure (custom replacement for QPlainTextEdit), plugin host/JS runtime, extension API surface, theme loading.
+- `src/plugins/` — out-of-process plugin system. Plugins are directories with a `plugin.json` manifest (id, command argv, capabilities, permissions); the host runs the command (cwd = plugin dir) and speaks **newline-delimited JSON-RPC 2.0 over stdin/stdout** (stderr passes through to the app log). This was chosen over native `.so` plugins for process isolation and language-agnosticism, and over an embedded JS runtime for now (that comes later for VSCode extension compat).
+  - `PluginHost` — discovery (searches `~/.config/AIditor/plugins`, `<appdir>/plugins`, `<appdir>/../plugins`, `./plugins`, `$AIDITOR_PLUGIN_PATH`), lifecycle, and the permission-gated host API (`editor.activeFile` ← `editor.read`, `editor.insert` ← `editor.write`, `ui.message` ← `ui`). Manifest permissions are user-approved on first start (persisted via QSettings); adding a host API method means adding it to the `requiredPermission` table + dispatch in `handleRequest`.
+  - `PluginProcess` — one running plugin: QProcess + JSON-RPC framing/correlation. Pending request handlers are failed when the process dies, so callers never hang.
+  - `HostServices` — abstract editor-access interface, implemented by `MainWindow`.
+- The Assistant dock (`src/app/AssistantDock`) serves any running plugin with the `assistant` capability: host sends `assistant.prompt` requests; the plugin streams `assistant.delta` notifications (`{"for": <request id>, "text": ...}`) and resolves the request with the full text.
+- `plugins/codeclaude/` — reference assistant plugin (Python stdlib only) wrapping `claude -p --output-format stream-json`. Includes the active file/selection as context (hence `editor.read`).
+
+`./cmake-build-debug/AIditor --list-plugins` prints discovered plugins and exits — useful for debugging discovery headlessly.
+
+Security model honesty: permissions gate the *host API* only; plugin processes are not OS-sandboxed yet. Sandboxing (e.g. bubblewrap) is future work — keep it in mind when extending the API.
+
+Still open: text buffer data structure (custom replacement for QPlainTextEdit), JS runtime for VSCode extension compat, plugin OS sandboxing, theme loading.
 
 Use Qt palette colors (not hardcoded colors) in custom painting — this keeps the path to VSCode theme support clean.
 
