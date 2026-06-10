@@ -62,7 +62,23 @@ VSCode ecosystem compatibility long-term. Dark theme (Dracula) is the default lo
 - [x] Reset Zoom is per-tab (like Zoom In/Out) and lost its dead `setFont` call
 - [x] Dead code removed: `highlightCurrentLine()` wrapper, unused `QPushButton`
       forward declaration
-- [x] `jsonc`: JSON language has `//` (URL-safe lookbehind) and `/* */` comment rules
+- [x] `jsonc`: JSON keeps the masked `/* */` block-comment rule; the single-line `//`
+      rule was dropped (no string masking → clobbered real JSON strings). Line comments
+      wait for tree-sitter (v0.5).
+
+### Agent-panel review round (2026-06-10) — all findings fixed
+
+- [x] Security: reject path-traversal plugin ids on install; scope the plugin process
+      environment to an allowlist (no leaking host shell secrets to network plugins)
+- [x] Performance: search-highlight and bracket scans bounded to the visible region /
+      block text (were ~140ms per keystroke/scroll on a 200k-line file); match recount
+      debounced off the find-field keystroke
+- [x] Bugs: read-only buffers no longer marked modified on external delete; find-bar
+      match count no longer stale when opening a tab with search active
+- [x] UI conventions: Ctrl+W / Ctrl+Q / Ctrl+, / Alt+Z shortcuts, Open Folder chord,
+      Ctrl+PgUp/PgDown tab cycling, Reopen Closed Tab, Shift+Enter reverse find,
+      Escape closes find bar, F3 after close, "x of N" match count, window-wide zoom,
+      clickable Ln/Col with selection count, tab disambiguation + untitled numbering
 
 ## v0.4 — "Assistant & plugins grow up"
 
