@@ -304,6 +304,14 @@ QString EditorWidget::decodeDiskContent()
     return text;
 }
 
+bool EditorWidget::isFileWritable() const
+{
+    if (m_filePath.isEmpty())
+        return true;
+    const QFileInfo info(m_filePath);
+    return !info.exists() || info.isWritable();
+}
+
 void EditorWidget::setCrlfLineEndings(bool crlf)
 {
     if (m_crlf == crlf)

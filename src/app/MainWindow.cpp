@@ -23,6 +23,7 @@
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QSettings>
 #include <QStatusBar>
 #include <QStyle>
@@ -109,6 +110,7 @@ MainWindow::MainWindow(QWidget *parent)
         updateLanguageBox();
         updateEolButton();
         updateEncodingLabel();
+        updateReadOnlyLabel();
         // Carry an open search over to the newly focused editor.
         if (auto *editor = currentEditor()) {
             editor->setSearchTerm(m_findBar->isVisible() ? m_findBar->searchTerm()
@@ -355,7 +357,14 @@ MainWindow::MainWindow(QWidget *parent)
     m_encodingLabel = new QLabel(QStringLiteral("UTF-8"), this);
     m_encodingLabel->setToolTip(tr("File encoding"));
 
+    m_readOnlyLabel = new QLabel(tr("Read-only"), this);
+    m_readOnlyLabel->setObjectName(QStringLiteral("statusReadOnlyLabel"));
+    m_readOnlyLabel->setToolTip(
+        tr("The file is write-protected; use Save As to save a copy."));
+    m_readOnlyLabel->hide();
+
     statusBar()->setSizeGripEnabled(false);
+    statusBar()->addPermanentWidget(m_readOnlyLabel);
     statusBar()->addPermanentWidget(m_cursorLabel);
     statusBar()->addPermanentWidget(m_encodingLabel);
     statusBar()->addPermanentWidget(m_eolButton);
@@ -740,6 +749,8 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
     connect(editor, &EditorWidget::filePathChanged, this, [this, editor] {
         m_tabs->setTabText(m_tabs->indexOf(editor), tabTitle(editor));
         updateWindowTitle();
+        if (editor == currentEditor())
+            updateReadOnlyLabel();
     });
     connect(editor, &EditorWidget::languageChanged, this, [this, editor] {
         if (editor == currentEditor())
@@ -766,6 +777,19 @@ bool MainWindow::save()
         return false;
     }
     if (!editor->saveFile()) {
+        if (!editor->isFileWritable()) {
+            QMessageBox box(QMessageBox::Warning, tr("AIditor"),
+                            tr("\"%1\" is write-protected and cannot be saved "
+                               "in place.")
+                                .arg(editor->displayName()),
+                            QMessageBox::Cancel, this);
+            QPushButton *saveAsButton =
+                box.addButton(tr("Save As…"), QMessageBox::AcceptRole);
+            box.exec();
+            if (box.clickedButton() == saveAsButton)
+                return saveAs();
+            return false;
+        }
         QMessageBox::warning(this, tr("AIditor"),
                              tr("Could not save \"%1\".").arg(editor->filePath()));
         return false;
@@ -948,6 +972,12 @@ void MainWindow::updateEolButton()
     m_eolButton->setEnabled(editor != nullptr);
     m_eolButton->setText(editor && editor->crlfLineEndings() ? QStringLiteral("CRLF")
                                                              : QStringLiteral("LF"));
+}
+
+void MainWindow::updateReadOnlyLabel()
+{
+    const auto *editor = currentEditor();
+    m_readOnlyLabel->setVisible(editor && !editor->isFileWritable());
 }
 
 void MainWindow::updateEncodingLabel()

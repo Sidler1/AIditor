@@ -24,6 +24,9 @@ public:
     bool loadFile(const QString &path);
     // Saves to the given path, or to the current file path if empty.
     bool saveFile(const QString &path = {});
+    // False when the file exists but is write-protected; editing is still
+    // allowed (the user can Save As), only in-place saving will fail.
+    bool isFileWritable() const;
     // Re-reads the file, preserving cursor and scroll position.
     void reloadFromDisk();
 
