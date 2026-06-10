@@ -17,16 +17,16 @@ SyntaxHighlighter::SyntaxHighlighter(QTextDocument *parent)
         return f;
     };
 
-    // Two fixed schemes for now (VSCode default dark+/light+ inspired);
+    // Two fixed schemes for now (Dracula dark / VSCode light+ inspired);
     // replaced by proper theme loading later.
     if (dark) {
-        m_formats[static_cast<size_t>(TokenKind::Keyword)] = fmt(QColor(0x56, 0x9c, 0xd6), true);
-        m_formats[static_cast<size_t>(TokenKind::Builtin)] = fmt(QColor(0x4e, 0xc9, 0xb0));
-        m_formats[static_cast<size_t>(TokenKind::Comment)] = fmt(QColor(0x6a, 0x99, 0x55));
-        m_formats[static_cast<size_t>(TokenKind::String)] = fmt(QColor(0xce, 0x91, 0x78));
-        m_formats[static_cast<size_t>(TokenKind::Number)] = fmt(QColor(0xb5, 0xce, 0xa8));
-        m_formats[static_cast<size_t>(TokenKind::Preprocessor)] = fmt(QColor(0xc5, 0x86, 0xc0));
-        m_formats[static_cast<size_t>(TokenKind::Function)] = fmt(QColor(0xdc, 0xdc, 0xaa));
+        m_formats[static_cast<size_t>(TokenKind::Keyword)] = fmt(QColor(0xff, 0x79, 0xc6), true);
+        m_formats[static_cast<size_t>(TokenKind::Builtin)] = fmt(QColor(0x8b, 0xe9, 0xfd));
+        m_formats[static_cast<size_t>(TokenKind::Comment)] = fmt(QColor(0x62, 0x72, 0xa4));
+        m_formats[static_cast<size_t>(TokenKind::String)] = fmt(QColor(0xf1, 0xfa, 0x8c));
+        m_formats[static_cast<size_t>(TokenKind::Number)] = fmt(QColor(0xbd, 0x93, 0xf9));
+        m_formats[static_cast<size_t>(TokenKind::Preprocessor)] = fmt(QColor(0xff, 0x79, 0xc6));
+        m_formats[static_cast<size_t>(TokenKind::Function)] = fmt(QColor(0x50, 0xfa, 0x7b));
     } else {
         m_formats[static_cast<size_t>(TokenKind::Keyword)] = fmt(QColor(0x00, 0x00, 0xff), true);
         m_formats[static_cast<size_t>(TokenKind::Builtin)] = fmt(QColor(0x26, 0x7f, 0x99));

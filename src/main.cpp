@@ -2,12 +2,14 @@
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QPalette>
 #include <QSettings>
 #include <QTextStream>
 #include <QTimer>
 
 #include "app/MainWindow.h"
+#include "app/SettingsDialog.h"
 #include "plugins/PluginHost.h"
 #include "plugins/PluginProcess.h"
 #include "plugins/PluginSandbox.h"
@@ -21,39 +23,42 @@ void applyDarkTheme(QApplication &app)
 {
     QApplication::setStyle(QStringLiteral("Fusion"));
 
-    const QColor chrome(0x25, 0x25, 0x26);     // panels, bars, menus
-    const QColor surface(0x1e, 0x1e, 0x1e);    // editor / input surfaces
-    const QColor text(0xd4, 0xd4, 0xd4);
-    const QColor chromeText(0xcc, 0xcc, 0xcc);
-    const QColor disabled(0x6b, 0x6b, 0x6b);
-    const QColor accent(0x00, 0x7a, 0xcc);
+    // Official Dracula palette (draculatheme.com, JetBrains variant).
+    const QColor chrome(0x21, 0x22, 0x2c);     // panels, bars, menus
+    const QColor surface(0x28, 0x2a, 0x36);    // editor background
+    const QColor text(0xf8, 0xf8, 0xf2);       // foreground
+    const QColor chromeText(0xe8, 0xe8, 0xe2); // slightly dimmed chrome text
+    const QColor comment(0x62, 0x72, 0xa4);    // secondary / muted
+    const QColor selection(0x44, 0x47, 0x5a);
+    const QColor disabled(0x5a, 0x5d, 0x72);
+    const QColor accent(0xbd, 0x93, 0xf9);     // purple
 
     QPalette palette;
     palette.setColor(QPalette::Window, chrome);
     palette.setColor(QPalette::WindowText, chromeText);
     palette.setColor(QPalette::Base, surface);
-    palette.setColor(QPalette::AlternateBase, QColor(0x2a, 0x2d, 0x2e));
+    palette.setColor(QPalette::AlternateBase, QColor(0x2f, 0x31, 0x42)); // current line
     palette.setColor(QPalette::Text, text);
-    palette.setColor(QPalette::Button, QColor(0x2d, 0x2d, 0x30));
+    palette.setColor(QPalette::Button, chrome);
     palette.setColor(QPalette::ButtonText, chromeText);
     palette.setColor(QPalette::BrightText, Qt::white);
-    palette.setColor(QPalette::Highlight, QColor(0x09, 0x47, 0x71));
-    palette.setColor(QPalette::HighlightedText, Qt::white);
-    palette.setColor(QPalette::Link, QColor(0x37, 0x94, 0xff));
-    palette.setColor(QPalette::LinkVisited, QColor(0x37, 0x94, 0xff));
-    palette.setColor(QPalette::PlaceholderText, QColor(0x85, 0x85, 0x85));
+    palette.setColor(QPalette::Highlight, selection);
+    palette.setColor(QPalette::HighlightedText, text);
+    palette.setColor(QPalette::Link, QColor(0x8b, 0xe9, 0xfd));
+    palette.setColor(QPalette::LinkVisited, QColor(0x8b, 0xe9, 0xfd));
+    palette.setColor(QPalette::PlaceholderText, comment);
     palette.setColor(QPalette::ToolTipBase, chrome);
     palette.setColor(QPalette::ToolTipText, chromeText);
-    palette.setColor(QPalette::Light, QColor(0x3c, 0x3c, 0x3c));
-    palette.setColor(QPalette::Midlight, QColor(0x30, 0x30, 0x31));
-    palette.setColor(QPalette::Mid, QColor(0x2a, 0x2a, 0x2b));
-    palette.setColor(QPalette::Dark, QColor(0x1a, 0x1a, 0x1a));
-    palette.setColor(QPalette::Shadow, QColor(0x14, 0x14, 0x14));
+    palette.setColor(QPalette::Light, QColor(0x3c, 0x3f, 0x51));
+    palette.setColor(QPalette::Midlight, QColor(0x32, 0x34, 0x44));
+    palette.setColor(QPalette::Mid, QColor(0x2b, 0x2d, 0x3a));
+    palette.setColor(QPalette::Dark, QColor(0x19, 0x1a, 0x21));
+    palette.setColor(QPalette::Shadow, QColor(0x12, 0x13, 0x18));
     palette.setColor(QPalette::Disabled, QPalette::WindowText, disabled);
     palette.setColor(QPalette::Disabled, QPalette::Text, disabled);
     palette.setColor(QPalette::Disabled, QPalette::ButtonText, disabled);
-    palette.setColor(QPalette::Disabled, QPalette::Highlight, QColor(0x37, 0x37, 0x3d));
-    palette.setColor(QPalette::Disabled, QPalette::HighlightedText, QColor(0x9d, 0x9d, 0x9d));
+    palette.setColor(QPalette::Disabled, QPalette::Highlight, QColor(0x32, 0x34, 0x44));
+    palette.setColor(QPalette::Disabled, QPalette::HighlightedText, QColor(0x9a, 0x9d, 0xb2));
 #if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
     palette.setColor(QPalette::Accent, accent);
 #else
@@ -193,7 +198,16 @@ int main(int argc, char *argv[])
         const QString shotPath = parser.value(screenshotOption);
         QTimer::singleShot(600, &window, [&window, shotPath] {
             window.grab().save(shotPath);
-            QApplication::quit();
+            // Also capture the settings dialog (non-modal) for UI review.
+            auto *dialog = new SettingsDialog(&window);
+            dialog->show();
+            QTimer::singleShot(300, dialog, [dialog, shotPath] {
+                const QFileInfo info(shotPath);
+                dialog->grab().save(info.path() + QLatin1Char('/')
+                                    + info.completeBaseName() + QStringLiteral("-settings.")
+                                    + info.suffix());
+                QApplication::quit();
+            });
         });
     }
 

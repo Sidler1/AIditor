@@ -21,7 +21,10 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
 {
     setObjectName(QStringLiteral("AssistantDock"));
 
+    // Styled as the accent (primary) button by the central stylesheet.
+    m_sendButton->setObjectName(QStringLiteral("accentButton"));
     m_transcript->setReadOnly(true);
+    m_transcript->setFrameShape(QFrame::NoFrame);
     m_pluginBox->setPlaceholderText(tr("No assistant plugin running"));
 
     auto *body = new QWidget(this);

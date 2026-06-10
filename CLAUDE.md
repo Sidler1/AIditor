@@ -34,7 +34,9 @@ Layout under `src/`:
 - `plugins/codeclaude/` — reference assistant plugin (Python stdlib only) wrapping `claude -p --output-format stream-json`. Includes the active file/selection as context (hence `editor.read`).
 
 - App shell UI: a main toolbar (file actions, dock toggles, Install Plugin, Settings), the Plugins menu (enable/disable + "Install Plugin…", which copies a plugin folder to `PluginHost::installRoot()` and rebuilds the menu), and `SettingsDialog` (sandbox info + user-granted extra paths). Enabled plugins persist (QSettings) and auto-start on launch.
-- Theming: dark theme = Fusion style + dark `QPalette` + `resources/theme/dark.qss` + bundled monochrome SVG icons, all applied in `main.cpp` before `MainWindow` exists (the highlighter and gutter derive colors from the palette). **All UI/visual work goes through the `ui-designer` agent** (`.claude/agents/ui-designer.md`) — colors belong in the palette/QSS, never in widget C++.
+- Theming: the default theme is **Dracula** (draculatheme.com; editor bg `#282a36`, chrome `#21222c`, accent `#bd93f9`) = Fusion style + dark `QPalette` + `resources/theme/dark.qss` + bundled monochrome SVG icons, all applied in `main.cpp` before `MainWindow` exists (the highlighter and gutter derive colors from the palette; Dracula syntax colors live in `SyntaxHighlighter.cpp`'s dark branch). **All UI/visual work goes through the `ui-designer` agent** (`.claude/agents/ui-designer.md`) — colors belong in the palette/QSS, never in widget C++.
+- Editor settings (`editor/fontFamily`, `editor/fontSize`, `editor/tabWidth` in QSettings) are read by `EditorWidget` on construction (defaults via `SettingsDialog::editorFont()`) and re-applied to open editors by `MainWindow::applyEditorSettings()` after the Settings dialog (two-pane: Appearance / Plugins) is accepted.
+- Feature planning lives in `ROADMAP.md` — check items off as they land.
 
 Headless debug flags: `--list-plugins` (discovery), `--print-sandbox <id>` (launch argv), `--run-plugin <id>` (start a plugin + JSON-RPC round trip), `--screenshot <path>` (render the window to a PNG for UI review; positional files open first).
 

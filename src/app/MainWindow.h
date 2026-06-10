@@ -26,6 +26,8 @@ public:
     // Shows the Explorer (rooted at folder) and Assistant docks; used by
     // --screenshot so UI review shots include the panels.
     void showAllPanels(const QString &folder);
+    // Re-applies the persisted editor font / tab width to all open editors.
+    void applyEditorSettings();
 
     // HostServices (plugin-facing editor access)
     QString projectRootPath() const override;

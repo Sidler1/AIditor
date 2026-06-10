@@ -14,6 +14,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFontMetricsF>
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -289,7 +290,21 @@ void MainWindow::installPlugin()
 void MainWindow::openSettings()
 {
     SettingsDialog dialog(this);
-    dialog.exec();
+    if (dialog.exec() == QDialog::Accepted)
+        applyEditorSettings();
+}
+
+void MainWindow::applyEditorSettings()
+{
+    const QFont font = SettingsDialog::editorFont();
+    const qreal tabStop = SettingsDialog::editorTabWidth()
+                          * QFontMetricsF(font).horizontalAdvance(QLatin1Char(' '));
+    for (int i = 0; i < m_tabs->count(); ++i) {
+        if (auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i))) {
+            editor->setFont(font);
+            editor->setTabStopDistance(tabStop);
+        }
+    }
 }
 
 QString MainWindow::projectRootPath() const

@@ -41,6 +41,7 @@ qt_add_resources(AIditor "theme"
         resources/theme/dark.qss
         resources/theme/icons/chat.svg
         resources/theme/icons/chevron-down.svg
+        resources/theme/icons/chevron-up.svg
         resources/theme/icons/chevron-right.svg
         resources/theme/icons/close.svg
         resources/theme/icons/close-dim.svg

@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QPainter>
+#include <QSettings>
 #include <QSaveFile>
 #include <QTextBlock>
 
@@ -41,8 +42,19 @@ EditorWidget::EditorWidget(QWidget *parent)
     , m_language(LanguageRegistry::instance().plainText())
 {
     m_highlighter->setLanguage(m_language);
-    setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    setTabStopDistance(4 * fontMetrics().horizontalAdvance(QLatin1Char(' ')));
+    const QSettings settings;
+    QString fontFamily =
+        settings.value(QStringLiteral("editor/fontFamily")).toString();
+    if (fontFamily.isEmpty()) {
+        fontFamily = QFontDatabase::hasFamily(QStringLiteral("JetBrains Mono"))
+                         ? QStringLiteral("JetBrains Mono")
+                         : QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
+    }
+    QFont editorFont(fontFamily);
+    editorFont.setPointSize(settings.value(QStringLiteral("editor/fontSize"), 11).toInt());
+    setFont(editorFont);
+    setTabStopDistance(settings.value(QStringLiteral("editor/tabWidth"), 4).toInt()
+                       * fontMetrics().horizontalAdvance(QLatin1Char(' ')));
     setLineWrapMode(QPlainTextEdit::NoWrap);
 
     connect(this, &QPlainTextEdit::blockCountChanged,
