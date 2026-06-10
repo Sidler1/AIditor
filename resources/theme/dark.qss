@@ -301,6 +301,14 @@ QStatusBar QLabel {
     padding: 1px 6px;
 }
 
+/* Current git branch: a calm, muted status item (not a badge), matching the
+ * encoding / cursor / EOL items beside it. */
+QStatusBar QLabel#statusBranchLabel {
+    color: #9a9db2;
+    font-size: 12px;
+    padding: 1px 6px;
+}
+
 QStatusBar QLabel[warning="true"] {
     background: #ffb86c;
     border-radius: 4px;
