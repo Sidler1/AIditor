@@ -82,13 +82,24 @@ EditorWidget::EditorWidget(QWidget *parent)
         updateBracketMatch();
         applyExtraSelections();
     });
+    m_searchCountTimer = new QTimer(this);
+    m_searchCountTimer->setSingleShot(true);
+    m_searchCountTimer->setInterval(200);
+    connect(m_searchCountTimer, &QTimer::timeout,
+            this, &EditorWidget::recountSearchMatches);
     connect(document(), &QTextDocument::contentsChanged, this, [this] {
+        if (!m_searchTerm.isEmpty()) {
+            updateSearchHighlights();       // visible region only — cheap
+            m_searchCountTimer->start();    // full count, debounced
+        }
+    });
+    connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
         if (!m_searchTerm.isEmpty())
             updateSearchHighlights();
     });
 
     updateLineNumberAreaWidth();
-    highlightCurrentLine();
+    applyExtraSelections();
 }
 
 void EditorWidget::setSearchTerm(const QString &term, bool caseSensitive)
@@ -96,6 +107,7 @@ void EditorWidget::setSearchTerm(const QString &term, bool caseSensitive)
     m_searchTerm = term;
     m_searchCaseSensitive = caseSensitive;
     updateSearchHighlights();
+    recountSearchMatches();
 }
 
 QTextDocument::FindFlags EditorWidget::searchFlags(bool backward) const
@@ -110,6 +122,9 @@ QTextDocument::FindFlags EditorWidget::searchFlags(bool backward) const
 
 void EditorWidget::updateSearchHighlights()
 {
+    // Highlight only the visible region: retained ExtraSelection cursors are
+    // live QTextCursors the document must adjust on every edit, so keeping
+    // one per match made typing O(matches) in large files.
     m_searchSelections.clear();
     if (!m_searchTerm.isEmpty()) {
         QTextCharFormat format;
@@ -118,11 +133,17 @@ void EditorWidget::updateSearchHighlights()
         matchColor.setAlpha(110);
         format.setBackground(matchColor);
 
+        const QTextBlock firstBlock = cursorForPosition(QPoint(0, 0)).block();
+        const QTextBlock lastBlock =
+            cursorForPosition(QPoint(viewport()->width() - 1,
+                                     viewport()->height() - 1))
+                .block();
+        const int to = lastBlock.position() + lastBlock.length();
         QTextCursor cursor(document());
-        // Capped so a one-letter term in a huge file stays responsive.
-        while (m_searchSelections.size() < 5000) {
+        cursor.setPosition(firstBlock.position());
+        while (true) {
             cursor = document()->find(m_searchTerm, cursor, searchFlags());
-            if (cursor.isNull())
+            if (cursor.isNull() || cursor.selectionStart() >= to)
                 break;
             QTextEdit::ExtraSelection selection;
             selection.cursor = cursor;
@@ -131,7 +152,22 @@ void EditorWidget::updateSearchHighlights()
         }
     }
     applyExtraSelections();
-    emit searchMatchesChanged(static_cast<int>(m_searchSelections.size()));
+}
+
+void EditorWidget::recountSearchMatches()
+{
+    int count = 0;
+    if (!m_searchTerm.isEmpty()) {
+        QTextCursor cursor(document());
+        // Capped so a one-letter term in a huge file stays responsive.
+        while (count < 5000) {
+            cursor = document()->find(m_searchTerm, cursor, searchFlags());
+            if (cursor.isNull())
+                break;
+            ++count;
+        }
+    }
+    emit searchMatchesChanged(count);
 }
 
 bool EditorWidget::findNextMatch(bool backward)
@@ -383,12 +419,10 @@ void EditorWidget::resizeEvent(QResizeEvent *event)
     QPlainTextEdit::resizeEvent(event);
     const QRect cr = contentsRect();
     m_lineNumberArea->setGeometry(QRect(cr.left(), cr.top(), lineNumberAreaWidth(), cr.height()));
+    if (!m_searchTerm.isEmpty())
+        updateSearchHighlights(); // a larger viewport shows more matches
 }
 
-void EditorWidget::highlightCurrentLine()
-{
-    applyExtraSelections();
-}
 
 void EditorWidget::keyPressEvent(QKeyEvent *event)
 {

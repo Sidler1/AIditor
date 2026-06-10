@@ -87,8 +87,8 @@ private:
     QString decodeDiskContent();
     void updateLineNumberAreaWidth();
     void updateLineNumberArea(const QRect &rect, int dy);
-    void highlightCurrentLine();
     void updateSearchHighlights();
+    void recountSearchMatches();
     void applyExtraSelections();
     QTextDocument::FindFlags searchFlags(bool backward = false) const;
     bool handleAutoPair(QKeyEvent *event);
@@ -111,6 +111,7 @@ private:
     QList<QTextEdit::ExtraSelection> m_bracketSelections;
     QFileSystemWatcher *m_watcher;
     QTimer *m_externalChangeTimer;
+    QTimer *m_searchCountTimer = nullptr;
     // Raw bytes as last synced with disk; distinguishes real external edits
     // from our own atomic saves and spurious watcher events.
     QByteArray m_diskContent;
