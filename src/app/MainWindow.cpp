@@ -293,9 +293,21 @@ MainWindow::MainWindow(QWidget *parent)
     QAction *assistantToggle = m_assistant->toggleViewAction();
     assistantToggle->setIcon(themeIcon("chat"));
 
+    auto *actionRevealActive = new QAction(tr("Reveal Active File in Explorer"), this);
+    connect(actionRevealActive, &QAction::triggered, this, [this] {
+        const QString path = activeFilePath();
+        if (path.isEmpty())
+            return;
+        if (m_fileTree->isHidden())
+            m_fileTree->show();
+        m_fileTree->revealPath(path);
+    });
+
     auto *viewMenu = menuBar()->addMenu(tr("&View"));
     viewMenu->addAction(explorerToggle);
     viewMenu->addAction(assistantToggle);
+    viewMenu->addSeparator();
+    viewMenu->addAction(actionRevealActive);
     viewMenu->addSeparator();
     auto *actionWordWrap = new QAction(tr("&Word Wrap"), this);
     actionWordWrap->setShortcut(QKeySequence(QStringLiteral("Alt+Z")));

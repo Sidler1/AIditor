@@ -1,7 +1,13 @@
 #include "FileTreeDock.h"
 
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QFileSystemModel>
+#include <QInputDialog>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMessageBox>
 #include <QTreeView>
 
 FileTreeDock::FileTreeDock(QWidget *parent)
@@ -23,6 +29,10 @@ FileTreeDock::FileTreeDock(QWidget *parent)
     };
     connect(m_view, &QTreeView::clicked, this, openIndex);
     connect(m_view, &QTreeView::activated, this, openIndex);
+
+    m_view->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_view, &QTreeView::customContextMenuRequested, this,
+            &FileTreeDock::showContextMenu);
 }
 
 void FileTreeDock::setRootPath(const QString &path)
@@ -30,4 +40,110 @@ void FileTreeDock::setRootPath(const QString &path)
     m_model->setRootPath(path);
     m_view->setRootIndex(m_model->index(path));
     setWindowTitle(QFileInfo(path).fileName());
+}
+
+void FileTreeDock::revealPath(const QString &path)
+{
+    const QModelIndex index = m_model->index(path);
+    if (!index.isValid())
+        return;
+    m_view->setCurrentIndex(index);
+    m_view->scrollTo(index, QAbstractItemView::PositionAtCenter);
+}
+
+QString FileTreeDock::targetDir(const QModelIndex &index) const
+{
+    if (!index.isValid())
+        return m_model->rootPath();
+    const QString path = m_model->filePath(index);
+    return m_model->isDir(index) ? path : QFileInfo(path).absolutePath();
+}
+
+void FileTreeDock::showContextMenu(const QPoint &pos)
+{
+    if (m_model->rootPath().isEmpty())
+        return;
+    const QModelIndex index = m_view->indexAt(pos);
+    const QString dir = targetDir(index);
+
+    QMenu menu(this);
+    menu.addAction(tr("New File…"), this, [this, dir] { createFile(dir); });
+    menu.addAction(tr("New Folder…"), this, [this, dir] { createFolder(dir); });
+    if (index.isValid()) {
+        menu.addSeparator();
+        menu.addAction(tr("Rename…"), this, [this, index] { renameEntry(index); });
+        menu.addAction(tr("Delete…"), this, [this, index] { deleteEntry(index); });
+    }
+    menu.exec(m_view->viewport()->mapToGlobal(pos));
+}
+
+void FileTreeDock::createFile(const QString &dir)
+{
+    bool ok = false;
+    const QString name =
+        QInputDialog::getText(this, tr("New File"), tr("File name:"), QLineEdit::Normal,
+                              QString(), &ok);
+    if (!ok || name.isEmpty())
+        return;
+    const QString path = QDir(dir).filePath(name);
+    if (QFileInfo::exists(path)) {
+        QMessageBox::warning(this, tr("New File"), tr("\"%1\" already exists.").arg(name));
+        return;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        QMessageBox::warning(this, tr("New File"), tr("Could not create \"%1\".").arg(name));
+        return;
+    }
+    file.close();
+    emit fileActivated(path); // open the new file
+}
+
+void FileTreeDock::createFolder(const QString &dir)
+{
+    bool ok = false;
+    const QString name =
+        QInputDialog::getText(this, tr("New Folder"), tr("Folder name:"), QLineEdit::Normal,
+                              QString(), &ok);
+    if (!ok || name.isEmpty())
+        return;
+    if (!QDir(dir).mkdir(name)) {
+        QMessageBox::warning(this, tr("New Folder"),
+                             tr("Could not create \"%1\" (it may already exist).").arg(name));
+    }
+}
+
+void FileTreeDock::renameEntry(const QModelIndex &index)
+{
+    const QString oldName = m_model->fileName(index);
+    bool ok = false;
+    const QString newName =
+        QInputDialog::getText(this, tr("Rename"), tr("New name:"), QLineEdit::Normal, oldName, &ok);
+    if (!ok || newName.isEmpty() || newName == oldName)
+        return;
+    const QString dir = QFileInfo(m_model->filePath(index)).absolutePath();
+    const QString target = QDir(dir).filePath(newName);
+    if (QFileInfo::exists(target)) {
+        QMessageBox::warning(this, tr("Rename"), tr("\"%1\" already exists.").arg(newName));
+        return;
+    }
+    if (!QFile::rename(m_model->filePath(index), target))
+        QMessageBox::warning(this, tr("Rename"), tr("Could not rename to \"%1\".").arg(newName));
+}
+
+void FileTreeDock::deleteEntry(const QModelIndex &index)
+{
+    const QString path = m_model->filePath(index);
+    const QString name = m_model->fileName(index);
+    const bool isDir = m_model->isDir(index);
+    const auto choice = QMessageBox::warning(
+        this, tr("Delete"),
+        tr("Permanently delete \"%1\"%2?")
+            .arg(name, isDir ? tr(" and everything inside it") : QString()),
+        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+    if (choice != QMessageBox::Yes)
+        return;
+    const bool removed = isDir ? QDir(path).removeRecursively() : QFile::remove(path);
+    if (!removed)
+        QMessageBox::warning(this, tr("Delete"), tr("Could not delete \"%1\".").arg(name));
 }
