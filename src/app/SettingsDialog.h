@@ -3,6 +3,7 @@
 #include <QDialog>
 #include <QFont>
 
+class QCheckBox;
 class QFontComboBox;
 class QListWidget;
 class QSpinBox;
@@ -20,6 +21,7 @@ public:
     // editor on construction and by MainWindow when settings change.
     static QFont editorFont();
     static int editorTabWidth();
+    static bool trimTrailingWhitespaceOnSave();
 
 private:
     QWidget *createAppearancePage();
@@ -32,5 +34,6 @@ private:
     QFontComboBox *m_fontBox;
     QSpinBox *m_fontSize;
     QSpinBox *m_tabWidth;
+    QCheckBox *m_trimTrailingWs;
     QListWidget *m_paths;
 };

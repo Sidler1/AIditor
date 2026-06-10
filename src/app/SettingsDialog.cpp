@@ -2,6 +2,7 @@
 
 #include "plugins/PluginSandbox.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFileDialog>
@@ -68,6 +69,11 @@ int SettingsDialog::editorTabWidth()
     return QSettings().value(QStringLiteral("editor/tabWidth"), 4).toInt();
 }
 
+bool SettingsDialog::trimTrailingWhitespaceOnSave()
+{
+    return QSettings().value(QStringLiteral("editor/trimTrailingWhitespace"), false).toBool();
+}
+
 SettingsDialog::SettingsDialog(QWidget *parent)
     : QDialog(parent)
     , m_categories(new QListWidget(this))
@@ -75,6 +81,7 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     , m_fontBox(new QFontComboBox(this))
     , m_fontSize(new QSpinBox(this))
     , m_tabWidth(new QSpinBox(this))
+    , m_trimTrailingWs(new QCheckBox(tr("Trim trailing whitespace on save"), this))
     , m_paths(new QListWidget(this))
 {
     setWindowTitle(tr("Settings"));
@@ -158,6 +165,9 @@ QWidget *SettingsDialog::createAppearancePage()
     editorForm->addRow(tr("Tab width:"), m_tabWidth);
     layout->addLayout(editorForm);
 
+    m_trimTrailingWs->setChecked(trimTrailingWhitespaceOnSave());
+    layout->addWidget(m_trimTrailingWs);
+
     layout->addStretch(1);
     return page;
 }
@@ -227,6 +237,8 @@ void SettingsDialog::accept()
     settings.setValue(QStringLiteral("editor/fontFamily"), m_fontBox->currentFont().family());
     settings.setValue(QStringLiteral("editor/fontSize"), m_fontSize->value());
     settings.setValue(QStringLiteral("editor/tabWidth"), m_tabWidth->value());
+    settings.setValue(QStringLiteral("editor/trimTrailingWhitespace"),
+                      m_trimTrailingWs->isChecked());
 
     QDialog::accept();
 }

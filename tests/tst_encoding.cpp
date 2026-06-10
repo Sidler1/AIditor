@@ -4,6 +4,7 @@
 #include <QtTest>
 
 #include <QFile>
+#include <QSettings>
 #include <QTemporaryDir>
 
 #include "editor/EditorWidget.h"
@@ -37,6 +38,7 @@ private slots:
     void invalidUtf8OpensReadOnly();
     void loneCrNormalized();
     void crlfDetectedAndPreserved();
+    void trimTrailingWhitespaceOnSave();
 };
 
 void TstEncoding::plainUtf8RoundTrip()
@@ -101,6 +103,17 @@ void TstEncoding::crlfDetectedAndPreserved()
     const QString out = m_dir.filePath(QStringLiteral("crlf-out.txt"));
     QVERIFY(ed.saveFile(out));
     QCOMPARE(readFile(out), QByteArray("a\r\nb\r\n"));
+}
+
+void TstEncoding::trimTrailingWhitespaceOnSave()
+{
+    QSettings().setValue(QStringLiteral("editor/trimTrailingWhitespace"), true);
+    const QString path = writeFile("a  \nb\t\nc\n", QStringLiteral("trim.txt"));
+    EditorWidget ed;
+    QVERIFY(ed.loadFile(path));
+    QVERIFY(ed.saveFile());
+    QCOMPARE(readFile(path), QByteArray("a\nb\nc\n"));
+    QSettings().setValue(QStringLiteral("editor/trimTrailingWhitespace"), false);
 }
 
 QTEST_MAIN(TstEncoding)

@@ -403,6 +403,26 @@ void EditorWidget::setWordWrap(bool enabled)
         updateSearchHighlights(); // rewrapping changes which blocks are visible
 }
 
+void EditorWidget::trimTrailingWhitespace()
+{
+    QTextCursor edit(document());
+    edit.beginEditBlock(); // one undo step for the whole pass
+    for (QTextBlock block = document()->begin(); block.isValid(); block = block.next()) {
+        const QString text = block.text();
+        int end = text.size();
+        while (end > 0 && (text.at(end - 1) == QLatin1Char(' ')
+                           || text.at(end - 1) == QLatin1Char('\t')))
+            --end;
+        if (end < text.size()) {
+            QTextCursor c(document());
+            c.setPosition(block.position() + end);
+            c.setPosition(block.position() + text.size(), QTextCursor::KeepAnchor);
+            c.removeSelectedText();
+        }
+    }
+    edit.endEditBlock();
+}
+
 bool EditorWidget::saveFile(const QString &path)
 {
     const QString target = path.isEmpty() ? m_filePath : path;
@@ -412,6 +432,9 @@ bool EditorWidget::saveFile(const QString &path)
     // writing it back would permanently corrupt the file.
     if (m_decodeError)
         return false;
+
+    if (QSettings().value(QStringLiteral("editor/trimTrailingWhitespace"), false).toBool())
+        trimTrailingWhitespace();
 
     QSaveFile file(target);
     if (!file.open(QIODevice::WriteOnly))

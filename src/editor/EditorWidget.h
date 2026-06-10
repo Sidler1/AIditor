@@ -119,6 +119,7 @@ protected:
 private:
     void setFilePath(const QString &path);
     QString decodeDiskContent();
+    void trimTrailingWhitespace();
     void updateLineNumberAreaWidth();
     void updateLineNumberArea(const QRect &rect, int dy);
     void updateSearchHighlights();
