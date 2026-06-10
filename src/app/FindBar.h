@@ -20,7 +20,8 @@ public:
     bool caseSensitive() const;
 
 public slots:
-    void setMatchCount(int count);
+    // current = 1-based index of the active match (0 = not on a match).
+    void setMatchCount(int current, int total);
 
 signals:
     void searchChanged(const QString &term, bool caseSensitive);

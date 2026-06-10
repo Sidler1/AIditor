@@ -20,6 +20,8 @@ public:
 
     QString filePath() const { return m_filePath; }
     QString displayName() const;
+    // Distinguishes unsaved tabs in the tab bar (Untitled-1, Untitled-2…).
+    void setUntitledNumber(int n) { m_untitledNumber = n; }
 
     bool loadFile(const QString &path);
     // Saves to the given path, or to the current file path if empty.
@@ -49,6 +51,12 @@ public:
     // and kept in step with the font (zoom, settings changes).
     void setTabWidth(int columns);
 
+    // Zoom is a window-wide point-size delta over the configured base font;
+    // the window owns the level and applies it to every editor.
+    void setBaseFont(const QFont &font);
+    void setZoom(int steps);
+    int zoom() const { return m_zoom; }
+
     // Search/replace, driven by the find bar. An empty term clears search.
     void setSearchTerm(const QString &term, bool caseSensitive);
     bool findNextMatch(bool backward = false);
@@ -62,7 +70,8 @@ public:
 signals:
     void filePathChanged(const QString &path);
     void languageChanged(const Language *language);
-    void searchMatchesChanged(int count);
+    // current = 1-based index of the match the cursor is on (0 if none).
+    void searchMatchesChanged(int current, int total);
     // External (on-disk) changes; auto-reload happens only when the
     // document has no unsaved edits.
     void reloadedFromDisk();
@@ -73,6 +82,10 @@ signals:
     void lineEndingChanged(bool crlf);
     // BOM presence or decode-error state changed (load, reload).
     void encodingChanged();
+    // Ctrl+wheel over this editor; the window applies the delta to all tabs.
+    void zoomRequested(int steps);
+    // Escape pressed in the editor; the window closes the find bar if open.
+    void escapePressed();
 
 protected:
     void changeEvent(QEvent *event) override;
@@ -115,6 +128,9 @@ private:
     // Raw bytes as last synced with disk; distinguishes real external edits
     // from our own atomic saves and spurious watcher events.
     QByteArray m_diskContent;
+    QFont m_baseFont;
+    int m_zoom = 0;
+    int m_untitledNumber = 0;
     bool m_crlf = false;
     int m_tabWidth = 4;
     bool m_utf8Bom = false;

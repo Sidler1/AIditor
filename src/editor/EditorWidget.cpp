@@ -70,6 +70,7 @@ EditorWidget::EditorWidget(QWidget *parent)
     }
     QFont editorFont(fontFamily);
     editorFont.setPointSize(settings.value(QStringLiteral("editor/fontSize"), 11).toInt());
+    m_baseFont = editorFont;
     setFont(editorFont);
     setTabWidth(settings.value(QStringLiteral("editor/tabWidth"), 4).toInt());
     setWordWrap(settings.value(QStringLiteral("editor/wordWrap"), false).toBool());
@@ -169,7 +170,9 @@ void EditorWidget::updateSearchHighlights()
 void EditorWidget::recountSearchMatches()
 {
     int count = 0;
+    int current = 0; // 1-based index of the match the cursor sits on, else 0
     if (!m_searchTerm.isEmpty()) {
+        const int caret = textCursor().selectionStart();
         QTextCursor cursor(document());
         // Capped so a one-letter term in a huge file stays responsive.
         while (count < 5000) {
@@ -177,9 +180,11 @@ void EditorWidget::recountSearchMatches()
             if (cursor.isNull())
                 break;
             ++count;
+            if (current == 0 && cursor.selectionStart() == caret)
+                current = count;
         }
     }
-    emit searchMatchesChanged(count);
+    emit searchMatchesChanged(current, count);
 }
 
 bool EditorWidget::findNextMatch(bool backward)
@@ -197,6 +202,7 @@ bool EditorWidget::findNextMatch(bool backward)
         return false;
     setTextCursor(found);
     centerCursor();
+    recountSearchMatches(); // refresh "x of N" for the new position
     return true;
 }
 
@@ -241,7 +247,9 @@ void EditorWidget::gotoLine(int line)
 
 QString EditorWidget::displayName() const
 {
-    return m_filePath.isEmpty() ? tr("Untitled") : QFileInfo(m_filePath).fileName();
+    if (!m_filePath.isEmpty())
+        return QFileInfo(m_filePath).fileName();
+    return m_untitledNumber > 0 ? tr("Untitled-%1").arg(m_untitledNumber) : tr("Untitled");
 }
 
 void EditorWidget::watchCurrentFile()
@@ -446,6 +454,12 @@ void EditorWidget::resizeEvent(QResizeEvent *event)
 
 void EditorWidget::keyPressEvent(QKeyEvent *event)
 {
+    // Escape from the editor closes the find bar (the window decides whether
+    // one is open); fall through otherwise.
+    if (event->key() == Qt::Key_Escape) {
+        emit escapePressed();
+        return;
+    }
     if (handleIndent(event) || handleAutoPair(event) || handleAutoIndent(event))
         return;
     QPlainTextEdit::keyPressEvent(event);
@@ -455,14 +469,26 @@ void EditorWidget::wheelEvent(QWheelEvent *event)
 {
     if (event->modifiers() & Qt::ControlModifier) {
         const int steps = event->angleDelta().y() / 120;
-        if (steps > 0)
-            zoomIn(steps);
-        else if (steps < 0)
-            zoomOut(-steps);
+        if (steps != 0)
+            emit zoomRequested(steps); // the window broadcasts to all editors
         event->accept();
         return;
     }
     QPlainTextEdit::wheelEvent(event);
+}
+
+void EditorWidget::setBaseFont(const QFont &font)
+{
+    m_baseFont = font;
+    setZoom(m_zoom); // re-derive the displayed size from the new base
+}
+
+void EditorWidget::setZoom(int steps)
+{
+    m_zoom = steps;
+    QFont scaled = m_baseFont;
+    scaled.setPointSize(qMax(1, m_baseFont.pointSize() + steps));
+    setFont(scaled); // FontChange refreshes tab stops and search highlights
 }
 
 bool EditorWidget::handleIndent(QKeyEvent *event)

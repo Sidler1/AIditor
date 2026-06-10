@@ -1,5 +1,6 @@
 #include "FindBar.h"
 
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QKeyEvent>
@@ -74,7 +75,12 @@ FindBar::FindBar(QWidget *parent)
     };
     connect(m_find, &QLineEdit::textChanged, this, emitSearchChanged);
     connect(m_caseButton, &QToolButton::toggled, this, emitSearchChanged);
-    connect(m_find, &QLineEdit::returnPressed, this, [this] { emit findRequested(false); });
+    // Enter = next, Shift+Enter = previous (returnPressed fires for both).
+    connect(m_find, &QLineEdit::returnPressed, this, [this] {
+        const bool backward =
+            QGuiApplication::keyboardModifiers() & Qt::ShiftModifier;
+        emit findRequested(backward);
+    });
     connect(previousButton, &QToolButton::clicked, this,
             [this] { emit findRequested(true); });
     connect(nextButton, &QToolButton::clicked, this, [this] { emit findRequested(false); });
@@ -86,7 +92,7 @@ FindBar::FindBar(QWidget *parent)
     connect(replaceAllButton, &QPushButton::clicked, this,
             [this] { emit replaceAllRequested(m_replace->text()); });
 
-    setMatchCount(-1);
+    setMatchCount(0, -1);
 }
 
 QString FindBar::searchTerm() const
@@ -114,14 +120,16 @@ void FindBar::open(bool withReplace, const QString &initialText)
     emit searchChanged(m_find->text(), m_caseButton->isChecked());
 }
 
-void FindBar::setMatchCount(int count)
+void FindBar::setMatchCount(int current, int total)
 {
-    if (count < 0 || m_find->text().isEmpty())
+    if (total < 0 || m_find->text().isEmpty())
         m_matches->setText(QString());
-    else if (count == 0)
+    else if (total == 0)
         m_matches->setText(tr("No results"));
+    else if (current > 0)
+        m_matches->setText(tr("%1 of %2").arg(current).arg(total)); // on a match
     else
-        m_matches->setText(count == 1 ? tr("1 match") : tr("%1 matches").arg(count));
+        m_matches->setText(total == 1 ? tr("1 match") : tr("%1 matches").arg(total));
 }
 
 void FindBar::keyPressEvent(QKeyEvent *event)

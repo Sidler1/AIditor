@@ -58,7 +58,7 @@ bool copyRecursively(const QString &source, const QString &destination)
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , m_tabs(new QTabWidget(this))
-    , m_cursorLabel(new QLabel(this))
+    , m_cursorButton(new QToolButton(this))
     , m_languageBox(new QComboBox(this))
     , m_fileTree(new FileTreeDock(this))
     , m_pluginHost(new PluginHost(this, this))
@@ -104,6 +104,21 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_findBar, &FindBar::closeRequested, this, &MainWindow::hideFindBar);
 
     connect(m_tabs, &QTabWidget::tabCloseRequested, this, &MainWindow::closeTab);
+
+    // Ctrl+PgDown / Ctrl+PgUp cycle tabs (VSCode/Sublime convention).
+    const auto cycleTab = [this](int delta) {
+        const int count = m_tabs->count();
+        if (count > 1)
+            m_tabs->setCurrentIndex((m_tabs->currentIndex() + delta + count) % count);
+    };
+    auto *nextTab = new QAction(this);
+    nextTab->setShortcut(QKeySequence(QStringLiteral("Ctrl+PgDown")));
+    connect(nextTab, &QAction::triggered, this, [cycleTab] { cycleTab(1); });
+    addAction(nextTab);
+    auto *prevTab = new QAction(this);
+    prevTab->setShortcut(QKeySequence(QStringLiteral("Ctrl+PgUp")));
+    connect(prevTab, &QAction::triggered, this, [cycleTab] { cycleTab(-1); });
+    addAction(prevTab);
     connect(m_tabs, &QTabWidget::currentChanged, this, [this] {
         updateWindowTitle();
         updateCursorPosition();
@@ -140,7 +155,8 @@ MainWindow::MainWindow(QWidget *parent)
 
     auto *actionOpenFolder = new QAction(themeIcon("folder-open"),
                                          tr("Open &Folder…"), this);
-    actionOpenFolder->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+O")));
+    // VSCode's Open Folder chord; Ctrl+Shift+O is reserved for Go to Symbol.
+    actionOpenFolder->setShortcut(QKeySequence(QStringLiteral("Ctrl+K, Ctrl+O")));
     connect(actionOpenFolder, &QAction::triggered, this, &MainWindow::openFolder);
 
     auto *actionSave = new QAction(themeIcon("save"), tr("&Save"), this);
@@ -157,16 +173,26 @@ MainWindow::MainWindow(QWidget *parent)
     connect(actionSaveAll, &QAction::triggered, this, &MainWindow::saveAll);
 
     auto *actionCloseTab = new QAction(tr("&Close Tab"), this);
-    actionCloseTab->setShortcut(QKeySequence::Close);
+    // Plural: QKeySequence::Close is {Ctrl+F4, Ctrl+W} on Linux but
+    // setShortcut would bind only the first — Ctrl+W is the expected one.
+    actionCloseTab->setShortcuts(QKeySequence::Close);
     connect(actionCloseTab, &QAction::triggered, this,
             [this] { closeTab(m_tabs->currentIndex()); });
 
+    auto *actionReopenTab = new QAction(tr("Reopen Closed Tab"), this);
+    actionReopenTab->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+T")));
+    connect(actionReopenTab, &QAction::triggered, this, &MainWindow::reopenClosedTab);
+    addAction(actionReopenTab);
+
     auto *actionSettings = new QAction(themeIcon("gear"), tr("Se&ttings…"), this);
-    actionSettings->setShortcut(QKeySequence::Preferences);
+    // Preferences resolves to a media key on Linux; Ctrl+, is the convention.
+    actionSettings->setShortcuts({QKeySequence(QStringLiteral("Ctrl+,")),
+                                  QKeySequence(QKeySequence::Preferences)});
     connect(actionSettings, &QAction::triggered, this, &MainWindow::openSettings);
 
     auto *actionQuit = new QAction(tr("&Quit"), this);
-    actionQuit->setShortcut(QKeySequence::Quit);
+    actionQuit->setShortcuts({QKeySequence(QStringLiteral("Ctrl+Q")),
+                              QKeySequence(QKeySequence::Quit)});
     connect(actionQuit, &QAction::triggered, this, &QWidget::close);
 
     m_actionInstallPlugin = new QAction(themeIcon("install"), tr("&Install Plugin…"), this);
@@ -213,18 +239,21 @@ MainWindow::MainWindow(QWidget *parent)
     auto *actionReplace = new QAction(tr("&Replace…"), this);
     actionReplace->setShortcut(QKeySequence::Replace);
     connect(actionReplace, &QAction::triggered, this, [this] { showFindBar(true); });
+    // F3 / Shift+F3 keep working after the find bar is closed: re-apply the
+    // term the bar still remembers, then navigate (VSCode/Sublime behavior).
+    const auto findAgain = [this](bool backward) {
+        auto *editor = currentEditor();
+        if (!editor || m_findBar->searchTerm().isEmpty())
+            return;
+        editor->setSearchTerm(m_findBar->searchTerm(), m_findBar->caseSensitive());
+        editor->findNextMatch(backward);
+    };
     auto *actionFindNext = new QAction(tr("Find &Next"), this);
     actionFindNext->setShortcut(QKeySequence::FindNext);
-    connect(actionFindNext, &QAction::triggered, this, [this] {
-        if (auto *editor = currentEditor())
-            editor->findNextMatch(false);
-    });
+    connect(actionFindNext, &QAction::triggered, this, [findAgain] { findAgain(false); });
     auto *actionFindPrevious = new QAction(tr("Find &Previous"), this);
     actionFindPrevious->setShortcut(QKeySequence::FindPrevious);
-    connect(actionFindPrevious, &QAction::triggered, this, [this] {
-        if (auto *editor = currentEditor())
-            editor->findNextMatch(true);
-    });
+    connect(actionFindPrevious, &QAction::triggered, this, [findAgain] { findAgain(true); });
     auto *actionGotoLine = new QAction(tr("&Go to Line…"), this);
     actionGotoLine->setShortcut(QKeySequence(QStringLiteral("Ctrl+G")));
     connect(actionGotoLine, &QAction::triggered, this, &MainWindow::gotoLine);
@@ -253,6 +282,7 @@ MainWindow::MainWindow(QWidget *parent)
     viewMenu->addAction(assistantToggle);
     viewMenu->addSeparator();
     auto *actionWordWrap = new QAction(tr("&Word Wrap"), this);
+    actionWordWrap->setShortcut(QKeySequence(QStringLiteral("Alt+Z")));
     actionWordWrap->setCheckable(true);
     actionWordWrap->setChecked(
         QSettings().value(QStringLiteral("editor/wordWrap"), false).toBool());
@@ -265,34 +295,24 @@ MainWindow::MainWindow(QWidget *parent)
     });
     viewMenu->addAction(actionWordWrap);
     viewMenu->addSeparator();
-    const auto zoomAction = [this](const QString &text, const QKeySequence &shortcut,
-                                   void (QPlainTextEdit::*slot)(int), int arg) {
-        auto *action = new QAction(text, this);
-        action->setShortcut(shortcut);
-        connect(action, &QAction::triggered, this, [this, slot, arg] {
-            if (auto *editor = currentEditor())
-                (editor->*slot)(arg);
-        });
-        return action;
+    // Zoom is window-wide (like VSCode/Sublime): all tabs share one level and
+    // new tabs inherit it. m_zoom holds the point-size delta over the base.
+    const auto zoomBy = [this](int delta) {
+        m_zoom = qMax(1 - SettingsDialog::editorFont().pointSize(), m_zoom + delta);
+        applyZoom();
     };
-    auto *actionZoomIn =
-        zoomAction(tr("Zoom &In"), QKeySequence::ZoomIn, &QPlainTextEdit::zoomIn, 1);
-    // Ctrl+= is the de-facto zoom-in key (no Shift needed); add it explicitly.
-    auto *zoomInAlt = new QAction(this);
-    zoomInAlt->setShortcut(QKeySequence(QStringLiteral("Ctrl+=")));
-    connect(zoomInAlt, &QAction::triggered, this, [this] {
-        if (auto *editor = currentEditor())
-            editor->zoomIn(1);
-    });
-    addAction(zoomInAlt);
-    auto *actionZoomOut =
-        zoomAction(tr("Zoom &Out"), QKeySequence::ZoomOut, &QPlainTextEdit::zoomOut, 1);
+    auto *actionZoomIn = new QAction(tr("Zoom &In"), this);
+    actionZoomIn->setShortcuts({QKeySequence(QKeySequence::ZoomIn),
+                                QKeySequence(QStringLiteral("Ctrl+="))});
+    connect(actionZoomIn, &QAction::triggered, this, [zoomBy] { zoomBy(1); });
+    auto *actionZoomOut = new QAction(tr("Zoom &Out"), this);
+    actionZoomOut->setShortcut(QKeySequence::ZoomOut);
+    connect(actionZoomOut, &QAction::triggered, this, [zoomBy] { zoomBy(-1); });
     auto *actionZoomReset = new QAction(tr("&Reset Zoom"), this);
     actionZoomReset->setShortcut(QKeySequence(QStringLiteral("Ctrl+0")));
-    // Per-tab, like Zoom In/Out.
     connect(actionZoomReset, &QAction::triggered, this, [this] {
-        if (auto *editor = currentEditor())
-            editor->setFont(SettingsDialog::editorFont());
+        m_zoom = 0;
+        applyZoom();
     });
     viewMenu->addActions({actionZoomIn, actionZoomOut, actionZoomReset});
 
@@ -365,9 +385,15 @@ MainWindow::MainWindow(QWidget *parent)
         tr("The file is write-protected; use Save As to save a copy."));
     m_readOnlyLabel->hide();
 
+    // Clicking the cursor position opens Go to Line (VSCode/Zed convention).
+    m_cursorButton->setObjectName(QStringLiteral("statusCursorButton"));
+    m_cursorButton->setAutoRaise(true);
+    m_cursorButton->setToolTip(tr("Go to Line…"));
+    connect(m_cursorButton, &QToolButton::clicked, this, &MainWindow::gotoLine);
+
     statusBar()->setSizeGripEnabled(false);
     statusBar()->addPermanentWidget(m_readOnlyLabel);
-    statusBar()->addPermanentWidget(m_cursorLabel);
+    statusBar()->addPermanentWidget(m_cursorButton);
     statusBar()->addPermanentWidget(m_encodingLabel);
     statusBar()->addPermanentWidget(m_eolButton);
     statusBar()->addPermanentWidget(m_languageBox);
@@ -510,7 +536,7 @@ void MainWindow::applyEditorSettings()
     const int tabWidth = SettingsDialog::editorTabWidth();
     for (int i = 0; i < m_tabs->count(); ++i) {
         if (auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i))) {
-            editor->setFont(font);
+            editor->setBaseFont(font); // re-applies the current zoom over the new base
             editor->setTabWidth(tabWidth);
         }
     }
@@ -558,6 +584,14 @@ void MainWindow::showMessage(const QString &text)
 void MainWindow::newFile()
 {
     addEditorTab();
+}
+
+void MainWindow::refreshTabTitles()
+{
+    for (int i = 0; i < m_tabs->count(); ++i) {
+        if (auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i)))
+            m_tabs->setTabText(i, tabTitle(editor));
+    }
 }
 
 void MainWindow::open()
@@ -705,6 +739,8 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
         delete editor;
         return nullptr;
     }
+    if (path.isEmpty())
+        editor->setUntitledNumber(++m_untitledCounter);
 
     // Wire signals before inserting the tab: addTab/setCurrentIndex fire
     // currentChanged synchronously, which carries an open search to the new
@@ -712,10 +748,11 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
     // already or the find bar keeps the old tab's count.
     connect(editor, &QPlainTextEdit::cursorPositionChanged,
             this, &MainWindow::updateCursorPosition);
-    connect(editor, &EditorWidget::searchMatchesChanged, this, [this, editor](int count) {
-        if (editor == currentEditor())
-            m_findBar->setMatchCount(count);
-    });
+    connect(editor, &EditorWidget::searchMatchesChanged, this,
+            [this, editor](int current, int total) {
+                if (editor == currentEditor())
+                    m_findBar->setMatchCount(current, total);
+            });
     connect(editor, &EditorWidget::reloadedFromDisk, this, [this, editor] {
         statusBar()->showMessage(tr("%1 was changed on disk — reloaded")
                                      .arg(editor->displayName()),
@@ -763,9 +800,19 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
         if (editor == currentEditor())
             updateLanguageBox();
     });
+    connect(editor, &EditorWidget::zoomRequested, this, [this](int steps) {
+        m_zoom = qMax(1 - SettingsDialog::editorFont().pointSize(), m_zoom + steps);
+        applyZoom();
+    });
+    connect(editor, &EditorWidget::escapePressed, this, [this] {
+        if (m_findBar->isVisible())
+            hideFindBar();
+    });
+    editor->setZoom(m_zoom); // new tab inherits the window zoom level
 
     const int index = m_tabs->addTab(editor, tabTitle(editor));
     m_tabs->setCurrentIndex(index);
+    refreshTabTitles(); // a new same-named file disambiguates existing tabs
     if (editor->hasDecodeError()) {
         statusBar()->showMessage(
             tr("\"%1\" is not valid UTF-8 — opened read-only").arg(editor->displayName()),
@@ -775,6 +822,25 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
     editor->setFocus();
     updateLanguageBox();
     return editor;
+}
+
+void MainWindow::applyZoom()
+{
+    for (int i = 0; i < m_tabs->count(); ++i) {
+        if (auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i)))
+            editor->setZoom(m_zoom);
+    }
+}
+
+void MainWindow::reopenClosedTab()
+{
+    while (!m_closedTabs.isEmpty()) {
+        const QString path = m_closedTabs.takeLast();
+        if (QFile::exists(path)) {
+            openFile(path);
+            return;
+        }
+    }
 }
 
 bool MainWindow::save()
@@ -864,8 +930,16 @@ void MainWindow::closeTab(int index)
     auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(index));
     if (!editor || !maybeSave(editor))
         return;
+    // Remember the path so Reopen Closed Tab (Ctrl+Shift+T) can restore it.
+    if (!editor->filePath().isEmpty()) {
+        m_closedTabs.removeAll(editor->filePath());
+        m_closedTabs.append(editor->filePath());
+        while (m_closedTabs.size() > 20)
+            m_closedTabs.removeFirst();
+    }
     m_tabs->removeTab(index);
     editor->deleteLater();
+    refreshTabTitles(); // a removed duplicate may no longer need its dir suffix
     saveSession();
 }
 
@@ -978,13 +1052,18 @@ void MainWindow::updateCursorPosition()
 {
     auto *editor = currentEditor();
     if (!editor) {
-        m_cursorLabel->clear();
+        m_cursorButton->setText(QString());
         return;
     }
     const QTextCursor cursor = editor->textCursor();
-    m_cursorLabel->setText(tr("Ln %1, Col %2")
-                               .arg(cursor.blockNumber() + 1)
-                               .arg(cursor.positionInBlock() + 1));
+    QString text = tr("Ln %1, Col %2")
+                       .arg(cursor.blockNumber() + 1)
+                       .arg(cursor.positionInBlock() + 1);
+    if (cursor.hasSelection()) {
+        const int selected = cursor.selectionEnd() - cursor.selectionStart();
+        text += tr(" (%1 selected)").arg(selected);
+    }
+    m_cursorButton->setText(text);
 }
 
 void MainWindow::updateWindowTitle()
@@ -1050,9 +1129,22 @@ void MainWindow::updateLanguageBox()
         m_languageBox->setCurrentIndex(index);
 }
 
-QString MainWindow::tabTitle(const EditorWidget *editor)
+QString MainWindow::tabTitle(const EditorWidget *editor) const
 {
     QString title = editor->displayName();
+    // Disambiguate identically-named files by their parent directory
+    // (two CMakeLists.txt would otherwise be indistinguishable).
+    if (!editor->filePath().isEmpty()) {
+        for (int i = 0; i < m_tabs->count(); ++i) {
+            const auto *other = qobject_cast<EditorWidget *>(m_tabs->widget(i));
+            if (other && other != editor && !other->filePath().isEmpty()
+                && other->displayName() == title) {
+                title += QStringLiteral(" — %1")
+                             .arg(QFileInfo(editor->filePath()).dir().dirName());
+                break;
+            }
+        }
+    }
     if (editor->document()->isModified())
         title += QStringLiteral(" •");
     return title;

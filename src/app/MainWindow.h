@@ -59,6 +59,7 @@ private slots:
     bool saveAs();
     void saveAll();
     void closeTab(int index);
+    void reopenClosedTab();
     void installPlugin();
     void openSettings();
     void showFindBar(bool withReplace);
@@ -72,7 +73,8 @@ private slots:
     void updateReadOnlyLabel();
 
 private:
-    static QString tabTitle(const EditorWidget *editor);
+    QString tabTitle(const EditorWidget *editor) const;
+    void refreshTabTitles();
 
     EditorWidget *currentEditor() const;
     EditorWidget *addEditorTab(const QString &path = {});
@@ -82,10 +84,11 @@ private:
     void recordRecent(const QString &key, const QString &path);
     void rebuildRecentMenus();
     void openDroppedUrls(const QList<QUrl> &urls);
+    void applyZoom(); // push m_zoom to every open editor
 
     QTabWidget *m_tabs;
     FindBar *m_findBar = nullptr;
-    QLabel *m_cursorLabel;
+    QToolButton *m_cursorButton;
     QLabel *m_readOnlyLabel = nullptr;
     QLabel *m_encodingLabel = nullptr;
     QToolButton *m_eolButton = nullptr;
@@ -99,6 +102,9 @@ private:
     QAction *m_actionInstallPlugin = nullptr;
     QHash<QString, QAction *> m_pluginActions;
     QString m_projectRoot;
+    int m_zoom = 0;                  // window-wide font-size delta
+    int m_untitledCounter = 0;       // numbers Untitled-1, Untitled-2, …
+    QStringList m_closedTabs;        // recently closed file paths (reopen stack)
     // saveSession() is a no-op until restoreSession() ran or the user opened
     // a folder, so a quick `aiditor file.txt` launch can't wipe the saved
     // workspace session.
