@@ -3,6 +3,8 @@
 #include <QPlainTextEdit>
 #include <QTextEdit>
 
+class QFileSystemWatcher;
+class QTimer;
 struct Language;
 class SyntaxHighlighter;
 
@@ -22,6 +24,8 @@ public:
     bool loadFile(const QString &path);
     // Saves to the given path, or to the current file path if empty.
     bool saveFile(const QString &path = {});
+    // Re-reads the file, preserving cursor and scroll position.
+    void reloadFromDisk();
 
     const Language *language() const { return m_language; }
     void setLanguage(const Language *language);
@@ -40,6 +44,11 @@ signals:
     void filePathChanged(const QString &path);
     void languageChanged(const Language *language);
     void searchMatchesChanged(int count);
+    // External (on-disk) changes; auto-reload happens only when the
+    // document has no unsaved edits.
+    void reloadedFromDisk();
+    void externalChangeConflict();
+    void fileRemovedFromDisk();
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -57,6 +66,8 @@ private:
     bool handleAutoIndent(QKeyEvent *event);
     void updateBracketMatch();
     int indentWidth() const;
+    void watchCurrentFile();
+    void handleExternalChange();
 
     QString m_filePath;
     QWidget *m_lineNumberArea;
@@ -66,4 +77,9 @@ private:
     bool m_searchCaseSensitive = false;
     QList<QTextEdit::ExtraSelection> m_searchSelections;
     QList<QTextEdit::ExtraSelection> m_bracketSelections;
+    QFileSystemWatcher *m_watcher;
+    QTimer *m_externalChangeTimer;
+    // Content as last synced with disk; distinguishes real external edits
+    // from our own atomic saves and spurious watcher events.
+    QByteArray m_diskContent;
 };

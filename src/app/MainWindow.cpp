@@ -497,6 +497,28 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
         if (editor == currentEditor())
             m_findBar->setMatchCount(count);
     });
+    connect(editor, &EditorWidget::reloadedFromDisk, this, [this, editor] {
+        statusBar()->showMessage(tr("%1 was changed on disk — reloaded")
+                                     .arg(editor->displayName()),
+                                 4000);
+    });
+    connect(editor, &EditorWidget::fileRemovedFromDisk, this, [this, editor] {
+        m_tabs->setTabText(m_tabs->indexOf(editor), tabTitle(editor));
+        statusBar()->showMessage(tr("%1 was deleted on disk — kept in editor")
+                                     .arg(editor->displayName()),
+                                 6000);
+    });
+    connect(editor, &EditorWidget::externalChangeConflict, this, [this, editor] {
+        m_tabs->setCurrentWidget(editor);
+        const auto choice = QMessageBox::warning(
+            this, tr("File Changed on Disk"),
+            tr("\"%1\" changed on disk but has unsaved changes in the editor.\n\n"
+               "Reload from disk and lose your edits?")
+                .arg(editor->displayName()),
+            QMessageBox::Yes | QMessageBox::No);
+        if (choice == QMessageBox::Yes)
+            editor->reloadFromDisk();
+    });
     connect(editor->document(), &QTextDocument::modificationChanged, this, [this, editor] {
         m_tabs->setTabText(m_tabs->indexOf(editor), tabTitle(editor));
         updateWindowTitle();

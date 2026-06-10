@@ -5,12 +5,15 @@
 
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QFontDatabase>
 #include <QKeyEvent>
 #include <QPainter>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSaveFile>
 #include <QTextBlock>
+#include <QTimer>
 
 namespace {
 
@@ -41,7 +44,18 @@ EditorWidget::EditorWidget(QWidget *parent)
     , m_lineNumberArea(new LineNumberArea(this))
     , m_highlighter(new SyntaxHighlighter(document()))
     , m_language(LanguageRegistry::instance().plainText())
+    , m_watcher(new QFileSystemWatcher(this))
+    , m_externalChangeTimer(new QTimer(this))
 {
+    // Editors and external tools (AI plugins!) modify files in bursts;
+    // debounce and handle once things settle.
+    m_externalChangeTimer->setSingleShot(true);
+    m_externalChangeTimer->setInterval(150);
+    connect(m_watcher, &QFileSystemWatcher::fileChanged, this,
+            [this] { m_externalChangeTimer->start(); });
+    connect(m_externalChangeTimer, &QTimer::timeout, this,
+            &EditorWidget::handleExternalChange);
+
     m_highlighter->setLanguage(m_language);
     const QSettings settings;
     QString fontFamily =
@@ -180,11 +194,62 @@ QString EditorWidget::displayName() const
     return m_filePath.isEmpty() ? tr("Untitled") : QFileInfo(m_filePath).fileName();
 }
 
+void EditorWidget::watchCurrentFile()
+{
+    if (!m_watcher->files().isEmpty())
+        m_watcher->removePaths(m_watcher->files());
+    if (!m_filePath.isEmpty() && QFile::exists(m_filePath))
+        m_watcher->addPath(m_filePath);
+}
+
+void EditorWidget::handleExternalChange()
+{
+    if (!QFile::exists(m_filePath)) {
+        // Keep the buffer; mark it modified so closing prompts to save.
+        document()->setModified(true);
+        emit fileRemovedFromDisk();
+        return;
+    }
+    watchCurrentFile(); // atomic replace = new inode, re-arm the watch
+
+    QFile file(m_filePath);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        return;
+    const QByteArray onDisk = file.readAll();
+    if (onDisk == m_diskContent)
+        return; // our own save or a spurious event
+
+    if (document()->isModified()) {
+        emit externalChangeConflict();
+    } else {
+        reloadFromDisk();
+        emit reloadedFromDisk();
+    }
+}
+
+void EditorWidget::reloadFromDisk()
+{
+    QFile file(m_filePath);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        return;
+    const int cursorPosition = textCursor().position();
+    const int scrollValue = verticalScrollBar()->value();
+    m_diskContent = file.readAll();
+    setPlainText(QString::fromUtf8(m_diskContent));
+    QTextCursor cursor = textCursor();
+    cursor.setPosition(qMin(cursorPosition, qMax(0, document()->characterCount() - 1)));
+    setTextCursor(cursor);
+    verticalScrollBar()->setValue(scrollValue);
+    document()->setModified(false);
+    watchCurrentFile();
+}
+
 void EditorWidget::setFilePath(const QString &path)
 {
     if (m_filePath == path)
         return;
     m_filePath = path;
+    watchCurrentFile();
     // Re-detect on every path change (open, save-as); a manual language
     // choice sticks only as long as the file path does.
     setLanguage(LanguageRegistry::instance().forFile(m_filePath));
@@ -207,7 +272,8 @@ bool EditorWidget::loadFile(const QString &path)
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
         return false;
-    setPlainText(QString::fromUtf8(file.readAll()));
+    m_diskContent = file.readAll();
+    setPlainText(QString::fromUtf8(m_diskContent));
     document()->setModified(false);
     setFilePath(QFileInfo(path).absoluteFilePath());
     return true;
@@ -222,12 +288,15 @@ bool EditorWidget::saveFile(const QString &path)
     QSaveFile file(target);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
         return false;
-    file.write(toPlainText().toUtf8());
+    const QByteArray content = toPlainText().toUtf8();
+    file.write(content);
     if (!file.commit())
         return false;
 
+    m_diskContent = content;
     document()->setModified(false);
     setFilePath(QFileInfo(target).absoluteFilePath());
+    watchCurrentFile(); // commit replaced the inode
     return true;
 }
 
