@@ -216,6 +216,10 @@ bool EditorWidget::findNextMatch(bool backward)
     int len = 0;
     if (!backward) {
         QRegularExpressionMatch m = m_searchRe.match(hay, cur.selectionEnd());
+        // A zero-width match (e.g. regex "a*", "\b") at the cursor would never
+        // advance — step past it so repeated Find Next still progresses.
+        if (m.hasMatch() && m.capturedLength() == 0 && m.capturedStart() < hay.size())
+            m = m_searchRe.match(hay, m.capturedStart() + 1);
         if (!m.hasMatch())
             m = m_searchRe.match(hay, 0); // wrap to start
         if (m.hasMatch()) {
@@ -255,17 +259,12 @@ bool EditorWidget::findNextMatch(bool backward)
 QString EditorWidget::expandReplacement(const QRegularExpressionMatch &match,
                                         const QString &replacement) const
 {
-    // In regex mode the replacement honors \1..\9 backreferences; otherwise it
-    // is inserted literally (escape backslashes so \1 stays literal). Reuse
-    // QString::replace so both paths share Qt's substitution rules.
+    // Regex mode honors \1..\9 backreferences (via QString::replace over the
+    // matched text); plain/whole-word modes insert the replacement verbatim.
+    if (!m_searchRegex)
+        return replacement;
     QString out = match.captured(0);
-    if (m_searchRegex) {
-        out.replace(m_searchRe, replacement);
-    } else {
-        QString literal = replacement;
-        literal.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
-        out.replace(m_searchRe, literal);
-    }
+    out.replace(m_searchRe, replacement);
     return out;
 }
 
@@ -290,24 +289,34 @@ int EditorWidget::replaceAll(const QString &replacement)
     if (!searchActive() || isReadOnly())
         return 0;
     const QString text = toPlainText();
+    QString replaced;
     int count = 0;
-    {
+    if (m_searchRegex) {
         auto it = m_searchRe.globalMatch(text);
         while (it.hasNext()) {
             it.next();
             ++count;
         }
-    }
-    if (count == 0)
-        return 0;
-
-    QString replaced = text;
-    if (m_searchRegex) {
-        replaced.replace(m_searchRe, replacement);
+        if (count == 0)
+            return 0;
+        replaced = text;
+        replaced.replace(m_searchRe, replacement); // \1..\9 honored
     } else {
-        QString literal = replacement;
-        literal.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
-        replaced.replace(m_searchRe, literal);
+        // Plain / whole-word: insert the replacement verbatim (no backref
+        // interpretation), rebuilding the text in one pass.
+        replaced.reserve(text.size());
+        int last = 0;
+        auto it = m_searchRe.globalMatch(text);
+        while (it.hasNext()) {
+            const QRegularExpressionMatch m = it.next();
+            replaced += QStringView(text).mid(last, m.capturedStart() - last);
+            replaced += replacement;
+            last = m.capturedEnd();
+            ++count;
+        }
+        if (count == 0)
+            return 0;
+        replaced += QStringView(text).mid(last);
     }
 
     // One select-all + insert keeps the whole pass a single undo step.

@@ -17,6 +17,8 @@ private slots:
     void regexMatch();
     void regexReplaceBackref();
     void invalidRegexNoMatches();
+    void plainReplaceKeepsBackslashes();
+    void zeroWidthRegexNavAdvances();
 };
 
 void TstSearch::matchCount()
@@ -114,6 +116,38 @@ void TstSearch::invalidRegexNoMatches()
     QVERIFY(spy.wait(2000));
     QCOMPARE(spy.takeLast().at(1).toInt(), 0); // invalid pattern → no matches
     QCOMPARE(ed.replaceAll(QStringLiteral("x")), 0);
+}
+
+void TstSearch::plainReplaceKeepsBackslashes()
+{
+    // Plain (non-regex) replacement must be inserted verbatim — no backslash
+    // doubling and no \1 backreference interpretation.
+    EditorWidget ed;
+    ed.setPlainText(QStringLiteral("set PATH here"));
+    ed.setSearchTerm(QStringLiteral("PATH"), false, false, false);
+    QCOMPARE(ed.replaceAll(QStringLiteral("C:\\temp\\f")), 1);
+    QCOMPARE(ed.toPlainText(), QStringLiteral("set C:\\temp\\f here"));
+
+    EditorWidget ed2;
+    ed2.setPlainText(QStringLiteral("a a"));
+    ed2.setSearchTerm(QStringLiteral("a"), false, false, false);
+    QCOMPARE(ed2.replaceAll(QStringLiteral("\\1")), 2);
+    QCOMPARE(ed2.toPlainText(), QStringLiteral("\\1 \\1"));
+}
+
+void TstSearch::zeroWidthRegexNavAdvances()
+{
+    // A zero-width regex must not trap Find Next at one position.
+    EditorWidget ed;
+    ed.setPlainText(QStringLiteral("xax"));
+    ed.setSearchTerm(QStringLiteral("a*"), false, false, true);
+    QTextCursor c = ed.textCursor();
+    c.setPosition(0);
+    ed.setTextCursor(c);
+    QVERIFY(ed.findNextMatch(false));
+    const int first = ed.textCursor().position();
+    QVERIFY(ed.findNextMatch(false));
+    QVERIFY(ed.textCursor().position() != first); // advanced, not stuck
 }
 
 QTEST_MAIN(TstSearch)
