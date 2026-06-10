@@ -18,7 +18,12 @@ struct PluginManifest {
     QStringList sandboxPaths; // extra paths ("~" ok, ":ro" suffix = read-only)
     bool network = false;     // sandbox grants network access
 
-    bool isValid() const { return !id.isEmpty() && !name.isEmpty() && !command.isEmpty(); }
+    bool isValid() const {
+        return hasSafeId() && !name.isEmpty() && !command.isEmpty();
+    }
+    // The id becomes a directory name under the install root, so it must be a
+    // single safe path segment — no separators, no "."/".." traversal.
+    bool hasSafeId() const;
 
     static PluginManifest fromFile(const QString &manifestPath);
 };
