@@ -8,6 +8,7 @@
 #include <QTemporaryDir>
 
 #include "editor/EditorWidget.h"
+#include "editor/Language.h"
 
 class TstEncoding : public QObject
 {
@@ -39,6 +40,8 @@ private slots:
     void loneCrNormalized();
     void crlfDetectedAndPreserved();
     void trimTrailingWhitespaceOnSave();
+    void largeFileDegradedMode();
+    void longLineDegradedMode();
 };
 
 void TstEncoding::plainUtf8RoundTrip()
@@ -114,6 +117,33 @@ void TstEncoding::trimTrailingWhitespaceOnSave()
     QVERIFY(ed.saveFile());
     QCOMPARE(readFile(path), QByteArray("a\nb\nc\n"));
     QSettings().setValue(QStringLiteral("editor/trimTrailingWhitespace"), false);
+}
+
+void TstEncoding::largeFileDegradedMode()
+{
+    QByteArray big;
+    big.reserve(6 * 1024 * 1024);
+    while (big.size() < 6 * 1024 * 1024)
+        big += "int value = 42;\n";
+    const QString path = writeFile(big, QStringLiteral("big.cpp"));
+    EditorWidget ed;
+    QVERIFY(ed.loadFile(path));
+    QVERIFY(ed.isLargeFileMode());
+    // Despite the .cpp extension, highlighting is off (plain text).
+    QCOMPARE(ed.language()->id, QStringLiteral("text"));
+    QVERIFY(!ed.isReadOnly()); // still editable
+}
+
+void TstEncoding::longLineDegradedMode()
+{
+    QByteArray minified = "{\"a\":\"";
+    minified += QByteArray(200000, 'x');
+    minified += "\"}\n";
+    const QString path = writeFile(minified, QStringLiteral("min.json"));
+    EditorWidget ed;
+    QVERIFY(ed.loadFile(path));
+    QVERIFY(ed.isLargeFileMode());
+    QCOMPARE(ed.language()->id, QStringLiteral("text"));
 }
 
 QTEST_MAIN(TstEncoding)

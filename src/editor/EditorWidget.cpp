@@ -310,6 +310,8 @@ void EditorWidget::reloadFromDisk()
     const int cursorPosition = textCursor().position();
     const int scrollValue = verticalScrollBar()->value();
     m_diskContent = file.readAll();
+    m_degraded = exceedsDegradedThreshold(m_diskContent);
+    applyDegradedMode(); // a file that grew past the threshold drops highlighting
     setPlainText(decodeDiskContent());
     QTextCursor cursor = textCursor();
     cursor.setPosition(qMin(cursorPosition, qMax(0, document()->characterCount() - 1)));
@@ -326,8 +328,10 @@ void EditorWidget::setFilePath(const QString &path)
     m_filePath = path;
     watchCurrentFile();
     // Re-detect on every path change (open, save-as); a manual language
-    // choice sticks only as long as the file path does.
-    setLanguage(LanguageRegistry::instance().forFile(m_filePath));
+    // choice sticks only as long as the file path does. Large-file mode keeps
+    // highlighting off regardless of the detected language.
+    if (!m_degraded)
+        setLanguage(LanguageRegistry::instance().forFile(m_filePath));
     emit filePathChanged(m_filePath);
 }
 
@@ -342,15 +346,46 @@ void EditorWidget::setLanguage(const Language *language)
     emit languageChanged(language);
 }
 
+bool EditorWidget::exceedsDegradedThreshold(const QByteArray &bytes)
+{
+    constexpr qsizetype kLargeBytes = 5 * 1024 * 1024; // 5 MB
+    constexpr int kLongLine = 100000;                  // minified-file heuristic
+    if (bytes.size() > kLargeBytes)
+        return true;
+    int run = 0;
+    for (const char c : bytes) {
+        if (c == '\n')
+            run = 0;
+        else if (++run > kLongLine)
+            return true;
+    }
+    return false;
+}
+
+void EditorWidget::applyDegradedMode()
+{
+    // Very large / minified files: skip syntax highlighting (plain text has no
+    // rules) and word wrap (wrapping a megabyte-long line is pathological).
+    // The file stays editable.
+    if (m_degraded) {
+        setWordWrap(false);
+        setLanguage(LanguageRegistry::instance().plainText());
+    }
+}
+
 bool EditorWidget::loadFile(const QString &path)
 {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         return false;
     m_diskContent = file.readAll();
+    m_degraded = exceedsDegradedThreshold(m_diskContent);
     // Pick the language before inserting text: setPlainText runs a full
     // highlight pass, and detection in setFilePath() would run a second one.
-    setLanguage(LanguageRegistry::instance().forFile(path));
+    if (m_degraded)
+        applyDegradedMode();
+    else
+        setLanguage(LanguageRegistry::instance().forFile(path));
     setPlainText(decodeDiskContent());
     document()->setModified(false);
     setFilePath(QFileInfo(path).absoluteFilePath());

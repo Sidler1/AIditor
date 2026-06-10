@@ -835,6 +835,11 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
     if (editor->hasDecodeError()) {
         statusBar()->showMessage(
             tr("\"%1\" is not valid UTF-8 — opened read-only").arg(editor->displayName()), 8000);
+    } else if (editor->isLargeFileMode()) {
+        statusBar()->showMessage(
+            tr("\"%1\" is large — syntax highlighting and word wrap are disabled")
+                .arg(editor->displayName()),
+            8000);
     }
 
     editor->setFocus();

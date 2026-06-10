@@ -35,6 +35,10 @@ public:
     // False when the file exists but is write-protected; editing is still
     // allowed (the user can Save As), only in-place saving will fail.
     bool isFileWritable() const;
+
+    // True for very large or minified files: syntax highlighting and word wrap
+    // are disabled to keep the editor responsive (the file stays editable).
+    bool isLargeFileMode() const { return m_degraded; }
     // Re-reads the file, preserving cursor and scroll position.
     void reloadFromDisk();
 
@@ -119,6 +123,8 @@ protected:
 private:
     void setFilePath(const QString &path);
     QString decodeDiskContent();
+    void applyDegradedMode();
+    static bool exceedsDegradedThreshold(const QByteArray &bytes);
     void trimTrailingWhitespace();
     void updateLineNumberAreaWidth();
     void updateLineNumberArea(const QRect &rect, int dy);
@@ -160,4 +166,5 @@ private:
     int m_tabWidth = 4;
     bool m_utf8Bom = false;
     bool m_decodeError = false;
+    bool m_degraded = false;
 };
