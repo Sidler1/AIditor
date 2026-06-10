@@ -32,6 +32,13 @@ public:
     void setCrlfLineEndings(bool crlf);
     void setWordWrap(bool enabled);
 
+    // True when the file on disk was not valid UTF-8. The text is shown
+    // (invalid bytes as U+FFFD) but the editor is read-only and saveFile()
+    // refuses to write the mangled text back over the original.
+    bool hasDecodeError() const { return m_decodeError; }
+    // A UTF-8 BOM is stripped on load and restored on save.
+    bool utf8Bom() const { return m_utf8Bom; }
+
     const Language *language() const { return m_language; }
     void setLanguage(const Language *language);
 
@@ -57,6 +64,8 @@ signals:
     // File/folder drops are an app concern (open them), not a text insert.
     void urlsDropped(const QList<QUrl> &urls);
     void lineEndingChanged(bool crlf);
+    // BOM presence or decode-error state changed (load, reload).
+    void encodingChanged();
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -67,6 +76,7 @@ protected:
 
 private:
     void setFilePath(const QString &path);
+    QString decodeDiskContent();
     void updateLineNumberAreaWidth();
     void updateLineNumberArea(const QRect &rect, int dy);
     void highlightCurrentLine();
@@ -96,4 +106,6 @@ private:
     // from our own atomic saves and spurious watcher events.
     QByteArray m_diskContent;
     bool m_crlf = false;
+    bool m_utf8Bom = false;
+    bool m_decodeError = false;
 };

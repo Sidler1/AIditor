@@ -262,6 +262,12 @@ QStatusBar QLabel {
     padding: 1px 6px;
 }
 
+QStatusBar QLabel[warning="true"] {
+    background: #ffb86c;
+    border-radius: 4px;
+    color: #282a36;
+}
+
 QStatusBar QComboBox {
     background: transparent;
     border: 1px solid transparent;

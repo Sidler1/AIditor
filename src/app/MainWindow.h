@@ -67,6 +67,7 @@ private slots:
     void updateWindowTitle();
     void updateLanguageBox();
     void updateEolButton();
+    void updateEncodingLabel();
 
 private:
     static QString tabTitle(const EditorWidget *editor);
@@ -83,6 +84,7 @@ private:
     QTabWidget *m_tabs;
     FindBar *m_findBar = nullptr;
     QLabel *m_cursorLabel;
+    QLabel *m_encodingLabel = nullptr;
     QToolButton *m_eolButton = nullptr;
     QComboBox *m_languageBox;
     FileTreeDock *m_fileTree;

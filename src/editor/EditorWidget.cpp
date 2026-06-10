@@ -14,6 +14,7 @@
 #include <QScrollBar>
 #include <QSettings>
 #include <QSaveFile>
+#include <QStringConverter>
 #include <QTextBlock>
 #include <QTimer>
 
@@ -237,10 +238,7 @@ void EditorWidget::reloadFromDisk()
     const int cursorPosition = textCursor().position();
     const int scrollValue = verticalScrollBar()->value();
     m_diskContent = file.readAll();
-    setCrlfLineEndings(m_diskContent.contains("\r\n"));
-    QString text = QString::fromUtf8(m_diskContent);
-    text.replace(QLatin1String("\r\n"), QLatin1String("\n"));
-    setPlainText(text);
+    setPlainText(decodeDiskContent());
     QTextCursor cursor = textCursor();
     cursor.setPosition(qMin(cursorPosition, qMax(0, document()->characterCount() - 1)));
     setTextCursor(cursor);
@@ -278,13 +276,33 @@ bool EditorWidget::loadFile(const QString &path)
     if (!file.open(QIODevice::ReadOnly))
         return false;
     m_diskContent = file.readAll();
-    setCrlfLineEndings(m_diskContent.contains("\r\n"));
-    QString text = QString::fromUtf8(m_diskContent);
-    text.replace(QLatin1String("\r\n"), QLatin1String("\n"));
-    setPlainText(text);
+    setPlainText(decodeDiskContent());
     document()->setModified(false);
     setFilePath(QFileInfo(path).absoluteFilePath());
     return true;
+}
+
+QString EditorWidget::decodeDiskContent()
+{
+    QByteArrayView bytes = m_diskContent;
+    const bool bom = bytes.startsWith(QByteArrayView("\xEF\xBB\xBF", 3));
+    if (bom)
+        bytes = bytes.sliced(3);
+    QStringDecoder decoder(QStringConverter::Utf8, QStringConverter::Flag::Stateless);
+    QString text = decoder.decode(bytes);
+    const bool error = decoder.hasError();
+    setCrlfLineEndings(m_diskContent.contains("\r\n"));
+    text.replace(QLatin1String("\r\n"), QLatin1String("\n"));
+    // Lone \r (classic-Mac / mixed endings) would otherwise survive as
+    // literal CR characters in the buffer.
+    text.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+    setReadOnly(error);
+    if (bom != m_utf8Bom || error != m_decodeError) {
+        m_utf8Bom = bom;
+        m_decodeError = error;
+        emit encodingChanged();
+    }
+    return text;
 }
 
 void EditorWidget::setCrlfLineEndings(bool crlf)
@@ -305,6 +323,10 @@ bool EditorWidget::saveFile(const QString &path)
     const QString target = path.isEmpty() ? m_filePath : path;
     if (target.isEmpty())
         return false;
+    // The buffer holds U+FFFD where the original had undecodable bytes;
+    // writing it back would permanently corrupt the file.
+    if (m_decodeError)
+        return false;
 
     QSaveFile file(target);
     if (!file.open(QIODevice::WriteOnly))
@@ -312,6 +334,8 @@ bool EditorWidget::saveFile(const QString &path)
     QByteArray content = toPlainText().toUtf8();
     if (m_crlf)
         content.replace('\n', "\r\n");
+    if (m_utf8Bom)
+        content.prepend("\xEF\xBB\xBF");
     file.write(content);
     if (!file.commit())
         return false;

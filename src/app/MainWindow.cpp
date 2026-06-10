@@ -26,6 +26,7 @@
 #include <QMessageBox>
 #include <QSettings>
 #include <QStatusBar>
+#include <QStyle>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QToolBar>
@@ -108,6 +109,7 @@ MainWindow::MainWindow(QWidget *parent)
         updateCursorPosition();
         updateLanguageBox();
         updateEolButton();
+        updateEncodingLabel();
         // Carry an open search over to the newly focused editor.
         if (auto *editor = currentEditor()) {
             editor->setSearchTerm(m_findBar->isVisible() ? m_findBar->searchTerm()
@@ -345,15 +347,16 @@ MainWindow::MainWindow(QWidget *parent)
     });
     m_eolButton->setMenu(eolMenu);
 
-    auto *encodingLabel = new QLabel(QStringLiteral("UTF-8"), this);
-    encodingLabel->setToolTip(tr("File encoding"));
+    m_encodingLabel = new QLabel(QStringLiteral("UTF-8"), this);
+    m_encodingLabel->setToolTip(tr("File encoding"));
 
     statusBar()->setSizeGripEnabled(false);
     statusBar()->addPermanentWidget(m_cursorLabel);
-    statusBar()->addPermanentWidget(encodingLabel);
+    statusBar()->addPermanentWidget(m_encodingLabel);
     statusBar()->addPermanentWidget(m_eolButton);
     statusBar()->addPermanentWidget(m_languageBox);
     updateEolButton();
+    updateEncodingLabel();
 
     setAcceptDrops(true);
 
@@ -683,6 +686,11 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
 
     const int index = m_tabs->addTab(editor, tabTitle(editor));
     m_tabs->setCurrentIndex(index);
+    if (editor->hasDecodeError()) {
+        statusBar()->showMessage(
+            tr("\"%1\" is not valid UTF-8 — opened read-only").arg(editor->displayName()),
+            8000);
+    }
 
     connect(editor, &QPlainTextEdit::cursorPositionChanged,
             this, &MainWindow::updateCursorPosition);
@@ -705,6 +713,10 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
     connect(editor, &EditorWidget::lineEndingChanged, this, [this, editor] {
         if (editor == currentEditor())
             updateEolButton();
+    });
+    connect(editor, &EditorWidget::encodingChanged, this, [this, editor] {
+        if (editor == currentEditor())
+            updateEncodingLabel();
     });
     connect(editor, &EditorWidget::externalChangeConflict, this, [this, editor] {
         m_tabs->setCurrentWidget(editor);
@@ -742,6 +754,13 @@ bool MainWindow::save()
         return false;
     if (editor->filePath().isEmpty())
         return saveAs();
+    if (editor->hasDecodeError()) {
+        QMessageBox::warning(this, tr("AIditor"),
+                             tr("\"%1\" is not valid UTF-8 and is read-only; saving "
+                                "would corrupt the file.")
+                                 .arg(editor->displayName()));
+        return false;
+    }
     if (!editor->saveFile()) {
         QMessageBox::warning(this, tr("AIditor"),
                              tr("Could not save \"%1\".").arg(editor->filePath()));
@@ -902,6 +921,28 @@ void MainWindow::updateEolButton()
     m_eolButton->setEnabled(editor != nullptr);
     m_eolButton->setText(editor && editor->crlfLineEndings() ? QStringLiteral("CRLF")
                                                              : QStringLiteral("LF"));
+}
+
+void MainWindow::updateEncodingLabel()
+{
+    const auto *editor = currentEditor();
+    const bool warning = editor && editor->hasDecodeError();
+    if (warning) {
+        m_encodingLabel->setText(tr("Invalid UTF-8"));
+        m_encodingLabel->setToolTip(
+            tr("Not valid UTF-8 — shown read-only; saving is disabled to "
+               "protect the file."));
+    } else {
+        m_encodingLabel->setText(editor && editor->utf8Bom()
+                                     ? QStringLiteral("UTF-8 BOM")
+                                     : QStringLiteral("UTF-8"));
+        m_encodingLabel->setToolTip(tr("File encoding"));
+    }
+    if (m_encodingLabel->property("warning").toBool() != warning) {
+        m_encodingLabel->setProperty("warning", warning);
+        m_encodingLabel->style()->unpolish(m_encodingLabel);
+        m_encodingLabel->style()->polish(m_encodingLabel);
+    }
 }
 
 void MainWindow::updateLanguageBox()
