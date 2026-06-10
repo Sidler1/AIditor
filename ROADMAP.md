@@ -39,12 +39,46 @@ VSCode ecosystem compatibility long-term. Dark theme (Dracula) is the default lo
 - [x] Save All action (Ctrl+Alt+S; skips untitled tabs, no dialogs)
 - [x] Read-only files: status-bar badge + Save As escape hatch on save attempts
 
+## Quality, tooling & CI — cross-version track (added 2026-06-11 after agent review)
+
+The single biggest roadmap gap the panel found: ~20 real bugs were fixed by manual review
+with **zero** automated tests, no CI, no benchmarks, no lint. Stand this up early so the
+fixes stop being one edit away from regressing. Spans versions; seed it now.
+
+- [ ] **v0.3** — Test framework (QtTest + `ctest`) with regression tests for the bugs already
+      fixed: session restore, encoding round-trips, find/replace + navigation semantics,
+      JSON-RPC framing, manifest/id validation
+- [ ] **v0.3** — CI: headless `QT_QPA_PLATFORM=offscreen` build + smoke test + `ctest` on
+      every push (Linux/Ninja first; the smoke test already exists and could gate today)
+- [ ] **v0.3** — `.clang-format` encoding the documented style (4-space, `QStringLiteral`,
+      palette-not-hardcoded); single-source the app version from CMake `PROJECT_VERSION`
+      (today `main.cpp` hardcodes a stale `0.1.0` while shipping v0.2+)
+- [ ] **v0.3** — Performance benchmark harness with asserted budgets (open-200k-line-file,
+      typing latency) runnable in CI — "fast" is goal #1 but is currently never measured
+- [ ] **v0.4** — `.clang-tidy` / static analysis (scan-build/cppcheck), aimed at the
+      process/JSON-RPC lifetime bugs; fuzz the JSON-RPC framing and manifest parsers
+      (the untrusted plugin boundary; both have already produced real bugs)
+- [ ] **v0.4** — README / CONTRIBUTING / build-from-source + plugin-authoring docs
+      (build steps live only in CLAUDE.md today; goal #4 presumes outside contributors)
+- [ ] **v0.5** — Golden/snapshot tests for the highlighter — they lock current behavior and
+      become the differential oracle for the tree-sitter migration
+
 ## v0.3 — "Workspace"
 
-- [ ] Project-wide search (Find in Files) with a results panel
+- [ ] Project-wide search (Find in Files) with a results panel — **must be async/threaded**
+      (QtConcurrent/QThreadPool, streamed cancellable results) or it freezes the UI on a big tree
+- [ ] Find bar: regex + whole-word toggles next to the existing case toggle (share the
+      toggle set with Find-in-Files) — VSCode/Sublime/Zed all have these
+- [ ] Large-file / binary-file guard: size/line-length threshold → degraded mode (disable
+      highlight/wrap, read-only, no full `toPlainText`) so a multi-MB or minified file
+      can't hang the UI long before the v1.0 custom buffer lands
+- [ ] Split editor / side-by-side (QSplitter of tab groups) — universal workspace expectation
 - [ ] File tree context menu: New File/Folder, Rename, Delete; "Reveal active file"
 - [ ] Command palette (Ctrl+Shift+P) exposing every action
 - [ ] Keyboard shortcut editor
+- [ ] Settings as editable JSON (alongside the dialog) — also the natural home for the
+      shortcut editor; VSCode/Zed default to this
+- [ ] Trim-trailing-whitespace (trivial now) and a welcome/empty state reusing the Recent lists
 - [ ] Git (read-only first): modified/added colors in the tree, branch in the status bar
 
 ### Performance & cleanup — done early (2026-06-10, pulled into the v0.2 wrap-up)
@@ -92,6 +126,26 @@ VSCode ecosystem compatibility long-term. Dark theme (Dracula) is the default lo
 - [ ] Diff preview & approval before AI edits touch the working tree
 - [ ] Host API: `editor.applyEdit`, `workspace.openFile`, `workspace.listFiles`, confirm dialogs
 - [ ] Plugin manager UI: details page, uninstall, update, review/revoke permissions
+- [ ] Host API path confinement: `workspace.openFile`/`listFiles`/`applyEdit` run in the
+      *unsandboxed host* on the plugin's behalf, so they must confine paths to the project
+      root (reject `..`/symlink escapes) and exclude secret files (`.env`, `.ssh`,
+      `.gitignore`-d) — an `editor.read`-only plugin must not enumerate them via the host.
+      `applyEdit` confirm dialogs must show and bind to the exact diff (no TOCTOU)
+- [ ] Plugin secrets: a host-mediated key store so AI plugins don't read raw tokens off
+      disk (codeclaude relies on `~/.claude` being mounted) — needed before "easy to add
+      OpenAI/Grok/OpenRouter plugins" means users pasting keys into plugin-readable files
+- [ ] Plugin provenance & safe updates: record where a plugin came from, warn on author
+      change across updates, and re-prompt when a code update arrives under an unchanged
+      manifest (today `ensurePermissions` keys only on manifest content, so a malicious
+      code-only update re-runs with all prior grants silently)
+- [ ] Plugin activity/audit log (per-plugin host-API calls, esp. `editor.read` + `network`)
+      surfaced in the manager — the privacy-accountability counterpart to enforcement; cheap
+      to add at the `handleRequest` dispatch point
+- [ ] Resource limits on plugins (CPU/memory/PID/disk via cgroups/rlimit or
+      `systemd-run --scope`) + bounded JSON-RPC line/rate limits — bwrap alone can't cap these
+- [ ] Crash-safe autosave & local file history — **promoted from v1.0**: with AI plugins
+      writing the working tree (this milestone's theme) and a save path that can lose data,
+      an editor that drops buffer contents on a crash is too risky to defer to v1.0
 - [ ] Restart (or notify) plugins when the project folder changes
 - [ ] Plugin lifecycle robustness (from the 2026-06-10 review): `PluginProcess::sendRequest`
       on a not-running process leaves the handler pending forever, and `start()` doesn't
@@ -105,16 +159,39 @@ VSCode ecosystem compatibility long-term. Dark theme (Dracula) is the default lo
 ## v0.5 — "Language intelligence"
 
 - [ ] LSP client: diagnostics, completion, hover, go-to-definition (clangd & pyright first)
-- [ ] Tree-sitter highlighting replacing the regex rules (fixes strings-in-comments edge cases)
+- [ ] Tree-sitter highlighting replacing the regex rules (fixes strings-in-comments edge
+      cases) — parsing must be incremental / off-main-thread, not just "swap the rules"
+- [ ] Problems panel (aggregates LSP diagnostics) + Output panel (plugin/build logs that
+      today only reach the app log) — a bottom dock; reuses the v0.4 terminal dock area
+- [ ] Format-on-save (defers to LSP formatters) and path breadcrumbs above the editor
 - [ ] Indentation guides, code folding; minimap (maybe)
 
 ## v1.0 — "Ecosystem"
 
+- [ ] **Cross-platform plugin sandbox (split out of "packaging" — it's a security-model
+      blocker, not a packaging detail).** `PluginSandbox` is bubblewrap-only; shipping
+      Windows/macOS as below would run *every* plugin — including network AI plugins that
+      read your code — fully unsandboxed, gutting goal #3 on two of three target OSes.
+      Needs a real per-OS design (macOS App Sandbox/`sandbox-exec`, Windows
+      AppContainer/job objects) sequenced *with* packaging, not after.
+- [ ] VSCode extension compatibility layer (JS runtime hosting a VSCode API subset) —
+      flagship goal. **Requires a dedicated security design**: a JS/node-ish host is a huge
+      new trust boundary at odds with the out-of-process bwrap model — define the exposed
+      API subset, how extension capabilities map to the permission model, and whether
+      extensions run sandboxed/out-of-process. Not a single checkbox.
 - [ ] Theme manager: bundled themes, user themes, **VSCode JSON theme import**, light theme
-- [ ] VSCode extension compatibility layer (JS runtime hosting a VSCode API subset) — flagship goal
+- [ ] Multiple cursors / column selection (Ctrl+D, Alt+Click, Alt+Shift+drag) — Sublime's
+      headline feature, universal in VSCode/Zed. Blocked on the custom buffer below
+      (QPlainTextEdit has a single QTextCursor), so listed here as a known buffer requirement
 - [ ] Custom text buffer (rope / piece table) for very large files
-- [ ] Packaging: AppImage/Flatpak, Windows, macOS
-- [ ] Crash-safe autosave & local file history
+- [ ] Packaging: AppImage/Flatpak, Windows, macOS — with reproducible builds / dependency
+      pinning as a named sub-item (Qt floor is enforced; no ceiling/toolchain pin yet)
+- [ ] Crash reporting — **local-only** (write a backtrace to disk, never network; keep it
+      explicit so it can't drift into telemetry), pairs with crash-safe autosave (now v0.4)
+- [ ] Accessibility: screen-reader labeling (`setAccessible*`), a high-contrast theme — a
+      real release-readiness gate; fold into the theme manager pass
+- [ ] Localization wiring (QTranslator + `.ts`/`.qm`): strings already use `tr()`, but the
+      groundwork is wasted without the loader and a language picker (low priority)
 - [ ] Sandbox hardening: per-plugin path grants UI, revoke at runtime, seccomp profile
 
 ## Explicitly out of scope for now
