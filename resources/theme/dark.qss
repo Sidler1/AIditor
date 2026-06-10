@@ -122,6 +122,16 @@ QWidget#findBar QLineEdit {
     min-height: 18px;
 }
 
+/* Bad regex: clear danger border, leaving the normal field untouched. */
+QWidget#findBar QLineEdit[invalid="true"] {
+    border-color: #ff5555;
+}
+
+QWidget#findBar QLineEdit[invalid="true"]:focus {
+    border-color: #ff5555;
+}
+
+/* Nav / close buttons in the find bar: plain, unobtrusive. */
 QWidget#findBar QToolButton {
     border: 1px solid transparent;
     border-radius: 4px;
@@ -140,14 +150,43 @@ QWidget#findBar QToolButton:pressed {
     background: #313445;
 }
 
-QWidget#findBar QToolButton:checked {
-    background: #3a3450;
+/* Case / whole-word / regex toggles: a consistent compact, monospace set
+ * with an obvious accent-lit checked state. */
+QToolButton#findToggle {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 2px 4px;
+    min-width: 22px;
+    min-height: 18px;
+    color: #8084a0;
+    font-family: "JetBrains Mono", "Cascadia Code", "Fira Code", monospace;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QToolButton#findToggle:hover {
+    background: #2b2d3a;
+    color: #e8e8e2;
+}
+
+QToolButton#findToggle:pressed {
+    background: #313445;
+}
+
+QToolButton#findToggle:checked {
+    background: rgba(189, 147, 249, 0.18);
     border-color: #bd93f9;
     color: #bd93f9;
 }
 
-QWidget#findBar QToolButton:checked:hover {
-    background: #443d5e;
+QToolButton#findToggle:checked:hover {
+    background: rgba(189, 147, 249, 0.28);
+    color: #caa6fb;
+}
+
+QToolButton#findToggle:checked:pressed {
+    background: rgba(189, 147, 249, 0.34);
 }
 
 QWidget#findBar QPushButton {
