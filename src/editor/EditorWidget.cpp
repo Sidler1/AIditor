@@ -71,8 +71,7 @@ EditorWidget::EditorWidget(QWidget *parent)
     QFont editorFont(fontFamily);
     editorFont.setPointSize(settings.value(QStringLiteral("editor/fontSize"), 11).toInt());
     setFont(editorFont);
-    setTabStopDistance(settings.value(QStringLiteral("editor/tabWidth"), 4).toInt()
-                       * fontMetrics().horizontalAdvance(QLatin1Char(' ')));
+    setTabWidth(settings.value(QStringLiteral("editor/tabWidth"), 4).toInt());
     setWordWrap(settings.value(QStringLiteral("editor/wordWrap"), false).toBool());
 
     connect(this, &QPlainTextEdit::blockCountChanged,
@@ -475,10 +474,24 @@ void EditorWidget::insertFromMimeData(const QMimeData *source)
     QPlainTextEdit::insertFromMimeData(source);
 }
 
-int EditorWidget::indentWidth() const
+void EditorWidget::setTabWidth(int columns)
 {
-    const qreal advance = fontMetrics().horizontalAdvance(QLatin1Char(' '));
-    return advance > 0 ? qMax(1, qRound(tabStopDistance() / advance)) : 4;
+    m_tabWidth = qMax(1, columns);
+    applyTabStopDistance();
+}
+
+void EditorWidget::applyTabStopDistance()
+{
+    setTabStopDistance(m_tabWidth
+                       * QFontMetricsF(font()).horizontalAdvance(QLatin1Char(' ')));
+}
+
+void EditorWidget::changeEvent(QEvent *event)
+{
+    QPlainTextEdit::changeEvent(event);
+    // Zoom and settings changes alter the font; keep tab stops in step.
+    if (event->type() == QEvent::FontChange)
+        applyTabStopDistance();
 }
 
 namespace {

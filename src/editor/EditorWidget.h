@@ -42,6 +42,10 @@ public:
     const Language *language() const { return m_language; }
     void setLanguage(const Language *language);
 
+    // Indent width in columns; the pixel tab-stop distance is derived from it
+    // and kept in step with the font (zoom, settings changes).
+    void setTabWidth(int columns);
+
     // Search/replace, driven by the find bar. An empty term clears search.
     void setSearchTerm(const QString &term, bool caseSensitive);
     bool findNextMatch(bool backward = false);
@@ -68,6 +72,7 @@ signals:
     void encodingChanged();
 
 protected:
+    void changeEvent(QEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
@@ -88,7 +93,8 @@ private:
     bool handleIndent(QKeyEvent *event);
     void indentSelection(bool outdent);
     void updateBracketMatch();
-    int indentWidth() const;
+    int indentWidth() const { return m_tabWidth; }
+    void applyTabStopDistance();
     void watchCurrentFile();
     void handleExternalChange();
 
@@ -106,6 +112,7 @@ private:
     // from our own atomic saves and spurious watcher events.
     QByteArray m_diskContent;
     bool m_crlf = false;
+    int m_tabWidth = 4;
     bool m_utf8Bom = false;
     bool m_decodeError = false;
 };

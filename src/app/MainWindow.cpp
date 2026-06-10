@@ -20,7 +20,6 @@
 #include <QVBoxLayout>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QFontMetricsF>
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -491,12 +490,11 @@ void MainWindow::openSettings()
 void MainWindow::applyEditorSettings()
 {
     const QFont font = SettingsDialog::editorFont();
-    const qreal tabStop = SettingsDialog::editorTabWidth()
-                          * QFontMetricsF(font).horizontalAdvance(QLatin1Char(' '));
+    const int tabWidth = SettingsDialog::editorTabWidth();
     for (int i = 0; i < m_tabs->count(); ++i) {
         if (auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i))) {
             editor->setFont(font);
-            editor->setTabStopDistance(tabStop);
+            editor->setTabWidth(tabWidth);
         }
     }
 }
