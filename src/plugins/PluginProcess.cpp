@@ -6,8 +6,7 @@ PluginProcess::PluginProcess(const PluginManifest &manifest, QObject *parent)
     : QObject(parent)
     , m_manifest(manifest)
 {
-    connect(&m_process, &QProcess::readyReadStandardOutput,
-            this, &PluginProcess::onReadyRead);
+    connect(&m_process, &QProcess::readyReadStandardOutput, this, &PluginProcess::onReadyRead);
     connect(&m_process, &QProcess::readyReadStandardError, this, [this] {
         const QList<QByteArray> lines = m_process.readAllStandardError().split('\n');
         for (const QByteArray &line : lines) {
@@ -44,10 +43,10 @@ void PluginProcess::start()
     // also covers the bwrap-missing fallback, which has no --clearenv.
     const QProcessEnvironment host = QProcessEnvironment::systemEnvironment();
     QProcessEnvironment env;
-    for (const QString &key : {QStringLiteral("PATH"), QStringLiteral("HOME"),
-                               QStringLiteral("USER"), QStringLiteral("LANG"),
-                               QStringLiteral("TERM"), QStringLiteral("TZ"),
-                               QStringLiteral("XDG_RUNTIME_DIR")}) {
+    for (const QString &key :
+         {QStringLiteral("PATH"), QStringLiteral("HOME"), QStringLiteral("USER"),
+          QStringLiteral("LANG"), QStringLiteral("TERM"), QStringLiteral("TZ"),
+          QStringLiteral("XDG_RUNTIME_DIR")}) {
         if (host.contains(key))
             env.insert(key, host.value(key));
     }
@@ -99,9 +98,8 @@ void PluginProcess::respond(const QJsonValue &id, const QJsonValue &result)
 void PluginProcess::respondError(const QJsonValue &id, int code, const QString &message)
 {
     writeMessage({{QStringLiteral("id"), id},
-                  {QStringLiteral("error"),
-                   QJsonObject{{QStringLiteral("code"), code},
-                               {QStringLiteral("message"), message}}}});
+                  {QStringLiteral("error"), QJsonObject{{QStringLiteral("code"), code},
+                                                        {QStringLiteral("message"), message}}}});
 }
 
 void PluginProcess::writeMessage(QJsonObject message)
@@ -147,8 +145,7 @@ void PluginProcess::handleLine(const QByteArray &line)
     // Response to one of our requests.
     const qint64 id = msg.value(QStringLiteral("id")).toVariant().toLongLong();
     if (ResponseHandler handler = m_pending.take(id)) {
-        handler(msg.value(QStringLiteral("result")),
-                msg.value(QStringLiteral("error")).toObject());
+        handler(msg.value(QStringLiteral("result")), msg.value(QStringLiteral("error")).toObject());
     }
 }
 
@@ -156,8 +153,7 @@ void PluginProcess::failPendingRequests(const QString &reason)
 {
     const QHash<qint64, ResponseHandler> pending = std::move(m_pending);
     m_pending.clear();
-    const QJsonObject error{{QStringLiteral("code"), -32099},
-                            {QStringLiteral("message"), reason}};
+    const QJsonObject error{{QStringLiteral("code"), -32099}, {QStringLiteral("message"), reason}};
     for (const ResponseHandler &handler : pending) {
         if (handler)
             handler(QJsonValue(), error);

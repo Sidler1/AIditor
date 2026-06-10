@@ -22,13 +22,28 @@ public:
     explicit PluginProcess(const PluginManifest &manifest, QObject *parent = nullptr);
     ~PluginProcess() override;
 
-    const PluginManifest &manifest() const { return m_manifest; }
-    bool isRunning() const { return m_process.state() == QProcess::Running; }
+    const PluginManifest &manifest() const
+    {
+        return m_manifest;
+    }
+    bool isRunning() const
+    {
+        return m_process.state() == QProcess::Running;
+    }
 
     // Overrides the manifest command (e.g. with a sandbox-wrapped argv).
-    void setLaunchCommand(const QStringList &argv) { m_launchCommand = argv; }
-    void setProjectRoot(const QString &path) { m_projectRoot = path; }
-    QString projectRoot() const { return m_projectRoot; }
+    void setLaunchCommand(const QStringList &argv)
+    {
+        m_launchCommand = argv;
+    }
+    void setProjectRoot(const QString &path)
+    {
+        m_projectRoot = path;
+    }
+    QString projectRoot() const
+    {
+        return m_projectRoot;
+    }
 
     void start();
     void stop();

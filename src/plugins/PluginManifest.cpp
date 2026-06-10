@@ -12,8 +12,7 @@ bool PluginManifest::hasSafeId() const
     // One path segment of [A-Za-z0-9._-], but not "." or ".." — keeps the id
     // from escaping the install root when used as a directory name.
     static const QRegularExpression re(QStringLiteral("\\A[A-Za-z0-9._-]+\\z"));
-    return re.match(id).hasMatch() && id != QLatin1String(".")
-           && id != QLatin1String("..");
+    return re.match(id).hasMatch() && id != QLatin1String(".") && id != QLatin1String("..");
 }
 
 namespace {

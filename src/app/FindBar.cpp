@@ -77,12 +77,10 @@ FindBar::FindBar(QWidget *parent)
     connect(m_caseButton, &QToolButton::toggled, this, emitSearchChanged);
     // Enter = next, Shift+Enter = previous (returnPressed fires for both).
     connect(m_find, &QLineEdit::returnPressed, this, [this] {
-        const bool backward =
-            QGuiApplication::keyboardModifiers() & Qt::ShiftModifier;
+        const bool backward = QGuiApplication::keyboardModifiers() & Qt::ShiftModifier;
         emit findRequested(backward);
     });
-    connect(previousButton, &QToolButton::clicked, this,
-            [this] { emit findRequested(true); });
+    connect(previousButton, &QToolButton::clicked, this, [this] { emit findRequested(true); });
     connect(nextButton, &QToolButton::clicked, this, [this] { emit findRequested(false); });
     connect(closeButton, &QToolButton::clicked, this, &FindBar::closeRequested);
     connect(m_replace, &QLineEdit::returnPressed, this,

@@ -45,29 +45,34 @@ void PluginSandbox::setUserExtraPaths(const QStringList &paths)
 QStringList PluginSandbox::wrap(const PluginManifest &manifest, const QString &projectRoot,
                                 const QStringList &extraPaths)
 {
-    QStringList args{QStringLiteral("bwrap"),
-                     QStringLiteral("--die-with-parent"),
+    QStringList args{QStringLiteral("bwrap"), QStringLiteral("--die-with-parent"),
                      QStringLiteral("--unshare-all")};
     if (manifest.network)
         args << QStringLiteral("--share-net");
 
-    args << QStringLiteral("--proc") << QStringLiteral("/proc")
-         << QStringLiteral("--dev") << QStringLiteral("/dev")
-         << QStringLiteral("--tmpfs") << QStringLiteral("/tmp")
+    args << QStringLiteral("--proc") << QStringLiteral("/proc") << QStringLiteral("--dev")
+         << QStringLiteral("/dev") << QStringLiteral("--tmpfs") << QStringLiteral("/tmp")
          << QStringLiteral("--ro-bind") << QStringLiteral("/usr") << QStringLiteral("/usr")
          << QStringLiteral("--ro-bind-try") << QStringLiteral("/opt") << QStringLiteral("/opt");
 
     // Privacy-first: expose only the /etc entries needed for runtime linking,
     // name resolution, and TLS — not the whole directory.
-    const QStringList etcAllowlist{
-        QStringLiteral("/etc/ld.so.cache"), QStringLiteral("/etc/ld.so.conf"),
-        QStringLiteral("/etc/ld.so.conf.d"), QStringLiteral("/etc/alternatives"),
-        QStringLiteral("/etc/resolv.conf"), QStringLiteral("/etc/hosts"),
-        QStringLiteral("/etc/host.conf"), QStringLiteral("/etc/nsswitch.conf"),
-        QStringLiteral("/etc/gai.conf"), QStringLiteral("/etc/passwd"),
-        QStringLiteral("/etc/group"), QStringLiteral("/etc/localtime"),
-        QStringLiteral("/etc/ssl"), QStringLiteral("/etc/pki"),
-        QStringLiteral("/etc/ca-certificates"), QStringLiteral("/etc/ca-certificates.conf")};
+    const QStringList etcAllowlist{QStringLiteral("/etc/ld.so.cache"),
+                                   QStringLiteral("/etc/ld.so.conf"),
+                                   QStringLiteral("/etc/ld.so.conf.d"),
+                                   QStringLiteral("/etc/alternatives"),
+                                   QStringLiteral("/etc/resolv.conf"),
+                                   QStringLiteral("/etc/hosts"),
+                                   QStringLiteral("/etc/host.conf"),
+                                   QStringLiteral("/etc/nsswitch.conf"),
+                                   QStringLiteral("/etc/gai.conf"),
+                                   QStringLiteral("/etc/passwd"),
+                                   QStringLiteral("/etc/group"),
+                                   QStringLiteral("/etc/localtime"),
+                                   QStringLiteral("/etc/ssl"),
+                                   QStringLiteral("/etc/pki"),
+                                   QStringLiteral("/etc/ca-certificates"),
+                                   QStringLiteral("/etc/ca-certificates.conf")};
     for (const QString &path : etcAllowlist)
         args << QStringLiteral("--ro-bind-try") << path << path;
 
@@ -95,8 +100,8 @@ QStringList PluginSandbox::wrap(const PluginManifest &manifest, const QString &p
     for (const QString &entry : granted) {
         bool readOnly = false;
         const QString path = expandPath(entry, &readOnly);
-        args << (readOnly ? QStringLiteral("--ro-bind-try") : QStringLiteral("--bind-try"))
-             << path << path;
+        args << (readOnly ? QStringLiteral("--ro-bind-try") : QStringLiteral("--bind-try")) << path
+             << path;
     }
 
     args << QStringLiteral("--chdir") << manifest.directory;

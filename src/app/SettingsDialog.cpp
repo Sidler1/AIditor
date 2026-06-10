@@ -55,8 +55,7 @@ QLabel *mutedCaption(const QString &text, QWidget *parent)
 QFont SettingsDialog::editorFont()
 {
     const QSettings settings;
-    QString family =
-        settings.value(QStringLiteral("editor/fontFamily")).toString();
+    QString family = settings.value(QStringLiteral("editor/fontFamily")).toString();
     if (family.isEmpty())
         family = defaultEditorFontFamily();
     QFont font(family);
@@ -89,8 +88,8 @@ SettingsDialog::SettingsDialog(QWidget *parent)
 
     m_pages->addWidget(createAppearancePage());
     m_pages->addWidget(createPluginsPage());
-    connect(m_categories, &QListWidget::currentRowChanged,
-            m_pages, &QStackedWidget::setCurrentIndex);
+    connect(m_categories, &QListWidget::currentRowChanged, m_pages,
+            &QStackedWidget::setCurrentIndex);
     m_categories->setCurrentRow(0);
 
     auto *content = new QHBoxLayout;
@@ -103,8 +102,7 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     footer->setObjectName(QStringLiteral("settingsFooter"));
     auto *footerLayout = new QHBoxLayout(footer);
     footerLayout->setContentsMargins(20, 12, 20, 12);
-    auto *buttons =
-        new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, footer);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, footer);
     connect(buttons, &QDialogButtonBox::accepted, this, &SettingsDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &SettingsDialog::reject);
     footerLayout->addWidget(buttons);
@@ -135,8 +133,8 @@ QWidget *SettingsDialog::createAppearancePage()
     themeForm->setVerticalSpacing(8);
     themeForm->addRow(tr("Theme:"), themeBox);
     layout->addLayout(themeForm);
-    layout->addWidget(mutedCaption(
-        tr("Custom and VSCode themes are planned — see ROADMAP.md"), page));
+    layout->addWidget(
+        mutedCaption(tr("Custom and VSCode themes are planned — see ROADMAP.md"), page));
     layout->addSpacing(8);
 
     layout->addWidget(sectionLabel(tr("EDITOR"), page));
@@ -186,8 +184,7 @@ QWidget *SettingsDialog::createPluginsPage()
     layout->addSpacing(8);
 
     layout->addWidget(sectionLabel(tr("ADDITIONAL ALLOWED PATHS"), page));
-    layout->addWidget(mutedCaption(
-        tr("Granted to all plugins, applied at plugin start."), page));
+    layout->addWidget(mutedCaption(tr("Granted to all plugins, applied at plugin start."), page));
     m_paths->addItems(PluginSandbox::userExtraPaths());
     layout->addWidget(m_paths, 1);
 
@@ -227,8 +224,7 @@ void SettingsDialog::accept()
     PluginSandbox::setUserExtraPaths(paths);
 
     QSettings settings;
-    settings.setValue(QStringLiteral("editor/fontFamily"),
-                      m_fontBox->currentFont().family());
+    settings.setValue(QStringLiteral("editor/fontFamily"), m_fontBox->currentFont().family());
     settings.setValue(QStringLiteral("editor/fontSize"), m_fontSize->value());
     settings.setValue(QStringLiteral("editor/tabWidth"), m_tabWidth->value());
 

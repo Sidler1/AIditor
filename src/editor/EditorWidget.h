@@ -18,10 +18,16 @@ class EditorWidget : public QPlainTextEdit {
 public:
     explicit EditorWidget(QWidget *parent = nullptr);
 
-    QString filePath() const { return m_filePath; }
+    QString filePath() const
+    {
+        return m_filePath;
+    }
     QString displayName() const;
     // Distinguishes unsaved tabs in the tab bar (Untitled-1, Untitled-2…).
-    void setUntitledNumber(int n) { m_untitledNumber = n; }
+    void setUntitledNumber(int n)
+    {
+        m_untitledNumber = n;
+    }
 
     bool loadFile(const QString &path);
     // Saves to the given path, or to the current file path if empty.
@@ -33,18 +39,30 @@ public:
     void reloadFromDisk();
 
     // Line endings are detected on load and preserved on save (UTF-8 only).
-    bool crlfLineEndings() const { return m_crlf; }
+    bool crlfLineEndings() const
+    {
+        return m_crlf;
+    }
     void setCrlfLineEndings(bool crlf);
     void setWordWrap(bool enabled);
 
     // True when the file on disk was not valid UTF-8. The text is shown
     // (invalid bytes as U+FFFD) but the editor is read-only and saveFile()
     // refuses to write the mangled text back over the original.
-    bool hasDecodeError() const { return m_decodeError; }
+    bool hasDecodeError() const
+    {
+        return m_decodeError;
+    }
     // A UTF-8 BOM is stripped on load and restored on save.
-    bool utf8Bom() const { return m_utf8Bom; }
+    bool utf8Bom() const
+    {
+        return m_utf8Bom;
+    }
 
-    const Language *language() const { return m_language; }
+    const Language *language() const
+    {
+        return m_language;
+    }
     void setLanguage(const Language *language);
 
     // Indent width in columns; the pixel tab-stop distance is derived from it
@@ -55,7 +73,10 @@ public:
     // the window owns the level and applies it to every editor.
     void setBaseFont(const QFont &font);
     void setZoom(int steps);
-    int zoom() const { return m_zoom; }
+    int zoom() const
+    {
+        return m_zoom;
+    }
 
     // Search/replace, driven by the find bar. An empty term clears search.
     void setSearchTerm(const QString &term, bool caseSensitive);
@@ -109,7 +130,10 @@ private:
     bool handleIndent(QKeyEvent *event);
     void indentSelection(bool outdent);
     void updateBracketMatch();
-    int indentWidth() const { return m_tabWidth; }
+    int indentWidth() const
+    {
+        return m_tabWidth;
+    }
     void applyTabStopDistance();
     void watchCurrentFile();
     void handleExternalChange();

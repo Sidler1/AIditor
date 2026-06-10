@@ -32,7 +32,7 @@ void applyDarkTheme(QApplication &app)
     const QColor comment(0x62, 0x72, 0xa4);    // secondary / muted
     const QColor selection(0x44, 0x47, 0x5a);
     const QColor disabled(0x5a, 0x5d, 0x72);
-    const QColor accent(0xbd, 0x93, 0xf9);     // purple
+    const QColor accent(0xbd, 0x93, 0xf9); // purple
 
     QPalette palette;
     palette.setColor(QPalette::Window, chrome);
@@ -93,13 +93,12 @@ int main(int argc, char *argv[])
     parser.addVersionOption();
     parser.addPositionalArgument(QStringLiteral("files"), QStringLiteral("Files to open."),
                                  QStringLiteral("[files...]"));
-    const QCommandLineOption listPluginsOption(
-        QStringLiteral("list-plugins"), QStringLiteral("List discovered plugins and exit."));
+    const QCommandLineOption listPluginsOption(QStringLiteral("list-plugins"),
+                                               QStringLiteral("List discovered plugins and exit."));
     parser.addOption(listPluginsOption);
     const QCommandLineOption printSandboxOption(
         QStringLiteral("print-sandbox"),
-        QStringLiteral("Print the launch command for a plugin id and exit."),
-        QStringLiteral("id"));
+        QStringLiteral("Print the launch command for a plugin id and exit."), QStringLiteral("id"));
     parser.addOption(printSandboxOption);
     const QCommandLineOption runPluginOption(
         QStringLiteral("run-plugin"),
@@ -130,8 +129,7 @@ int main(int argc, char *argv[])
             grants << QStringLiteral("path:") + path;
         if (manifest->network)
             grants << QStringLiteral("network");
-        QSettings().setValue(
-            QStringLiteral("plugins/%1/approvedPermissions").arg(id), grants);
+        QSettings().setValue(QStringLiteral("plugins/%1/approvedPermissions").arg(id), grants);
 
         if (!host.startPlugin(id, nullptr)) {
             QTextStream(stderr) << "failed to start plugin\n";
@@ -143,17 +141,16 @@ int main(int argc, char *argv[])
             app.exit(1);
         });
         QObject::connect(plugin, &PluginProcess::started, &app, [&app, plugin, stopWatch] {
-            QTextStream(stdout) << "plugin process started: "
-                                << plugin->manifest().name << '\n';
-            plugin->sendRequest(
-                QStringLiteral("debug.ping"), {},
-                [&app, stopWatch](const QJsonValue &, const QJsonObject &error) {
-                    QObject::disconnect(stopWatch); // shutdown is expected now
-                    QTextStream(stdout)
-                        << "PASS: JSON-RPC round trip (reply: "
-                        << error.value(QStringLiteral("message")).toString() << ")\n";
-                    app.exit(0);
-                });
+            QTextStream(stdout) << "plugin process started: " << plugin->manifest().name << '\n';
+            plugin->sendRequest(QStringLiteral("debug.ping"), {},
+                                [&app, stopWatch](const QJsonValue &, const QJsonObject &error) {
+                                    QObject::disconnect(stopWatch); // shutdown is expected now
+                                    QTextStream(stdout)
+                                        << "PASS: JSON-RPC round trip (reply: "
+                                        << error.value(QStringLiteral("message")).toString()
+                                        << ")\n";
+                                    app.exit(0);
+                                });
         });
         QTimer::singleShot(10000, &app, [&app] {
             QTextStream(stdout) << "FAIL: timeout\n";
@@ -170,11 +167,10 @@ int main(int argc, char *argv[])
             QTextStream(stderr) << "unknown plugin id\n";
             return 1;
         }
-        const QStringList launchArgv =
-            PluginSandbox::available()
-                ? PluginSandbox::wrap(*manifest, QDir::currentPath(),
-                                      PluginSandbox::userExtraPaths())
-                : manifest->command;
+        const QStringList launchArgv = PluginSandbox::available()
+                                           ? PluginSandbox::wrap(*manifest, QDir::currentPath(),
+                                                                 PluginSandbox::userExtraPaths())
+                                           : manifest->command;
         QTextStream out(stdout);
         for (const QString &arg : launchArgv)
             out << arg << '\n';
@@ -214,9 +210,8 @@ int main(int argc, char *argv[])
             dialog->show();
             QTimer::singleShot(300, dialog, [dialog, shotPath] {
                 const QFileInfo info(shotPath);
-                dialog->grab().save(info.path() + QLatin1Char('/')
-                                    + info.completeBaseName() + QStringLiteral("-settings.")
-                                    + info.suffix());
+                dialog->grab().save(info.path() + QLatin1Char('/') + info.completeBaseName() +
+                                    QStringLiteral("-settings.") + info.suffix());
                 QApplication::quit();
             });
         });

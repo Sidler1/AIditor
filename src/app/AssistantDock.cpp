@@ -59,8 +59,8 @@ void AssistantDock::onPluginStarted(PluginProcess *plugin)
             [this, plugin](const QString &method, const QJsonObject &params) {
                 if (plugin != m_activePlugin || method != QLatin1String("assistant.delta"))
                     return;
-                if (params.value(QStringLiteral("for")).toVariant().toLongLong()
-                    != m_activeRequestId)
+                if (params.value(QStringLiteral("for")).toVariant().toLongLong() !=
+                    m_activeRequestId)
                     return;
                 m_streamed = true;
                 appendInline(params.value(QStringLiteral("text")).toString());
@@ -88,9 +88,8 @@ void AssistantDock::refreshPlugins()
     const bool ready = any && !m_busy;
     m_input->setEnabled(ready);
     m_sendButton->setEnabled(ready);
-    m_input->setPlaceholderText(
-        any ? tr("Ask the assistant…")
-            : tr("Enable an assistant plugin in the Plugins menu"));
+    m_input->setPlaceholderText(any ? tr("Ask the assistant…")
+                                    : tr("Enable an assistant plugin in the Plugins menu"));
 }
 
 void AssistantDock::sendPrompt()
@@ -118,8 +117,8 @@ void AssistantDock::sendPrompt()
         QStringLiteral("assistant.prompt"), QJsonObject{{QStringLiteral("text"), text}},
         [this](const QJsonValue &result, const QJsonObject &error) {
             if (!error.isEmpty()) {
-                appendInline(tr("[error] %1")
-                                 .arg(error.value(QStringLiteral("message")).toString()));
+                appendInline(
+                    tr("[error] %1").arg(error.value(QStringLiteral("message")).toString()));
             } else if (!m_streamed) {
                 appendInline(result.toObject().value(QStringLiteral("text")).toString());
             }

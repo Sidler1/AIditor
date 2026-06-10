@@ -93,14 +93,12 @@ MainWindow::MainWindow(QWidget *parent)
         if (auto *editor = currentEditor())
             editor->replaceCurrent(replacement);
     });
-    connect(m_findBar, &FindBar::replaceAllRequested, this,
-            [this](const QString &replacement) {
-                if (auto *editor = currentEditor()) {
-                    const int count = editor->replaceAll(replacement);
-                    statusBar()->showMessage(tr("Replaced %n occurrence(s)", nullptr, count),
-                                             4000);
-                }
-            });
+    connect(m_findBar, &FindBar::replaceAllRequested, this, [this](const QString &replacement) {
+        if (auto *editor = currentEditor()) {
+            const int count = editor->replaceAll(replacement);
+            statusBar()->showMessage(tr("Replaced %n occurrence(s)", nullptr, count), 4000);
+        }
+    });
     connect(m_findBar, &FindBar::closeRequested, this, &MainWindow::hideFindBar);
 
     connect(m_tabs, &QTabWidget::tabCloseRequested, this, &MainWindow::closeTab);
@@ -128,8 +126,7 @@ MainWindow::MainWindow(QWidget *parent)
         updateReadOnlyLabel();
         // Carry an open search over to the newly focused editor.
         if (auto *editor = currentEditor()) {
-            editor->setSearchTerm(m_findBar->isVisible() ? m_findBar->searchTerm()
-                                                         : QString(),
+            editor->setSearchTerm(m_findBar->isVisible() ? m_findBar->searchTerm() : QString(),
                                   m_findBar->caseSensitive());
         }
     });
@@ -141,8 +138,8 @@ MainWindow::MainWindow(QWidget *parent)
     // Bundled monochrome icons keep the chrome consistent across platforms
     // (system icon themes are colorful and clash with the flat dark chrome).
     const auto themeIcon = [](const char *name) {
-        return QIcon(QStringLiteral(":/theme/icons/") + QLatin1String(name)
-                     + QStringLiteral(".svg"));
+        return QIcon(QStringLiteral(":/theme/icons/") + QLatin1String(name) +
+                     QStringLiteral(".svg"));
     };
 
     auto *actionNew = new QAction(themeIcon("new-file"), tr("&New"), this);
@@ -153,8 +150,7 @@ MainWindow::MainWindow(QWidget *parent)
     actionOpen->setShortcut(QKeySequence::Open);
     connect(actionOpen, &QAction::triggered, this, &MainWindow::open);
 
-    auto *actionOpenFolder = new QAction(themeIcon("folder-open"),
-                                         tr("Open &Folder…"), this);
+    auto *actionOpenFolder = new QAction(themeIcon("folder-open"), tr("Open &Folder…"), this);
     // VSCode's Open Folder chord; Ctrl+Shift+O is reserved for Go to Symbol.
     actionOpenFolder->setShortcut(QKeySequence(QStringLiteral("Ctrl+K, Ctrl+O")));
     connect(actionOpenFolder, &QAction::triggered, this, &MainWindow::openFolder);
@@ -186,13 +182,13 @@ MainWindow::MainWindow(QWidget *parent)
 
     auto *actionSettings = new QAction(themeIcon("gear"), tr("Se&ttings…"), this);
     // Preferences resolves to a media key on Linux; Ctrl+, is the convention.
-    actionSettings->setShortcuts({QKeySequence(QStringLiteral("Ctrl+,")),
-                                  QKeySequence(QKeySequence::Preferences)});
+    actionSettings->setShortcuts(
+        {QKeySequence(QStringLiteral("Ctrl+,")), QKeySequence(QKeySequence::Preferences)});
     connect(actionSettings, &QAction::triggered, this, &MainWindow::openSettings);
 
     auto *actionQuit = new QAction(tr("&Quit"), this);
-    actionQuit->setShortcuts({QKeySequence(QStringLiteral("Ctrl+Q")),
-                              QKeySequence(QKeySequence::Quit)});
+    actionQuit->setShortcuts(
+        {QKeySequence(QStringLiteral("Ctrl+Q")), QKeySequence(QKeySequence::Quit)});
     connect(actionQuit, &QAction::triggered, this, &QWidget::close);
 
     m_actionInstallPlugin = new QAction(themeIcon("install"), tr("&Install Plugin…"), this);
@@ -302,8 +298,8 @@ MainWindow::MainWindow(QWidget *parent)
         applyZoom();
     };
     auto *actionZoomIn = new QAction(tr("Zoom &In"), this);
-    actionZoomIn->setShortcuts({QKeySequence(QKeySequence::ZoomIn),
-                                QKeySequence(QStringLiteral("Ctrl+="))});
+    actionZoomIn->setShortcuts(
+        {QKeySequence(QKeySequence::ZoomIn), QKeySequence(QStringLiteral("Ctrl+="))});
     connect(actionZoomIn, &QAction::triggered, this, [zoomBy] { zoomBy(1); });
     auto *actionZoomOut = new QAction(tr("Zoom &Out"), this);
     actionZoomOut->setShortcut(QKeySequence::ZoomOut);
@@ -381,8 +377,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     m_readOnlyLabel = new QLabel(tr("Read-only"), this);
     m_readOnlyLabel->setObjectName(QStringLiteral("statusReadOnlyLabel"));
-    m_readOnlyLabel->setToolTip(
-        tr("The file is write-protected; use Save As to save a copy."));
+    m_readOnlyLabel->setToolTip(tr("The file is write-protected; use Save As to save a copy."));
     m_readOnlyLabel->hide();
 
     // Clicking the cursor position opens Go to Line (VSCode/Zed convention).
@@ -404,8 +399,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     {
         const QSettings settings;
-        if (!restoreGeometry(
-                settings.value(QStringLiteral("session/geometry")).toByteArray()))
+        if (!restoreGeometry(settings.value(QStringLiteral("session/geometry")).toByteArray()))
             resize(1200, 800);
         restoreState(settings.value(QStringLiteral("session/windowState")).toByteArray());
         // The state may re-show the Explorer; without a root it would list
@@ -482,8 +476,8 @@ void MainWindow::rebuildPluginsMenu()
 
 void MainWindow::installPlugin()
 {
-    const QString source = QFileDialog::getExistingDirectory(
-        this, tr("Select Plugin Folder (contains plugin.json)"));
+    const QString source =
+        QFileDialog::getExistingDirectory(this, tr("Select Plugin Folder (contains plugin.json)"));
     if (source.isEmpty())
         return;
 
@@ -519,8 +513,8 @@ void MainWindow::installPlugin()
     rebuildPluginsMenu();
     if (wasRunning)
         m_pluginHost->startPlugin(manifest.id, this);
-    statusBar()->showMessage(
-        tr("Installed plugin %1 %2").arg(manifest.name, manifest.version), 5000);
+    statusBar()->showMessage(tr("Installed plugin %1 %2").arg(manifest.name, manifest.version),
+                             5000);
 }
 
 void MainWindow::openSettings()
@@ -688,23 +682,20 @@ void MainWindow::restoreSession()
 {
     QSettings settings;
     settings.remove(QStringLiteral("session/currentTab")); // pre-currentFile key
-    const QString root =
-        settings.value(QStringLiteral("session/projectRoot")).toString();
+    const QString root = settings.value(QStringLiteral("session/projectRoot")).toString();
     if (!root.isEmpty() && QDir(root).exists()) {
         m_projectRoot = root;
         m_fileTree->setRootPath(root);
         m_fileTree->show();
     }
-    const QStringList files =
-        settings.value(QStringLiteral("session/openFiles")).toStringList();
+    const QStringList files = settings.value(QStringLiteral("session/openFiles")).toStringList();
     m_restoringSession = true;
     for (const QString &file : files) {
         if (QFile::exists(file))
             openFile(file);
     }
     m_restoringSession = false;
-    const QString current =
-        settings.value(QStringLiteral("session/currentFile")).toString();
+    const QString current = settings.value(QStringLiteral("session/currentFile")).toString();
     for (int i = 0; !current.isEmpty() && i < m_tabs->count(); ++i) {
         const auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i));
         if (editor && editor->filePath() == current) {
@@ -746,23 +737,21 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
     // currentChanged synchronously, which carries an open search to the new
     // editor and makes it emit searchMatchesChanged — that must be connected
     // already or the find bar keeps the old tab's count.
-    connect(editor, &QPlainTextEdit::cursorPositionChanged,
-            this, &MainWindow::updateCursorPosition);
+    connect(editor, &QPlainTextEdit::cursorPositionChanged, this,
+            &MainWindow::updateCursorPosition);
     connect(editor, &EditorWidget::searchMatchesChanged, this,
             [this, editor](int current, int total) {
                 if (editor == currentEditor())
                     m_findBar->setMatchCount(current, total);
             });
     connect(editor, &EditorWidget::reloadedFromDisk, this, [this, editor] {
-        statusBar()->showMessage(tr("%1 was changed on disk — reloaded")
-                                     .arg(editor->displayName()),
+        statusBar()->showMessage(tr("%1 was changed on disk — reloaded").arg(editor->displayName()),
                                  4000);
     });
     connect(editor, &EditorWidget::fileRemovedFromDisk, this, [this, editor] {
         m_tabs->setTabText(m_tabs->indexOf(editor), tabTitle(editor));
-        statusBar()->showMessage(tr("%1 was deleted on disk — kept in editor")
-                                     .arg(editor->displayName()),
-                                 6000);
+        statusBar()->showMessage(
+            tr("%1 was deleted on disk — kept in editor").arg(editor->displayName()), 6000);
     });
     connect(editor, &EditorWidget::urlsDropped, this, &MainWindow::openDroppedUrls);
     connect(editor, &EditorWidget::lineEndingChanged, this, [this, editor] {
@@ -815,8 +804,7 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
     refreshTabTitles(); // a new same-named file disambiguates existing tabs
     if (editor->hasDecodeError()) {
         statusBar()->showMessage(
-            tr("\"%1\" is not valid UTF-8 — opened read-only").arg(editor->displayName()),
-            8000);
+            tr("\"%1\" is not valid UTF-8 — opened read-only").arg(editor->displayName()), 8000);
     }
 
     editor->setFocus();
@@ -864,8 +852,7 @@ bool MainWindow::save()
                                "in place.")
                                 .arg(editor->displayName()),
                             QMessageBox::Cancel, this);
-            QPushButton *saveAsButton =
-                box.addButton(tr("Save As…"), QMessageBox::AcceptRole);
+            QPushButton *saveAsButton = box.addButton(tr("Save As…"), QMessageBox::AcceptRole);
             box.exec();
             if (box.clickedButton() == saveAsButton)
                 return saveAs();
@@ -949,8 +936,7 @@ bool MainWindow::maybeSave(EditorWidget *editor)
         return true;
     m_tabs->setCurrentWidget(editor);
     const auto choice = QMessageBox::warning(
-        this, tr("AIditor"),
-        tr("\"%1\" has unsaved changes.").arg(editor->displayName()),
+        this, tr("AIditor"), tr("\"%1\" has unsaved changes.").arg(editor->displayName()),
         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
     switch (choice) {
     case QMessageBox::Save:
@@ -1041,9 +1027,9 @@ void MainWindow::gotoLine()
     if (!editor)
         return;
     bool ok = false;
-    const int line = QInputDialog::getInt(
-        this, tr("Go to Line"), tr("Line:"), editor->textCursor().blockNumber() + 1, 1,
-        editor->document()->blockCount(), 1, &ok);
+    const int line = QInputDialog::getInt(this, tr("Go to Line"), tr("Line:"),
+                                          editor->textCursor().blockNumber() + 1, 1,
+                                          editor->document()->blockCount(), 1, &ok);
     if (ok)
         editor->gotoLine(line);
 }
@@ -1056,9 +1042,8 @@ void MainWindow::updateCursorPosition()
         return;
     }
     const QTextCursor cursor = editor->textCursor();
-    QString text = tr("Ln %1, Col %2")
-                       .arg(cursor.blockNumber() + 1)
-                       .arg(cursor.positionInBlock() + 1);
+    QString text =
+        tr("Ln %1, Col %2").arg(cursor.blockNumber() + 1).arg(cursor.positionInBlock() + 1);
     if (cursor.hasSelection()) {
         const int selected = cursor.selectionEnd() - cursor.selectionStart();
         text += tr(" (%1 selected)").arg(selected);
@@ -1069,8 +1054,7 @@ void MainWindow::updateCursorPosition()
 void MainWindow::updateWindowTitle()
 {
     auto *editor = currentEditor();
-    setWindowTitle(editor ? tr("%1 — AIditor").arg(tabTitle(editor))
-                          : QStringLiteral("AIditor"));
+    setWindowTitle(editor ? tr("%1 — AIditor").arg(tabTitle(editor)) : QStringLiteral("AIditor"));
 }
 
 void MainWindow::updateEolButton()
@@ -1086,12 +1070,10 @@ void MainWindow::updateReadOnlyLabel()
     const auto *editor = currentEditor();
     if (editor && editor->hasDecodeError()) {
         // Read-only because of the encoding, not file permissions.
-        m_readOnlyLabel->setToolTip(
-            tr("Read-only: the file is not valid UTF-8."));
+        m_readOnlyLabel->setToolTip(tr("Read-only: the file is not valid UTF-8."));
         m_readOnlyLabel->setVisible(true);
     } else {
-        m_readOnlyLabel->setToolTip(
-            tr("The file is write-protected; use Save As to save a copy."));
+        m_readOnlyLabel->setToolTip(tr("The file is write-protected; use Save As to save a copy."));
         m_readOnlyLabel->setVisible(editor && !editor->isFileWritable());
     }
 }
@@ -1102,13 +1084,11 @@ void MainWindow::updateEncodingLabel()
     const bool warning = editor && editor->hasDecodeError();
     if (warning) {
         m_encodingLabel->setText(tr("Invalid UTF-8"));
-        m_encodingLabel->setToolTip(
-            tr("Not valid UTF-8 — shown read-only; saving is disabled to "
-               "protect the file."));
+        m_encodingLabel->setToolTip(tr("Not valid UTF-8 — shown read-only; saving is disabled to "
+                                       "protect the file."));
     } else {
-        m_encodingLabel->setText(editor && editor->utf8Bom()
-                                     ? QStringLiteral("UTF-8 BOM")
-                                     : QStringLiteral("UTF-8"));
+        m_encodingLabel->setText(editor && editor->utf8Bom() ? QStringLiteral("UTF-8 BOM")
+                                                             : QStringLiteral("UTF-8"));
         m_encodingLabel->setToolTip(tr("File encoding"));
     }
     if (m_encodingLabel->property("warning").toBool() != warning) {
@@ -1137,10 +1117,9 @@ QString MainWindow::tabTitle(const EditorWidget *editor) const
     if (!editor->filePath().isEmpty()) {
         for (int i = 0; i < m_tabs->count(); ++i) {
             const auto *other = qobject_cast<EditorWidget *>(m_tabs->widget(i));
-            if (other && other != editor && !other->filePath().isEmpty()
-                && other->displayName() == title) {
-                title += QStringLiteral(" — %1")
-                             .arg(QFileInfo(editor->filePath()).dir().dirName());
+            if (other && other != editor && !other->filePath().isEmpty() &&
+                other->displayName() == title) {
+                title += QStringLiteral(" — %1").arg(QFileInfo(editor->filePath()).dir().dirName());
                 break;
             }
         }

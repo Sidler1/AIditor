@@ -1,0 +1,32 @@
+# Encodes the existing AIditor C++ style (see CLAUDE.md): 4-space indent,
+# function brace on its own line, control/class/namespace braces attached,
+# pointers bound to the name. Run: clang-format -i <files>.
+Language: Cpp
+BasedOnStyle: LLVM
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 100
+PointerAlignment: Right
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterFunction: true
+  AfterControlStatement: Never
+  AfterClass: false
+  AfterNamespace: false
+  AfterStruct: false
+  AfterEnum: false
+  AfterUnion: false
+  BeforeElse: false
+  BeforeCatch: false
+  SplitEmptyFunction: false
+  SplitEmptyRecord: false
+AccessModifierOffset: -4
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+PackConstructorInitializers: Never
+BreakConstructorInitializers: BeforeComma
+SpaceAfterCStyleCast: false
+SortIncludes: false
+AlwaysBreakTemplateDeclarations: Yes

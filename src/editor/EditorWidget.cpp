@@ -23,7 +23,9 @@ namespace {
 class LineNumberArea : public QWidget {
 public:
     explicit LineNumberArea(EditorWidget *editor)
-        : QWidget(editor), m_editor(editor) {}
+        : QWidget(editor)
+        , m_editor(editor)
+    {}
 
     QSize sizeHint() const override
     {
@@ -56,13 +58,11 @@ EditorWidget::EditorWidget(QWidget *parent)
     m_externalChangeTimer->setInterval(150);
     connect(m_watcher, &QFileSystemWatcher::fileChanged, this,
             [this] { m_externalChangeTimer->start(); });
-    connect(m_externalChangeTimer, &QTimer::timeout, this,
-            &EditorWidget::handleExternalChange);
+    connect(m_externalChangeTimer, &QTimer::timeout, this, &EditorWidget::handleExternalChange);
 
     m_highlighter->setLanguage(m_language);
     const QSettings settings;
-    QString fontFamily =
-        settings.value(QStringLiteral("editor/fontFamily")).toString();
+    QString fontFamily = settings.value(QStringLiteral("editor/fontFamily")).toString();
     if (fontFamily.isEmpty()) {
         fontFamily = QFontDatabase::hasFamily(QStringLiteral("JetBrains Mono"))
                          ? QStringLiteral("JetBrains Mono")
@@ -75,10 +75,9 @@ EditorWidget::EditorWidget(QWidget *parent)
     setTabWidth(settings.value(QStringLiteral("editor/tabWidth"), 4).toInt());
     setWordWrap(settings.value(QStringLiteral("editor/wordWrap"), false).toBool());
 
-    connect(this, &QPlainTextEdit::blockCountChanged,
-            this, &EditorWidget::updateLineNumberAreaWidth);
-    connect(this, &QPlainTextEdit::updateRequest,
-            this, &EditorWidget::updateLineNumberArea);
+    connect(this, &QPlainTextEdit::blockCountChanged, this,
+            &EditorWidget::updateLineNumberAreaWidth);
+    connect(this, &QPlainTextEdit::updateRequest, this, &EditorWidget::updateLineNumberArea);
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, [this] {
         updateBracketMatch();
         applyExtraSelections();
@@ -86,12 +85,11 @@ EditorWidget::EditorWidget(QWidget *parent)
     m_searchCountTimer = new QTimer(this);
     m_searchCountTimer->setSingleShot(true);
     m_searchCountTimer->setInterval(200);
-    connect(m_searchCountTimer, &QTimer::timeout,
-            this, &EditorWidget::recountSearchMatches);
+    connect(m_searchCountTimer, &QTimer::timeout, this, &EditorWidget::recountSearchMatches);
     connect(document(), &QTextDocument::contentsChanged, this, [this] {
         if (!m_searchTerm.isEmpty()) {
-            updateSearchHighlights();       // visible region only — cheap
-            m_searchCountTimer->start();    // full count, debounced
+            updateSearchHighlights();    // visible region only — cheap
+            m_searchCountTimer->start(); // full count, debounced
         }
     });
     connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
@@ -107,7 +105,7 @@ void EditorWidget::setSearchTerm(const QString &term, bool caseSensitive)
 {
     m_searchTerm = term;
     m_searchCaseSensitive = caseSensitive;
-    updateSearchHighlights();          // visible region only — cheap
+    updateSearchHighlights(); // visible region only — cheap
     // Debounce the full-document count: a rare/no-match term scans the whole
     // document, and setSearchTerm fires on every find-field keystroke. An
     // empty term (clearing search) is free, so update it immediately.
@@ -149,8 +147,7 @@ void EditorWidget::updateSearchHighlights()
         const Qt::CaseSensitivity cs =
             m_searchCaseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
         for (QTextBlock block = cursorForPosition(QPoint(0, 0)).block();
-             block.isValid() && block.blockNumber() <= lastBlockNo;
-             block = block.next()) {
+             block.isValid() && block.blockNumber() <= lastBlockNo; block = block.next()) {
             const QString text = block.text();
             for (int from = text.indexOf(m_searchTerm, 0, cs); from >= 0;
                  from = text.indexOf(m_searchTerm, from + m_searchTerm.size(), cs)) {
@@ -201,8 +198,7 @@ bool EditorWidget::findNextMatch(bool backward)
     // 200k-line file. Verified to match find()'s forward/backward/wrap
     // semantics. Positions in toPlainText line up with document positions.
     const QString hay = toPlainText();
-    const Qt::CaseSensitivity cs =
-        m_searchCaseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
+    const Qt::CaseSensitivity cs = m_searchCaseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
     const QTextCursor cur = textCursor();
     int found = -1;
     if (!backward) {
@@ -230,8 +226,7 @@ bool EditorWidget::replaceCurrent(const QString &replacement)
     if (m_searchTerm.isEmpty() || isReadOnly())
         return false;
     QTextCursor cursor = textCursor();
-    const Qt::CaseSensitivity cs =
-        m_searchCaseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
+    const Qt::CaseSensitivity cs = m_searchCaseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
     if (cursor.hasSelection() && cursor.selectedText().compare(m_searchTerm, cs) == 0)
         cursor.insertText(replacement);
     return findNextMatch();
@@ -470,7 +465,6 @@ void EditorWidget::resizeEvent(QResizeEvent *event)
         updateSearchHighlights(); // a larger viewport shows more matches
 }
 
-
 void EditorWidget::keyPressEvent(QKeyEvent *event)
 {
     // Escape from the editor closes the find bar (the window decides whether
@@ -515,16 +509,14 @@ bool EditorWidget::handleIndent(QKeyEvent *event)
     if (isReadOnly())
         return false;
     const bool tab = event->key() == Qt::Key_Tab;
-    const bool backtab =
-        event->key() == Qt::Key_Backtab
-        || (event->key() == Qt::Key_Tab && (event->modifiers() & Qt::ShiftModifier));
+    const bool backtab = event->key() == Qt::Key_Backtab ||
+                         (event->key() == Qt::Key_Tab && (event->modifiers() & Qt::ShiftModifier));
     if (!tab && !backtab)
         return false;
 
     QTextCursor cursor = textCursor();
     const bool multiLine =
-        cursor.hasSelection()
-        && cursor.selectedText().contains(QChar(QChar::ParagraphSeparator));
+        cursor.hasSelection() && cursor.selectedText().contains(QChar(QChar::ParagraphSeparator));
     // Plain Tab without a multi-line selection keeps normal insert behavior.
     if (tab && !backtab && !multiLine)
         return false;
@@ -549,9 +541,9 @@ void EditorWidget::indentSelection(bool outdent)
         if (outdent) {
             const QString text = block.text();
             int remove = 0;
-            while (remove < indentWidth() && remove < text.size()
-                   && (text.at(remove) == QLatin1Char(' ')
-                       || (remove == 0 && text.at(remove) == QLatin1Char('\t')))) {
+            while (remove < indentWidth() && remove < text.size() &&
+                   (text.at(remove) == QLatin1Char(' ') ||
+                    (remove == 0 && text.at(remove) == QLatin1Char('\t')))) {
                 if (text.at(remove) == QLatin1Char('\t')) {
                     ++remove;
                     break; // a leading tab counts as one indent level
@@ -589,8 +581,7 @@ void EditorWidget::setTabWidth(int columns)
 
 void EditorWidget::applyTabStopDistance()
 {
-    setTabStopDistance(m_tabWidth
-                       * QFontMetricsF(font()).horizontalAdvance(QLatin1Char(' ')));
+    setTabStopDistance(m_tabWidth * QFontMetricsF(font()).horizontalAdvance(QLatin1Char(' ')));
 }
 
 void EditorWidget::changeEvent(QEvent *event)
@@ -610,19 +601,25 @@ namespace {
 QChar closingFor(QChar open)
 {
     switch (open.unicode()) {
-    case '(': return QLatin1Char(')');
-    case '[': return QLatin1Char(']');
-    case '{': return QLatin1Char('}');
-    case '"': return QLatin1Char('"');
-    case '\'': return QLatin1Char('\'');
-    default: return {};
+    case '(':
+        return QLatin1Char(')');
+    case '[':
+        return QLatin1Char(']');
+    case '{':
+        return QLatin1Char('}');
+    case '"':
+        return QLatin1Char('"');
+    case '\'':
+        return QLatin1Char('\'');
+    default:
+        return {};
     }
 }
 
 bool isCloser(QChar c)
 {
-    return c == QLatin1Char(')') || c == QLatin1Char(']') || c == QLatin1Char('}')
-        || c == QLatin1Char('"') || c == QLatin1Char('\'');
+    return c == QLatin1Char(')') || c == QLatin1Char(']') || c == QLatin1Char('}') ||
+           c == QLatin1Char('"') || c == QLatin1Char('\'');
 }
 
 } // namespace
@@ -678,8 +675,7 @@ bool EditorWidget::handleAutoPair(QKeyEvent *event)
         // No quote pairing inside words (apostrophes, suffixes).
         if (quote && (previous.isLetterOrNumber() || previous == ch))
             return false;
-        if (next.isNull() || next.isSpace()
-            || QStringLiteral(")]};,").contains(next)) {
+        if (next.isNull() || next.isSpace() || QStringLiteral(")]};,").contains(next)) {
             cursor.beginEditBlock();
             cursor.insertText(QString(ch) + closing);
             cursor.movePosition(QTextCursor::Left);
@@ -693,8 +689,7 @@ bool EditorWidget::handleAutoPair(QKeyEvent *event)
 
 bool EditorWidget::handleAutoIndent(QKeyEvent *event)
 {
-    if (isReadOnly()
-        || (event->key() != Qt::Key_Return && event->key() != Qt::Key_Enter))
+    if (isReadOnly() || (event->key() != Qt::Key_Return && event->key() != Qt::Key_Enter))
         return false;
 
     QTextCursor cursor = textCursor();
@@ -715,10 +710,9 @@ bool EditorWidget::handleAutoIndent(QKeyEvent *event)
 
     const QString beforeCursor = line.left(pos).trimmed();
     const QChar last = beforeCursor.isEmpty() ? QChar() : beforeCursor.back();
-    const bool blockOpener = last == QLatin1Char('{') || last == QLatin1Char('(')
-        || last == QLatin1Char('[')
-        || (last == QLatin1Char(':') && m_language
-            && m_language->id == QLatin1String("python"));
+    const bool blockOpener =
+        last == QLatin1Char('{') || last == QLatin1Char('(') || last == QLatin1Char('[') ||
+        (last == QLatin1Char(':') && m_language && m_language->id == QLatin1String("python"));
 
     cursor.insertText(QStringLiteral("\n") + indent);
     if (blockOpener) {
@@ -748,13 +742,20 @@ void EditorWidget::updateBracketMatch()
     };
     const auto partnerOf = [](QChar c) -> QChar {
         switch (c.unicode()) {
-        case '(': return QLatin1Char(')');
-        case ')': return QLatin1Char('(');
-        case '[': return QLatin1Char(']');
-        case ']': return QLatin1Char('[');
-        case '{': return QLatin1Char('}');
-        case '}': return QLatin1Char('{');
-        default: return {};
+        case '(':
+            return QLatin1Char(')');
+        case ')':
+            return QLatin1Char('(');
+        case '[':
+            return QLatin1Char(']');
+        case ']':
+            return QLatin1Char('[');
+        case '{':
+            return QLatin1Char('}');
+        case '}':
+            return QLatin1Char('{');
+        default:
+            return {};
         }
     };
 
@@ -785,10 +786,8 @@ void EditorWidget::updateBracketMatch()
          block = forward ? block.next() : block.previous()) {
         const QString text = block.text();
         const int base = block.position();
-        int i = (base == startBlockPos) ? bracketPos - base
-                                        : (forward ? 0 : text.size() - 1);
-        for (; i >= 0 && i < text.size() && steps < kMaxSteps;
-             i += forward ? 1 : -1, ++steps) {
+        int i = (base == startBlockPos) ? bracketPos - base : (forward ? 0 : text.size() - 1);
+        for (; i >= 0 && i < text.size() && steps < kMaxSteps; i += forward ? 1 : -1, ++steps) {
             const QChar c = text.at(i);
             if (c == bracket) {
                 ++depth;

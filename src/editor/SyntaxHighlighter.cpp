@@ -6,8 +6,7 @@
 SyntaxHighlighter::SyntaxHighlighter(QTextDocument *parent)
     : QSyntaxHighlighter(parent)
 {
-    const bool dark =
-        QGuiApplication::palette().color(QPalette::Base).lightness() < 128;
+    const bool dark = QGuiApplication::palette().color(QPalette::Base).lightness() < 128;
 
     const auto fmt = [](const QColor &color, bool bold = false) {
         QTextCharFormat f;

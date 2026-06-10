@@ -18,8 +18,7 @@
 PluginHost::PluginHost(HostServices *services, QObject *parent)
     : QObject(parent)
     , m_services(services)
-{
-}
+{}
 
 PluginHost::~PluginHost()
 {
@@ -35,8 +34,8 @@ PluginHost::~PluginHost()
 
 QString PluginHost::installRoot()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
-           + QStringLiteral("/AIditor/plugins");
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) +
+           QStringLiteral("/AIditor/plugins");
 }
 
 const PluginManifest *PluginHost::manifestById(const QString &id) const
@@ -55,8 +54,8 @@ QStringList PluginHost::searchPaths()
     // Covers running from a build directory inside the source tree.
     dirs << QDir::cleanPath(appDir + QStringLiteral("/../plugins"));
     dirs << QDir::currentPath() + QStringLiteral("/plugins");
-    const QStringList extra = qEnvironmentVariable("AIDITOR_PLUGIN_PATH")
-                                  .split(QLatin1Char(':'), Qt::SkipEmptyParts);
+    const QStringList extra =
+        qEnvironmentVariable("AIDITOR_PLUGIN_PATH").split(QLatin1Char(':'), Qt::SkipEmptyParts);
     dirs << extra;
     dirs.removeDuplicates();
     return dirs;
@@ -70,8 +69,7 @@ void PluginHost::discoverPlugins()
         const QDir dir(dirPath);
         const QFileInfoList entries = dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
         for (const QFileInfo &entry : entries) {
-            const QString manifestPath =
-                entry.absoluteFilePath() + QStringLiteral("/plugin.json");
+            const QString manifestPath = entry.absoluteFilePath() + QStringLiteral("/plugin.json");
             if (!QFile::exists(manifestPath))
                 continue;
             const PluginManifest manifest = PluginManifest::fromFile(manifestPath);
@@ -104,19 +102,17 @@ bool PluginHost::startPlugin(const QString &id, QWidget *dialogParent)
         plugin->setLaunchCommand(
             PluginSandbox::wrap(*manifest, projectRoot, PluginSandbox::userExtraPaths()));
     } else {
-        qWarning("bwrap not found: plugin %s runs without filesystem sandboxing",
-                 qPrintable(id));
+        qWarning("bwrap not found: plugin %s runs without filesystem sandboxing", qPrintable(id));
     }
     connect(plugin, &PluginProcess::requestReceived, this,
             [this, plugin](const QJsonObject &message) { handleRequest(plugin, message); });
     connect(plugin, &PluginProcess::started, plugin, [plugin] {
         plugin->sendNotification(
             QStringLiteral("host.initialize"),
-            QJsonObject{
-                {QStringLiteral("hostVersion"), QCoreApplication::applicationVersion()},
-                {QStringLiteral("projectRoot"), plugin->projectRoot()},
-                {QStringLiteral("permissions"),
-                 QJsonValue::fromVariant(plugin->manifest().permissions)}});
+            QJsonObject{{QStringLiteral("hostVersion"), QCoreApplication::applicationVersion()},
+                        {QStringLiteral("projectRoot"), plugin->projectRoot()},
+                        {QStringLiteral("permissions"),
+                         QJsonValue::fromVariant(plugin->manifest().permissions)}});
     });
     connect(plugin, &PluginProcess::stopped, this, [this, plugin] {
         m_running.remove(plugin->manifest().id);
@@ -162,9 +158,9 @@ bool PluginHost::ensurePermissions(const PluginManifest &manifest, QWidget *dial
     QSettings settings;
     const QString key = QStringLiteral("plugins/%1/approvedPermissions").arg(manifest.id);
     const QStringList approved = settings.value(key).toStringList();
-    const bool allApproved = std::all_of(
-        grants.cbegin(), grants.cend(),
-        [&approved](const QString &grant) { return approved.contains(grant); });
+    const bool allApproved =
+        std::all_of(grants.cbegin(), grants.cend(),
+                    [&approved](const QString &grant) { return approved.contains(grant); });
     if (allApproved)
         return true;
 
@@ -174,8 +170,7 @@ bool PluginHost::ensurePermissions(const PluginManifest &manifest, QWidget *dial
     for (const QString &entry : manifest.sandboxPaths) {
         bool readOnly = false;
         const QString path = PluginSandbox::expandPath(entry, &readOnly);
-        lines << tr("•  Access %1 (%2)")
-                     .arg(path, readOnly ? tr("read-only") : tr("read/write"));
+        lines << tr("•  Access %1 (%2)").arg(path, readOnly ? tr("read-only") : tr("read/write"));
     }
     if (manifest.network)
         lines << tr("•  Access the network");

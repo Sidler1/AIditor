@@ -44,7 +44,10 @@ class LanguageRegistry {
 public:
     static const LanguageRegistry &instance();
 
-    const QList<Language> &all() const { return m_languages; }
+    const QList<Language> &all() const
+    {
+        return m_languages;
+    }
     const Language *byId(const QString &id) const;
     // Never null; falls back to plain text.
     const Language *forFile(const QString &path) const;

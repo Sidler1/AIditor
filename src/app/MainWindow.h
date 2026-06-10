@@ -102,9 +102,9 @@ private:
     QAction *m_actionInstallPlugin = nullptr;
     QHash<QString, QAction *> m_pluginActions;
     QString m_projectRoot;
-    int m_zoom = 0;                  // window-wide font-size delta
-    int m_untitledCounter = 0;       // numbers Untitled-1, Untitled-2, …
-    QStringList m_closedTabs;        // recently closed file paths (reopen stack)
+    int m_zoom = 0;            // window-wide font-size delta
+    int m_untitledCounter = 0; // numbers Untitled-1, Untitled-2, …
+    QStringList m_closedTabs;  // recently closed file paths (reopen stack)
     // saveSession() is a no-op until restoreSession() ran or the user opened
     // a folder, so a quick `aiditor file.txt` launch can't wipe the saved
     // workspace session.

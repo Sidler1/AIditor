@@ -25,9 +25,18 @@ public:
     void discoverPlugins();
     const PluginManifest *manifestById(const QString &id) const;
 
-    const QList<PluginManifest> &available() const { return m_manifests; }
-    QList<PluginProcess *> runningPlugins() const { return m_running.values(); }
-    PluginProcess *runningPlugin(const QString &id) const { return m_running.value(id); }
+    const QList<PluginManifest> &available() const
+    {
+        return m_manifests;
+    }
+    QList<PluginProcess *> runningPlugins() const
+    {
+        return m_running.values();
+    }
+    PluginProcess *runningPlugin(const QString &id) const
+    {
+        return m_running.value(id);
+    }
 
     // Prompts the user to approve manifest permissions on first start.
     // A successful start marks the plugin enabled (persisted); stopPlugin
