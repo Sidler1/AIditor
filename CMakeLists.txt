@@ -7,8 +7,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
 qt_standard_project_setup()
 
-qt_add_executable(AIditor
-    src/main.cpp
+# Everything except main() lives in a static lib so the test targets can link
+# the same code the app runs (no recompiling sources per test).
+qt_add_library(aiditor_lib STATIC
     src/app/AssistantDock.cpp
     src/app/AssistantDock.h
     src/app/FileTreeDock.cpp
@@ -35,6 +36,13 @@ qt_add_executable(AIditor
     src/plugins/PluginSandbox.cpp
     src/plugins/PluginSandbox.h
 )
+target_include_directories(aiditor_lib PUBLIC src)
+target_link_libraries(aiditor_lib PUBLIC Qt6::Widgets)
+# Single source of truth for the app version: --version reads this, not a literal.
+target_compile_definitions(aiditor_lib PUBLIC AIDITOR_VERSION="${PROJECT_VERSION}")
+
+qt_add_executable(AIditor src/main.cpp)
+target_link_libraries(AIditor PRIVATE aiditor_lib)
 
 qt_add_resources(AIditor "theme"
     PREFIX "/"
@@ -59,8 +67,5 @@ qt_add_resources(AIditor "theme"
         resources/theme/icons/save.svg
 )
 
-target_include_directories(AIditor PRIVATE src)
-target_link_libraries(AIditor PRIVATE Qt6::Widgets)
-
-# Single source of truth for the app version: --version reads this, not a literal.
-target_compile_definitions(AIditor PRIVATE AIDITOR_VERSION="${PROJECT_VERSION}")
+enable_testing()
+add_subdirectory(tests)

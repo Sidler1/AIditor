@@ -1,0 +1,76 @@
+// Regression tests for EditorWidget find/replace semantics: match counting,
+// forward/backward navigation with wrap-around, replace-all, case sensitivity.
+#include <QtTest>
+
+#include "editor/EditorWidget.h"
+
+class TstSearch : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void matchCount();
+    void navigationWraps();
+    void replaceAllCounts();
+    void caseSensitivity();
+};
+
+void TstSearch::matchCount()
+{
+    EditorWidget ed;
+    ed.setPlainText(QStringLiteral("foo foo\nbar foo"));
+    QSignalSpy spy(&ed, &EditorWidget::searchMatchesChanged);
+    ed.setSearchTerm(QStringLiteral("foo"), false);
+    // The full-document count is debounced (~200ms) behind a timer.
+    QVERIFY(spy.wait(2000));
+    const QList<QVariant> args = spy.takeLast();
+    QCOMPARE(args.at(1).toInt(), 3); // total
+}
+
+void TstSearch::navigationWraps()
+{
+    EditorWidget ed;
+    ed.setPlainText(QStringLiteral("foo\nbar foo\nfoo")); // foo at 0, 8, 12
+    ed.setSearchTerm(QStringLiteral("foo"), false);
+    QTextCursor c = ed.textCursor();
+    c.setPosition(0);
+    ed.setTextCursor(c);
+
+    QVERIFY(ed.findNextMatch(false));
+    QCOMPARE(ed.textCursor().selectionStart(), 0);
+    QVERIFY(ed.findNextMatch(false));
+    QCOMPARE(ed.textCursor().selectionStart(), 8);
+    QVERIFY(ed.findNextMatch(false));
+    QCOMPARE(ed.textCursor().selectionStart(), 12);
+    QVERIFY(ed.findNextMatch(false)); // wraps
+    QCOMPARE(ed.textCursor().selectionStart(), 0);
+    QVERIFY(ed.findNextMatch(true)); // backward wraps to last
+    QCOMPARE(ed.textCursor().selectionStart(), 12);
+}
+
+void TstSearch::replaceAllCounts()
+{
+    EditorWidget ed;
+    ed.setPlainText(QStringLiteral("foo foo foo"));
+    ed.setSearchTerm(QStringLiteral("foo"), false);
+    QCOMPARE(ed.replaceAll(QStringLiteral("bar")), 3);
+    QCOMPARE(ed.toPlainText(), QStringLiteral("bar bar bar"));
+}
+
+void TstSearch::caseSensitivity()
+{
+    EditorWidget ed;
+    ed.setPlainText(QStringLiteral("Foo foo"));
+    QSignalSpy spy(&ed, &EditorWidget::searchMatchesChanged);
+
+    ed.setSearchTerm(QStringLiteral("foo"), true); // case-sensitive: 1
+    QVERIFY(spy.wait(2000));
+    QCOMPARE(spy.takeLast().at(1).toInt(), 1);
+
+    ed.setSearchTerm(QStringLiteral("foo"), false); // case-insensitive: 2
+    QVERIFY(spy.wait(2000));
+    QCOMPARE(spy.takeLast().at(1).toInt(), 2);
+}
+
+QTEST_MAIN(TstSearch)
+#include "tst_search.moc"
