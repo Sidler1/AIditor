@@ -16,6 +16,10 @@ qt_add_library(aiditor_lib STATIC
     src/app/FileTreeDock.h
     src/app/FindBar.cpp
     src/app/FindBar.h
+    src/app/GitFileSystemModel.cpp
+    src/app/GitFileSystemModel.h
+    src/app/GitStatus.cpp
+    src/app/GitStatus.h
     src/app/MainWindow.cpp
     src/app/MainWindow.h
     src/app/SettingsDialog.cpp

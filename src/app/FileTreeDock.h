@@ -2,7 +2,8 @@
 
 #include <QDockWidget>
 
-class QFileSystemModel;
+class GitFileSystemModel;
+class GitStatus;
 class QModelIndex;
 class QTreeView;
 
@@ -15,9 +16,13 @@ public:
     void setRootPath(const QString &path);
     // Selects and scrolls to a path in the tree (Reveal Active File).
     void revealPath(const QString &path);
+    // Re-query git (call after saves / external changes).
+    void refreshGit();
 
 signals:
     void fileActivated(const QString &path);
+    // Current git branch of the open folder ("" when not a repo).
+    void branchChanged(const QString &branch);
 
 private:
     void showContextMenu(const QPoint &pos);
@@ -29,6 +34,7 @@ private:
     void renameEntry(const QModelIndex &index);
     void deleteEntry(const QModelIndex &index);
 
-    QFileSystemModel *m_model;
+    GitFileSystemModel *m_model;
+    GitStatus *m_git;
     QTreeView *m_view;
 };

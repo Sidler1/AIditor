@@ -96,6 +96,7 @@ private:
     FindBar *m_findBar = nullptr;
     QToolButton *m_cursorButton;
     QLabel *m_readOnlyLabel = nullptr;
+    QLabel *m_branchLabel = nullptr;
     QLabel *m_encodingLabel = nullptr;
     QToolButton *m_eolButton = nullptr;
     QComboBox *m_languageBox;

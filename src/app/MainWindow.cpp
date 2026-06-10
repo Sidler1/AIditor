@@ -153,6 +153,11 @@ MainWindow::MainWindow(QWidget *parent)
     addDockWidget(Qt::LeftDockWidgetArea, m_fileTree);
     m_fileTree->hide();
     connect(m_fileTree, &FileTreeDock::fileActivated, this, &MainWindow::openFile);
+    connect(m_fileTree, &FileTreeDock::branchChanged, this, [this](const QString &branch) {
+        m_branchLabel->setText(branch.isEmpty() ? QString()
+                                                : QStringLiteral("⎇ ") + branch);
+        m_branchLabel->setVisible(!branch.isEmpty());
+    });
 
     // Bundled monochrome icons keep the chrome consistent across platforms
     // (system icon themes are colorful and clash with the flat dark chrome).
@@ -412,6 +417,11 @@ MainWindow::MainWindow(QWidget *parent)
     m_readOnlyLabel->setToolTip(tr("The file is write-protected; use Save As to save a copy."));
     m_readOnlyLabel->hide();
 
+    m_branchLabel = new QLabel(this);
+    m_branchLabel->setObjectName(QStringLiteral("statusBranchLabel"));
+    m_branchLabel->setToolTip(tr("Current git branch"));
+    m_branchLabel->hide();
+
     // Clicking the cursor position opens Go to Line (VSCode/Zed convention).
     m_cursorButton->setObjectName(QStringLiteral("statusCursorButton"));
     m_cursorButton->setAutoRaise(true);
@@ -419,6 +429,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_cursorButton, &QToolButton::clicked, this, &MainWindow::gotoLine);
 
     statusBar()->setSizeGripEnabled(false);
+    statusBar()->addPermanentWidget(m_branchLabel);
     statusBar()->addPermanentWidget(m_readOnlyLabel);
     statusBar()->addPermanentWidget(m_cursorButton);
     statusBar()->addPermanentWidget(m_encodingLabel);
@@ -790,6 +801,7 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
     connect(editor, &EditorWidget::reloadedFromDisk, this, [this, editor] {
         statusBar()->showMessage(tr("%1 was changed on disk — reloaded").arg(editor->displayName()),
                                  4000);
+        m_fileTree->refreshGit();
     });
     connect(editor, &EditorWidget::fileRemovedFromDisk, this, [this, editor] {
         m_tabs->setTabText(m_tabs->indexOf(editor), tabTitle(editor));
@@ -818,10 +830,13 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
         if (choice == QMessageBox::Yes)
             editor->reloadFromDisk();
     });
-    connect(editor->document(), &QTextDocument::modificationChanged, this, [this, editor] {
-        m_tabs->setTabText(m_tabs->indexOf(editor), tabTitle(editor));
-        updateWindowTitle();
-    });
+    connect(editor->document(), &QTextDocument::modificationChanged, this,
+            [this, editor](bool modified) {
+                m_tabs->setTabText(m_tabs->indexOf(editor), tabTitle(editor));
+                updateWindowTitle();
+                if (!modified)
+                    m_fileTree->refreshGit(); // a save (clean transition) changes git state
+            });
     connect(editor, &EditorWidget::filePathChanged, this, [this, editor] {
         m_tabs->setTabText(m_tabs->indexOf(editor), tabTitle(editor));
         updateWindowTitle();

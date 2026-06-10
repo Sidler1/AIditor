@@ -1,9 +1,11 @@
 #include "FileTreeDock.h"
 
+#include "GitFileSystemModel.h"
+#include "GitStatus.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QFileSystemModel>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMenu>
@@ -12,7 +14,8 @@
 
 FileTreeDock::FileTreeDock(QWidget *parent)
     : QDockWidget(tr("Explorer"), parent)
-    , m_model(new QFileSystemModel(this))
+    , m_model(new GitFileSystemModel(this))
+    , m_git(new GitStatus(this))
     , m_view(new QTreeView(this))
 {
     setObjectName(QStringLiteral("FileTreeDock"));
@@ -22,6 +25,12 @@ FileTreeDock::FileTreeDock(QWidget *parent)
     for (int col = 1; col < m_model->columnCount(); ++col)
         m_view->hideColumn(col);
     setWidget(m_view);
+
+    connect(m_git, &GitStatus::updated, this,
+            [this](const QString &branch, const QHash<QString, int> &states) {
+                m_model->setStatuses(states);
+                emit branchChanged(branch);
+            });
 
     const auto openIndex = [this](const QModelIndex &index) {
         if (index.isValid() && !m_model->isDir(index))
@@ -40,6 +49,14 @@ void FileTreeDock::setRootPath(const QString &path)
     m_model->setRootPath(path);
     m_view->setRootIndex(m_model->index(path));
     setWindowTitle(QFileInfo(path).fileName());
+    m_git->refresh(path);
+}
+
+void FileTreeDock::refreshGit()
+{
+    const QString root = m_model->rootPath();
+    if (!root.isEmpty())
+        m_git->refresh(root);
 }
 
 void FileTreeDock::revealPath(const QString &path)
