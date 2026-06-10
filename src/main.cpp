@@ -85,7 +85,7 @@ int main(int argc, char *argv[])
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("AIditor"));
     QApplication::setOrganizationName(QStringLiteral("AIditor"));
-    QApplication::setApplicationVersion(QStringLiteral("0.1.0"));
+    QApplication::setApplicationVersion(QStringLiteral(AIDITOR_VERSION));
     applyDarkTheme(app);
 
     QCommandLineParser parser;

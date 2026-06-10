@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(AIditor VERSION 0.1.0 LANGUAGES CXX)
+project(AIditor VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -61,3 +61,6 @@ qt_add_resources(AIditor "theme"
 
 target_include_directories(AIditor PRIVATE src)
 target_link_libraries(AIditor PRIVATE Qt6::Widgets)
+
+# Single source of truth for the app version: --version reads this, not a literal.
+target_compile_definitions(AIditor PRIVATE AIDITOR_VERSION="${PROJECT_VERSION}")
