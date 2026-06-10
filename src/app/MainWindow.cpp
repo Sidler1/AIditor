@@ -1146,7 +1146,7 @@ QString MainWindow::tabTitle(const EditorWidget *editor) const
         }
     }
     if (editor->document()->isModified())
-        title += QStringLiteral(" •");
+        title += QStringLiteral("  •");
     return title;
 }
 

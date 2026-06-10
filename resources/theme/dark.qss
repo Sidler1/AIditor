@@ -315,6 +315,28 @@ QToolButton#statusEolButton::menu-indicator {
     width: 0;
 }
 
+QToolButton#statusCursorButton {
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    color: #9a9db2;
+    font-size: 12px;
+    padding: 2px 8px;
+}
+
+QToolButton#statusCursorButton:hover {
+    background: #2b2d3a;
+    color: #e8e8e2;
+}
+
+QToolButton#statusCursorButton:pressed {
+    background: #313445;
+}
+
+QToolButton#statusCursorButton:disabled {
+    color: #5a5d72;
+}
+
 /* ---------- Inputs ---------- */
 
 QComboBox {
