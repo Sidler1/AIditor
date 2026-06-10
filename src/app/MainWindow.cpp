@@ -149,6 +149,11 @@ MainWindow::MainWindow(QWidget *parent)
     actionSaveAs->setShortcut(QKeySequence::SaveAs);
     connect(actionSaveAs, &QAction::triggered, this, &MainWindow::saveAs);
 
+    auto *actionSaveAll = new QAction(tr("Save A&ll"), this);
+    // QKeySequence::SaveAs already claims Ctrl+Shift+S on Linux.
+    actionSaveAll->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+S")));
+    connect(actionSaveAll, &QAction::triggered, this, &MainWindow::saveAll);
+
     auto *actionCloseTab = new QAction(tr("&Close Tab"), this);
     actionCloseTab->setShortcut(QKeySequence::Close);
     connect(actionCloseTab, &QAction::triggered, this,
@@ -169,7 +174,7 @@ MainWindow::MainWindow(QWidget *parent)
     fileMenu->addActions({actionNew, actionOpen, actionOpenFolder});
     m_recentFilesMenu = fileMenu->addMenu(tr("Recent F&iles"));
     m_recentFoldersMenu = fileMenu->addMenu(tr("Recent Fo&lders"));
-    fileMenu->addActions({actionSave, actionSaveAs});
+    fileMenu->addActions({actionSave, actionSaveAs, actionSaveAll});
     fileMenu->addSeparator();
     fileMenu->addAction(actionCloseTab);
     rebuildRecentMenus();
@@ -781,6 +786,29 @@ bool MainWindow::saveAs()
         return false;
     }
     return true;
+}
+
+void MainWindow::saveAll()
+{
+    QStringList failed;
+    int saved = 0;
+    for (int i = 0; i < m_tabs->count(); ++i) {
+        auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i));
+        // Untitled tabs are skipped: Save All must not pop up dialogs
+        // (its main use is flushing edits before an AI plugin reads them).
+        if (!editor || !editor->document()->isModified() || editor->filePath().isEmpty())
+            continue;
+        if (editor->saveFile())
+            ++saved;
+        else
+            failed << editor->displayName();
+    }
+    if (!failed.isEmpty()) {
+        QMessageBox::warning(this, tr("AIditor"),
+                             tr("Could not save: %1").arg(failed.join(QStringLiteral(", "))));
+    } else if (saved > 0) {
+        statusBar()->showMessage(tr("Saved %n file(s)", nullptr, saved), 4000);
+    }
 }
 
 void MainWindow::closeTab(int index)

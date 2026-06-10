@@ -57,6 +57,7 @@ private slots:
     void openFolder();
     bool save();
     bool saveAs();
+    void saveAll();
     void closeTab(int index);
     void installPlugin();
     void openSettings();
