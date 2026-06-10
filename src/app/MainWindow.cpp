@@ -160,9 +160,13 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_actionInstallPlugin, &QAction::triggered, this, &MainWindow::installPlugin);
 
     auto *fileMenu = menuBar()->addMenu(tr("&File"));
-    fileMenu->addActions({actionNew, actionOpen, actionOpenFolder, actionSave, actionSaveAs});
+    fileMenu->addActions({actionNew, actionOpen, actionOpenFolder});
+    m_recentFilesMenu = fileMenu->addMenu(tr("Recent F&iles"));
+    m_recentFoldersMenu = fileMenu->addMenu(tr("Recent Fo&lders"));
+    fileMenu->addActions({actionSave, actionSaveAs});
     fileMenu->addSeparator();
     fileMenu->addAction(actionCloseTab);
+    rebuildRecentMenus();
     fileMenu->addSeparator();
     fileMenu->addAction(actionSettings);
     fileMenu->addAction(actionQuit);
@@ -474,7 +478,55 @@ void MainWindow::openFolder()
     m_projectRoot = path;
     m_fileTree->setRootPath(path);
     m_fileTree->show();
+    recordRecent(QStringLiteral("recent/folders"), path);
     saveSession();
+}
+
+void MainWindow::recordRecent(const QString &key, const QString &path)
+{
+    QSettings settings;
+    QStringList recent = settings.value(key).toStringList();
+    recent.removeAll(path);
+    recent.prepend(path);
+    while (recent.size() > 10)
+        recent.removeLast();
+    settings.setValue(key, recent);
+    rebuildRecentMenus();
+}
+
+void MainWindow::rebuildRecentMenus()
+{
+    const QSettings settings;
+    const auto fill = [this, &settings](QMenu *menu, const QString &key, bool folders) {
+        menu->clear();
+        const QStringList recent = settings.value(key).toStringList();
+        if (recent.isEmpty()) {
+            menu->addAction(tr("None yet"))->setEnabled(false);
+            return;
+        }
+        for (const QString &path : recent) {
+            QAction *action = menu->addAction(path);
+            connect(action, &QAction::triggered, this, [this, path, folders] {
+                if (folders) {
+                    m_projectRoot = path;
+                    m_fileTree->setRootPath(path);
+                    m_fileTree->show();
+                    recordRecent(QStringLiteral("recent/folders"), path);
+                    saveSession();
+                } else {
+                    openFile(path);
+                }
+            });
+        }
+        menu->addSeparator();
+        QAction *clear = menu->addAction(tr("Clear List"));
+        connect(clear, &QAction::triggered, this, [this, key] {
+            QSettings().remove(key);
+            rebuildRecentMenus();
+        });
+    };
+    fill(m_recentFilesMenu, QStringLiteral("recent/files"), false);
+    fill(m_recentFoldersMenu, QStringLiteral("recent/folders"), true);
 }
 
 void MainWindow::saveSession()
@@ -522,7 +574,8 @@ void MainWindow::openFile(const QString &path)
             return;
         }
     }
-    addEditorTab(absolute);
+    if (addEditorTab(absolute))
+        recordRecent(QStringLiteral("recent/files"), absolute);
     saveSession();
 }
 

@@ -72,6 +72,8 @@ private:
     bool maybeSave(EditorWidget *editor);
     void rebuildPluginsMenu();
     void saveSession();
+    void recordRecent(const QString &key, const QString &path);
+    void rebuildRecentMenus();
 
     QTabWidget *m_tabs;
     FindBar *m_findBar = nullptr;
@@ -81,6 +83,8 @@ private:
     PluginHost *m_pluginHost;
     AssistantDock *m_assistant;
     QMenu *m_pluginsMenu = nullptr;
+    QMenu *m_recentFilesMenu = nullptr;
+    QMenu *m_recentFoldersMenu = nullptr;
     QAction *m_actionInstallPlugin = nullptr;
     QHash<QString, QAction *> m_pluginActions;
     QString m_projectRoot;
