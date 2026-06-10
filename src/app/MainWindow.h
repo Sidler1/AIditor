@@ -19,9 +19,13 @@ class MainWindow : public QMainWindow, public HostServices {
 
 public:
     explicit MainWindow(QWidget *parent = nullptr);
+    ~MainWindow() override;
 
     void openFile(const QString &path);
     int tabCount() const;
+    // Shows the Explorer (rooted at folder) and Assistant docks; used by
+    // --screenshot so UI review shots include the panels.
+    void showAllPanels(const QString &folder);
 
     // HostServices (plugin-facing editor access)
     QString projectRootPath() const override;

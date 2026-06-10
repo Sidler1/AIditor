@@ -34,5 +34,25 @@ qt_add_executable(AIditor
     src/plugins/PluginSandbox.h
 )
 
+qt_add_resources(AIditor "theme"
+    PREFIX "/"
+    BASE "resources"
+    FILES
+        resources/theme/dark.qss
+        resources/theme/icons/chat.svg
+        resources/theme/icons/chevron-down.svg
+        resources/theme/icons/chevron-right.svg
+        resources/theme/icons/close.svg
+        resources/theme/icons/close-dim.svg
+        resources/theme/icons/files.svg
+        resources/theme/icons/float-dim.svg
+        resources/theme/icons/folder.svg
+        resources/theme/icons/folder-open.svg
+        resources/theme/icons/gear.svg
+        resources/theme/icons/install.svg
+        resources/theme/icons/new-file.svg
+        resources/theme/icons/save.svg
+)
+
 target_include_directories(AIditor PRIVATE src)
 target_link_libraries(AIditor PRIVATE Qt6::Widgets)

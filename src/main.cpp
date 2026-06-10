@@ -1,6 +1,8 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDir>
+#include <QFile>
+#include <QPalette>
 #include <QSettings>
 #include <QTextStream>
 #include <QTimer>
@@ -10,12 +12,69 @@
 #include "plugins/PluginProcess.h"
 #include "plugins/PluginSandbox.h"
 
+namespace {
+
+// Editor-grade dark theme: Fusion + dark palette + the central stylesheet.
+// Must run before MainWindow is created — the syntax highlighter and the
+// editor gutter pick their colors from the application palette.
+void applyDarkTheme(QApplication &app)
+{
+    QApplication::setStyle(QStringLiteral("Fusion"));
+
+    const QColor chrome(0x25, 0x25, 0x26);     // panels, bars, menus
+    const QColor surface(0x1e, 0x1e, 0x1e);    // editor / input surfaces
+    const QColor text(0xd4, 0xd4, 0xd4);
+    const QColor chromeText(0xcc, 0xcc, 0xcc);
+    const QColor disabled(0x6b, 0x6b, 0x6b);
+    const QColor accent(0x00, 0x7a, 0xcc);
+
+    QPalette palette;
+    palette.setColor(QPalette::Window, chrome);
+    palette.setColor(QPalette::WindowText, chromeText);
+    palette.setColor(QPalette::Base, surface);
+    palette.setColor(QPalette::AlternateBase, QColor(0x2a, 0x2d, 0x2e));
+    palette.setColor(QPalette::Text, text);
+    palette.setColor(QPalette::Button, QColor(0x2d, 0x2d, 0x30));
+    palette.setColor(QPalette::ButtonText, chromeText);
+    palette.setColor(QPalette::BrightText, Qt::white);
+    palette.setColor(QPalette::Highlight, QColor(0x09, 0x47, 0x71));
+    palette.setColor(QPalette::HighlightedText, Qt::white);
+    palette.setColor(QPalette::Link, QColor(0x37, 0x94, 0xff));
+    palette.setColor(QPalette::LinkVisited, QColor(0x37, 0x94, 0xff));
+    palette.setColor(QPalette::PlaceholderText, QColor(0x85, 0x85, 0x85));
+    palette.setColor(QPalette::ToolTipBase, chrome);
+    palette.setColor(QPalette::ToolTipText, chromeText);
+    palette.setColor(QPalette::Light, QColor(0x3c, 0x3c, 0x3c));
+    palette.setColor(QPalette::Midlight, QColor(0x30, 0x30, 0x31));
+    palette.setColor(QPalette::Mid, QColor(0x2a, 0x2a, 0x2b));
+    palette.setColor(QPalette::Dark, QColor(0x1a, 0x1a, 0x1a));
+    palette.setColor(QPalette::Shadow, QColor(0x14, 0x14, 0x14));
+    palette.setColor(QPalette::Disabled, QPalette::WindowText, disabled);
+    palette.setColor(QPalette::Disabled, QPalette::Text, disabled);
+    palette.setColor(QPalette::Disabled, QPalette::ButtonText, disabled);
+    palette.setColor(QPalette::Disabled, QPalette::Highlight, QColor(0x37, 0x37, 0x3d));
+    palette.setColor(QPalette::Disabled, QPalette::HighlightedText, QColor(0x9d, 0x9d, 0x9d));
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+    palette.setColor(QPalette::Accent, accent);
+#else
+    Q_UNUSED(accent);
+#endif
+    QApplication::setPalette(palette);
+
+    QFile stylesheet(QStringLiteral(":/theme/dark.qss"));
+    if (stylesheet.open(QIODevice::ReadOnly | QIODevice::Text))
+        app.setStyleSheet(QString::fromUtf8(stylesheet.readAll()));
+}
+
+} // namespace
+
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("AIditor"));
     QApplication::setOrganizationName(QStringLiteral("AIditor"));
     QApplication::setApplicationVersion(QStringLiteral("0.1.0"));
+    applyDarkTheme(app);
 
     QCommandLineParser parser;
     parser.addHelpOption();
@@ -36,6 +95,12 @@ int main(int argc, char *argv[])
                        "permissions), verify a JSON-RPC round trip, and exit."),
         QStringLiteral("id"));
     parser.addOption(runPluginOption);
+    const QCommandLineOption screenshotOption(
+        QStringLiteral("screenshot"),
+        QStringLiteral("Render the main window to <path> as an image and exit "
+                       "(for UI review; positional files are opened first)."),
+        QStringLiteral("path"));
+    parser.addOption(screenshotOption);
     parser.process(app);
 
     if (parser.isSet(runPluginOption)) {
@@ -120,7 +185,17 @@ int main(int argc, char *argv[])
         window.openFile(path);
     if (window.tabCount() == 0)
         window.newFile();
+    if (parser.isSet(screenshotOption))
+        window.showAllPanels(QDir::currentPath());
     window.show();
+
+    if (parser.isSet(screenshotOption)) {
+        const QString shotPath = parser.value(screenshotOption);
+        QTimer::singleShot(600, &window, [&window, shotPath] {
+            window.grab().save(shotPath);
+            QApplication::quit();
+        });
+    }
 
     return QApplication::exec();
 }

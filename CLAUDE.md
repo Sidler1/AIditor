@@ -33,9 +33,10 @@ Layout under `src/`:
 - The Assistant dock (`src/app/AssistantDock`) serves any running plugin with the `assistant` capability: host sends `assistant.prompt` requests; the plugin streams `assistant.delta` notifications (`{"for": <request id>, "text": ...}`) and resolves the request with the full text.
 - `plugins/codeclaude/` — reference assistant plugin (Python stdlib only) wrapping `claude -p --output-format stream-json`. Includes the active file/selection as context (hence `editor.read`).
 
-- App shell UI: a main toolbar (file actions, dock toggles, Install Plugin, Settings), the Plugins menu (enable/disable + "Install Plugin…", which copies a plugin folder to `PluginHost::installRoot()` and rebuilds the menu), and `SettingsDialog` (sandbox info + user-granted extra paths).
+- App shell UI: a main toolbar (file actions, dock toggles, Install Plugin, Settings), the Plugins menu (enable/disable + "Install Plugin…", which copies a plugin folder to `PluginHost::installRoot()` and rebuilds the menu), and `SettingsDialog` (sandbox info + user-granted extra paths). Enabled plugins persist (QSettings) and auto-start on launch.
+- Theming: dark theme = Fusion style + dark `QPalette` + `resources/theme/dark.qss` + bundled monochrome SVG icons, all applied in `main.cpp` before `MainWindow` exists (the highlighter and gutter derive colors from the palette). **All UI/visual work goes through the `ui-designer` agent** (`.claude/agents/ui-designer.md`) — colors belong in the palette/QSS, never in widget C++.
 
-`./cmake-build-debug/AIditor --list-plugins` prints discovered plugins and exits — useful for debugging discovery headlessly.
+Headless debug flags: `--list-plugins` (discovery), `--print-sandbox <id>` (launch argv), `--run-plugin <id>` (start a plugin + JSON-RPC round trip), `--screenshot <path>` (render the window to a PNG for UI review; positional files open first).
 
 Still open: text buffer data structure (custom replacement for QPlainTextEdit), JS runtime for VSCode extension compat, theme loading, restarting plugins when the project folder changes.
 

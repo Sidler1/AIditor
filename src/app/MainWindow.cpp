@@ -18,7 +18,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QStatusBar>
-#include <QStyle>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QToolBar>
 
@@ -57,6 +57,8 @@ MainWindow::MainWindow(QWidget *parent)
     m_tabs->setTabsClosable(true);
     m_tabs->setMovable(true);
     m_tabs->setDocumentMode(true);
+    m_tabs->setElideMode(Qt::ElideRight);
+    m_tabs->tabBar()->setExpanding(false);
     setCentralWidget(m_tabs);
 
     connect(m_tabs, &QTabWidget::tabCloseRequested, this, &MainWindow::closeTab);
@@ -70,27 +72,27 @@ MainWindow::MainWindow(QWidget *parent)
     m_fileTree->hide();
     connect(m_fileTree, &FileTreeDock::fileActivated, this, &MainWindow::openFile);
 
-    const auto themeIcon = [this](const char *name, QStyle::StandardPixmap fallback) {
-        return QIcon::fromTheme(QLatin1String(name), style()->standardIcon(fallback));
+    // Bundled monochrome icons keep the chrome consistent across platforms
+    // (system icon themes are colorful and clash with the flat dark chrome).
+    const auto themeIcon = [](const char *name) {
+        return QIcon(QStringLiteral(":/theme/icons/") + QLatin1String(name)
+                     + QStringLiteral(".svg"));
     };
 
-    auto *actionNew = new QAction(themeIcon("document-new", QStyle::SP_FileIcon),
-                                  tr("&New"), this);
+    auto *actionNew = new QAction(themeIcon("new-file"), tr("&New"), this);
     actionNew->setShortcut(QKeySequence::New);
     connect(actionNew, &QAction::triggered, this, &MainWindow::newFile);
 
-    auto *actionOpen = new QAction(themeIcon("document-open", QStyle::SP_DialogOpenButton),
-                                   tr("&Open…"), this);
+    auto *actionOpen = new QAction(themeIcon("folder"), tr("&Open…"), this);
     actionOpen->setShortcut(QKeySequence::Open);
     connect(actionOpen, &QAction::triggered, this, &MainWindow::open);
 
-    auto *actionOpenFolder = new QAction(themeIcon("folder-open", QStyle::SP_DirOpenIcon),
+    auto *actionOpenFolder = new QAction(themeIcon("folder-open"),
                                          tr("Open &Folder…"), this);
     actionOpenFolder->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+O")));
     connect(actionOpenFolder, &QAction::triggered, this, &MainWindow::openFolder);
 
-    auto *actionSave = new QAction(themeIcon("document-save", QStyle::SP_DialogSaveButton),
-                                   tr("&Save"), this);
+    auto *actionSave = new QAction(themeIcon("save"), tr("&Save"), this);
     actionSave->setShortcut(QKeySequence::Save);
     connect(actionSave, &QAction::triggered, this, &MainWindow::save);
 
@@ -103,9 +105,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(actionCloseTab, &QAction::triggered, this,
             [this] { closeTab(m_tabs->currentIndex()); });
 
-    auto *actionSettings = new QAction(
-        themeIcon("preferences-system", QStyle::SP_FileDialogDetailedView),
-        tr("Se&ttings…"), this);
+    auto *actionSettings = new QAction(themeIcon("gear"), tr("Se&ttings…"), this);
     actionSettings->setShortcut(QKeySequence::Preferences);
     connect(actionSettings, &QAction::triggered, this, &MainWindow::openSettings);
 
@@ -113,8 +113,7 @@ MainWindow::MainWindow(QWidget *parent)
     actionQuit->setShortcut(QKeySequence::Quit);
     connect(actionQuit, &QAction::triggered, this, &QWidget::close);
 
-    m_actionInstallPlugin = new QAction(
-        themeIcon("list-add", QStyle::SP_FileDialogNewFolder), tr("&Install Plugin…"), this);
+    m_actionInstallPlugin = new QAction(themeIcon("install"), tr("&Install Plugin…"), this);
     connect(m_actionInstallPlugin, &QAction::triggered, this, &MainWindow::installPlugin);
 
     auto *fileMenu = menuBar()->addMenu(tr("&File"));
@@ -131,10 +130,9 @@ MainWindow::MainWindow(QWidget *parent)
     m_assistant->hide();
 
     QAction *explorerToggle = m_fileTree->toggleViewAction();
-    explorerToggle->setIcon(themeIcon("view-list-tree", QStyle::SP_DirIcon));
+    explorerToggle->setIcon(themeIcon("files"));
     QAction *assistantToggle = m_assistant->toggleViewAction();
-    assistantToggle->setIcon(
-        themeIcon("chat-message-new", QStyle::SP_MessageBoxInformation));
+    assistantToggle->setIcon(themeIcon("chat"));
 
     auto *viewMenu = menuBar()->addMenu(tr("&View"));
     viewMenu->addAction(explorerToggle);
@@ -159,6 +157,7 @@ MainWindow::MainWindow(QWidget *parent)
     auto *toolbar = addToolBar(tr("Main"));
     toolbar->setObjectName(QStringLiteral("MainToolbar"));
     toolbar->setMovable(false);
+    toolbar->setIconSize(QSize(16, 16));
     toolbar->addActions({actionNew, actionOpen, actionOpenFolder, actionSave});
     toolbar->addSeparator();
     toolbar->addAction(explorerToggle);
@@ -176,6 +175,7 @@ MainWindow::MainWindow(QWidget *parent)
         }
     });
 
+    statusBar()->setSizeGripEnabled(false);
     statusBar()->addPermanentWidget(m_cursorLabel);
     statusBar()->addPermanentWidget(m_languageBox);
 
@@ -187,9 +187,26 @@ MainWindow::MainWindow(QWidget *parent)
     m_pluginHost->startEnabledPlugins(this);
 }
 
+MainWindow::~MainWindow()
+{
+    // ~PluginHost (a child, destroyed during deleteChildren) emits
+    // pluginStopped while our members are already gone — mute it first.
+    m_pluginHost->disconnect();
+}
+
 int MainWindow::tabCount() const
 {
     return m_tabs->count();
+}
+
+void MainWindow::showAllPanels(const QString &folder)
+{
+    if (!folder.isEmpty()) {
+        m_projectRoot = folder;
+        m_fileTree->setRootPath(folder);
+    }
+    m_fileTree->show();
+    m_assistant->show();
 }
 
 void MainWindow::rebuildPluginsMenu()

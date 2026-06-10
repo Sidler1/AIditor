@@ -26,8 +26,10 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
 
     auto *body = new QWidget(this);
     auto *layout = new QVBoxLayout(body);
-    layout->setContentsMargins(4, 4, 4, 4);
+    layout->setContentsMargins(8, 8, 8, 8);
+    layout->setSpacing(8);
     auto *inputRow = new QHBoxLayout;
+    inputRow->setSpacing(8);
     inputRow->addWidget(m_input, 1);
     inputRow->addWidget(m_sendButton);
     layout->addWidget(m_pluginBox);
@@ -74,6 +76,8 @@ void AssistantDock::refreshPlugins()
     const int index = m_pluginBox->findData(selected);
     if (index >= 0)
         m_pluginBox->setCurrentIndex(index);
+    else if (m_pluginBox->count() > 0)
+        m_pluginBox->setCurrentIndex(0); // placeholder keeps index at -1 otherwise
 
     const bool any = m_pluginBox->count() > 0;
     const bool ready = any && !m_busy;
