@@ -627,6 +627,96 @@ QDockWidget#AssistantDock QPlainTextEdit {
     color: #e8e8e2;
 }
 
+/* ---------- Welcome page ---------- */
+
+QWidget#welcomePage {
+    background: #282a36;
+}
+
+QLabel#welcomeTitle {
+    font-size: 34px;
+    font-weight: 600;
+    color: #f8f8f2;
+}
+
+QLabel#welcomeSubtitle {
+    font-size: 14px;
+    color: #6272a4;
+}
+
+QLabel#welcomeSection {
+    font-size: 11px;
+    font-weight: 700;
+    color: #6272a4;
+    padding: 0 2px;
+    margin-bottom: 2px;
+}
+
+QPushButton#welcomeAction {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    min-height: 34px;
+    text-align: left;
+    padding: 0;
+}
+
+QPushButton#welcomeAction:hover {
+    background: #2f3142;
+    border-color: #3a3c50;
+}
+
+QPushButton#welcomeAction:pressed {
+    background: #262834;
+}
+
+QPushButton#welcomeAction:focus {
+    border-color: #bd93f9;
+}
+
+QLabel#welcomeActionLabel {
+    background: transparent;
+    color: #e8e8e2;
+    font-size: 14px;
+}
+
+QPushButton#welcomeAction:hover QLabel#welcomeActionLabel {
+    color: #bd93f9;
+}
+
+QLabel#welcomeActionShortcut {
+    background: transparent;
+    color: #545771;
+    font-size: 12px;
+}
+
+QListWidget#welcomeRecentList {
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    outline: 0;
+    padding: 0;
+}
+
+QListWidget#welcomeRecentList::item {
+    padding: 6px 8px;
+    border-radius: 6px;
+    color: #8be9fd;
+}
+
+QListWidget#welcomeRecentList::item:hover {
+    background: #2f3142;
+}
+
+QListWidget#welcomeRecentList::item:selected {
+    background: #44475a;
+    color: #f8f8f2;
+}
+
+QListWidget#welcomeRecentList::item:disabled {
+    color: #545771;
+}
+
 /* ---------- Settings dialog ---------- */
 
 QListWidget {

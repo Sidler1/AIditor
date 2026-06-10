@@ -18,6 +18,8 @@ QListWidget *recentList(QWidget *parent)
     list->setObjectName(QStringLiteral("welcomeRecentList"));
     list->setFrameShape(QFrame::NoFrame);
     list->setUniformItemSizes(true);
+    list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    list->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     return list;
 }
 
@@ -34,6 +36,12 @@ void fillRecent(QListWidget *list, const QString &key)
         auto *item = new QListWidgetItem(QObject::tr("Nothing yet"), list);
         item->setFlags(Qt::NoItemFlags);
     }
+
+    // Size the list to its content (capped) so the two sections sit close
+    // together instead of each greedily filling half the column.
+    const int rows = qBound(1, list->count(), 8);
+    const int rowHeight = list->sizeHintForRow(0);
+    list->setFixedHeight(rows * (rowHeight > 0 ? rowHeight : 28) + 4);
 }
 
 } // namespace
@@ -51,11 +59,29 @@ WelcomeWidget::WelcomeWidget(QWidget *parent)
     subtitle->setObjectName(QStringLiteral("welcomeSubtitle"));
 
     const auto action = [this](const QString &text, const QKeySequence &shortcut) {
-        auto *button = new QPushButton(text, this);
+        auto *button = new QPushButton(this);
         button->setObjectName(QStringLiteral("welcomeAction"));
         button->setCursor(Qt::PointingHandCursor);
-        if (!shortcut.isEmpty())
-            button->setText(text + QStringLiteral("\t") + shortcut.toString(QKeySequence::NativeText));
+        button->setMinimumWidth(240);
+        button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+
+        auto *row = new QHBoxLayout(button);
+        row->setContentsMargins(12, 0, 12, 0);
+        row->setSpacing(8);
+
+        auto *label = new QLabel(text, button);
+        label->setObjectName(QStringLiteral("welcomeActionLabel"));
+        label->setAttribute(Qt::WA_TransparentForMouseEvents);
+        row->addWidget(label);
+        row->addStretch(1);
+
+        if (!shortcut.isEmpty()) {
+            auto *hint = new QLabel(shortcut.toString(QKeySequence::NativeText), button);
+            hint->setObjectName(QStringLiteral("welcomeActionShortcut"));
+            hint->setAttribute(Qt::WA_TransparentForMouseEvents);
+            row->addWidget(hint);
+            button->setToolTip(text + QStringLiteral("  ") + shortcut.toString(QKeySequence::NativeText));
+        }
         return button;
     };
     auto *newButton = action(tr("New File"), QKeySequence::New);
@@ -102,16 +128,24 @@ WelcomeWidget::WelcomeWidget(QWidget *parent)
     auto *recent = new QVBoxLayout;
     recent->setSpacing(6);
     recent->addWidget(filesLabel);
-    recent->addWidget(m_recentFiles, 1);
+    recent->addWidget(m_recentFiles);
+    recent->addSpacing(12);
     recent->addWidget(foldersLabel);
-    recent->addWidget(m_recentFolders, 1);
+    recent->addWidget(m_recentFolders);
+    recent->addStretch(1);
+    m_recentFiles->setMinimumWidth(260);
+    m_recentFolders->setMinimumWidth(260);
 
     auto *columns = new QHBoxLayout;
     columns->setSpacing(48);
-    columns->addLayout(actions);
-    columns->addLayout(recent);
+    columns->addLayout(actions, 0);
+    columns->addLayout(recent, 1);
 
-    auto *center = new QVBoxLayout;
+    auto *content = new QWidget(this);
+    content->setObjectName(QStringLiteral("welcomeContent"));
+    content->setMaximumWidth(720);
+    auto *center = new QVBoxLayout(content);
+    center->setContentsMargins(0, 0, 0, 0);
     center->addStretch(1);
     center->addWidget(title);
     center->addWidget(subtitle);
@@ -121,7 +155,7 @@ WelcomeWidget::WelcomeWidget(QWidget *parent)
 
     auto *outer = new QHBoxLayout(this);
     outer->addStretch(1);
-    outer->addLayout(center);
+    outer->addWidget(content);
     outer->addStretch(1);
 }
 
