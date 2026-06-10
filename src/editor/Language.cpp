@@ -260,10 +260,12 @@ LanguageRegistry::LanguageRegistry()
             rule(kDoubleQuoted, TokenKind::String),
             // Object keys overwrite the generic string format.
             rule(QStringLiteral(R"("(?:[^"\\]|\\.)*"(?=\s*:))"), TokenKind::Builtin),
-            // For the jsonc variant. Only after start/whitespace/',' so URL
-            // strings ("https://…") in strict JSON are not clobbered.
-            rule(QStringLiteral(R"((?<=^|\s|,)//[^\n]*)"), TokenKind::Comment),
         };
+        // jsonc block comments only. A single-line // rule has no string
+        // masking (unlike block rules, which are masked inside strings), so it
+        // would paint the tail of any JSON string containing "//" — far more
+        // common than jsonc line comments. Line-comment support waits for the
+        // tree-sitter highlighter (ROADMAP v0.5).
         json.blockRules = {
             {QStringLiteral("/*"), QStringLiteral("*/"), TokenKind::Comment},
         };

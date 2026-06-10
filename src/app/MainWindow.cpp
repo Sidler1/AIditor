@@ -706,14 +706,10 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
         return nullptr;
     }
 
-    const int index = m_tabs->addTab(editor, tabTitle(editor));
-    m_tabs->setCurrentIndex(index);
-    if (editor->hasDecodeError()) {
-        statusBar()->showMessage(
-            tr("\"%1\" is not valid UTF-8 — opened read-only").arg(editor->displayName()),
-            8000);
-    }
-
+    // Wire signals before inserting the tab: addTab/setCurrentIndex fire
+    // currentChanged synchronously, which carries an open search to the new
+    // editor and makes it emit searchMatchesChanged — that must be connected
+    // already or the find bar keeps the old tab's count.
     connect(editor, &QPlainTextEdit::cursorPositionChanged,
             this, &MainWindow::updateCursorPosition);
     connect(editor, &EditorWidget::searchMatchesChanged, this, [this, editor](int count) {
@@ -767,6 +763,14 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
         if (editor == currentEditor())
             updateLanguageBox();
     });
+
+    const int index = m_tabs->addTab(editor, tabTitle(editor));
+    m_tabs->setCurrentIndex(index);
+    if (editor->hasDecodeError()) {
+        statusBar()->showMessage(
+            tr("\"%1\" is not valid UTF-8 — opened read-only").arg(editor->displayName()),
+            8000);
+    }
 
     editor->setFocus();
     updateLanguageBox();

@@ -255,8 +255,11 @@ void EditorWidget::watchCurrentFile()
 void EditorWidget::handleExternalChange()
 {
     if (!QFile::exists(m_filePath)) {
-        // Keep the buffer; mark it modified so closing prompts to save.
-        document()->setModified(true);
+        // Keep the buffer; mark it modified so closing prompts to save —
+        // but not for a read-only buffer (e.g. a decode-error file), where
+        // every save path is blocked and the prompt could never succeed.
+        if (!isReadOnly())
+            document()->setModified(true);
         emit fileRemovedFromDisk();
         return;
     }
