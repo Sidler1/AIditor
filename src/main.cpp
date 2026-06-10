@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QLoggingCategory>
 #include <QPalette>
 #include <QSettings>
 #include <QTextStream>
@@ -75,6 +76,12 @@ void applyDarkTheme(QApplication &app)
 
 int main(int argc, char *argv[])
 {
+    // Qt 6.11's font database emits an "OpenType support missing for <family>,
+    // script N" warning for every installed font while resolving script
+    // fallbacks — hundreds of lines per launch, none actionable by the app.
+    // QT_LOGGING_RULES in the environment still overrides this for debugging.
+    QLoggingCategory::setFilterRules(QStringLiteral("qt.text.font.db=false"));
+
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("AIditor"));
     QApplication::setOrganizationName(QStringLiteral("AIditor"));
