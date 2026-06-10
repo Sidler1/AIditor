@@ -5,7 +5,9 @@
 #include <QString>
 #include <QStringList>
 
-enum class TokenKind {
+#include <cstdint>
+
+enum class TokenKind : std::uint8_t {
     Keyword,
     Builtin,
     Comment,

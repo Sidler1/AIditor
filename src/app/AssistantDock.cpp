@@ -25,6 +25,8 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     m_sendButton->setObjectName(QStringLiteral("accentButton"));
     m_transcript->setReadOnly(true);
     m_transcript->setFrameShape(QFrame::NoFrame);
+    // Bound memory over a long session; keeps the most recent exchanges.
+    m_transcript->setMaximumBlockCount(20000);
     m_pluginBox->setPlaceholderText(tr("No assistant plugin running"));
 
     auto *body = new QWidget(this);

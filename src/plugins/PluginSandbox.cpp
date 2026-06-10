@@ -55,9 +55,21 @@ QStringList PluginSandbox::wrap(const PluginManifest &manifest, const QString &p
          << QStringLiteral("--dev") << QStringLiteral("/dev")
          << QStringLiteral("--tmpfs") << QStringLiteral("/tmp")
          << QStringLiteral("--ro-bind") << QStringLiteral("/usr") << QStringLiteral("/usr")
-         << QStringLiteral("--ro-bind") << QStringLiteral("/etc") << QStringLiteral("/etc")
-         << QStringLiteral("--ro-bind-try") << QStringLiteral("/run") << QStringLiteral("/run")
          << QStringLiteral("--ro-bind-try") << QStringLiteral("/opt") << QStringLiteral("/opt");
+
+    // Privacy-first: expose only the /etc entries needed for runtime linking,
+    // name resolution, and TLS — not the whole directory.
+    const QStringList etcAllowlist{
+        QStringLiteral("/etc/ld.so.cache"), QStringLiteral("/etc/ld.so.conf"),
+        QStringLiteral("/etc/ld.so.conf.d"), QStringLiteral("/etc/alternatives"),
+        QStringLiteral("/etc/resolv.conf"), QStringLiteral("/etc/hosts"),
+        QStringLiteral("/etc/host.conf"), QStringLiteral("/etc/nsswitch.conf"),
+        QStringLiteral("/etc/gai.conf"), QStringLiteral("/etc/passwd"),
+        QStringLiteral("/etc/group"), QStringLiteral("/etc/localtime"),
+        QStringLiteral("/etc/ssl"), QStringLiteral("/etc/pki"),
+        QStringLiteral("/etc/ca-certificates"), QStringLiteral("/etc/ca-certificates.conf")};
+    for (const QString &path : etcAllowlist)
+        args << QStringLiteral("--ro-bind-try") << path << path;
 
     // Usr-merge symlinks (/bin -> usr/bin etc.) or real dirs, distro-dependent.
     const QStringList systemDirs{QStringLiteral("/bin"), QStringLiteral("/sbin"),

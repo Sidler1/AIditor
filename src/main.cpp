@@ -163,13 +163,13 @@ int main(int argc, char *argv[])
             QTextStream(stderr) << "unknown plugin id\n";
             return 1;
         }
-        const QStringList argv =
+        const QStringList launchArgv =
             PluginSandbox::available()
                 ? PluginSandbox::wrap(*manifest, QDir::currentPath(),
                                       PluginSandbox::userExtraPaths())
                 : manifest->command;
         QTextStream out(stdout);
-        for (const QString &arg : argv)
+        for (const QString &arg : launchArgv)
             out << arg << '\n';
         return 0;
     }
