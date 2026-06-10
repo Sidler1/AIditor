@@ -13,6 +13,10 @@ private slots:
     void navigationWraps();
     void replaceAllCounts();
     void caseSensitivity();
+    void wholeWord();
+    void regexMatch();
+    void regexReplaceBackref();
+    void invalidRegexNoMatches();
 };
 
 void TstSearch::matchCount()
@@ -70,6 +74,46 @@ void TstSearch::caseSensitivity()
     ed.setSearchTerm(QStringLiteral("foo"), false); // case-insensitive: 2
     QVERIFY(spy.wait(2000));
     QCOMPARE(spy.takeLast().at(1).toInt(), 2);
+}
+
+void TstSearch::wholeWord()
+{
+    EditorWidget ed;
+    ed.setPlainText(QStringLiteral("value value_2 revalue value"));
+    QSignalSpy spy(&ed, &EditorWidget::searchMatchesChanged);
+    ed.setSearchTerm(QStringLiteral("value"), false, /*wholeWord=*/true, /*regex=*/false);
+    QVERIFY(spy.wait(2000));
+    QCOMPARE(spy.takeLast().at(1).toInt(), 2); // only the two standalone "value"
+}
+
+void TstSearch::regexMatch()
+{
+    EditorWidget ed;
+    ed.setPlainText(QStringLiteral("a1 b22 c333"));
+    QSignalSpy spy(&ed, &EditorWidget::searchMatchesChanged);
+    ed.setSearchTerm(QStringLiteral("[a-z][0-9]+"), false, false, /*regex=*/true);
+    QVERIFY(spy.wait(2000));
+    QCOMPARE(spy.takeLast().at(1).toInt(), 3);
+}
+
+void TstSearch::regexReplaceBackref()
+{
+    EditorWidget ed;
+    ed.setPlainText(QStringLiteral("foo=1 bar=2"));
+    ed.setSearchTerm(QStringLiteral("(\\w+)=(\\d)"), false, false, true);
+    QCOMPARE(ed.replaceAll(QStringLiteral("\\2:\\1")), 2);
+    QCOMPARE(ed.toPlainText(), QStringLiteral("1:foo 2:bar"));
+}
+
+void TstSearch::invalidRegexNoMatches()
+{
+    EditorWidget ed;
+    ed.setPlainText(QStringLiteral("a(b(c"));
+    QSignalSpy spy(&ed, &EditorWidget::searchMatchesChanged);
+    ed.setSearchTerm(QStringLiteral("("), false, false, /*regex=*/true); // unbalanced
+    QVERIFY(spy.wait(2000));
+    QCOMPARE(spy.takeLast().at(1).toInt(), 0); // invalid pattern → no matches
+    QCOMPARE(ed.replaceAll(QStringLiteral("x")), 0);
 }
 
 QTEST_MAIN(TstSearch)

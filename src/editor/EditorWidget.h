@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QPlainTextEdit>
+#include <QRegularExpression>
 #include <QTextEdit>
 
 class QFileSystemWatcher;
@@ -83,7 +84,8 @@ public:
     }
 
     // Search/replace, driven by the find bar. An empty term clears search.
-    void setSearchTerm(const QString &term, bool caseSensitive);
+    void setSearchTerm(const QString &term, bool caseSensitive, bool wholeWord = false,
+                       bool regex = false);
     bool findNextMatch(bool backward = false);
     bool replaceCurrent(const QString &replacement);
     int replaceAll(const QString &replacement);
@@ -131,7 +133,10 @@ private:
     void updateSearchHighlights();
     void recountSearchMatches();
     void applyExtraSelections();
-    QTextDocument::FindFlags searchFlags(bool backward = false) const;
+    void rebuildSearchPattern();
+    bool searchActive() const;
+    QString expandReplacement(const QRegularExpressionMatch &match,
+                              const QString &replacement) const;
     bool handleAutoPair(QKeyEvent *event);
     bool handleAutoIndent(QKeyEvent *event);
     bool handleIndent(QKeyEvent *event);
@@ -151,6 +156,9 @@ private:
     const Language *m_language = nullptr;
     QString m_searchTerm;
     bool m_searchCaseSensitive = false;
+    bool m_searchWholeWord = false;
+    bool m_searchRegex = false;
+    QRegularExpression m_searchRe; // compiled from term + flags; invalid = no matches
     QList<QTextEdit::ExtraSelection> m_searchSelections;
     QList<QTextEdit::ExtraSelection> m_bracketSelections;
     QFileSystemWatcher *m_watcher;

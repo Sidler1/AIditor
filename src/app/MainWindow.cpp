@@ -99,9 +99,9 @@ MainWindow::MainWindow(QWidget *parent)
     setCentralWidget(central);
 
     connect(m_findBar, &FindBar::searchChanged, this,
-            [this](const QString &term, bool caseSensitive) {
+            [this](const QString &term, bool caseSensitive, bool wholeWord, bool regex) {
                 if (auto *editor = currentEditor())
-                    editor->setSearchTerm(term, caseSensitive);
+                    editor->setSearchTerm(term, caseSensitive, wholeWord, regex);
             });
     connect(m_findBar, &FindBar::findRequested, this, [this](bool backward) {
         if (auto *editor = currentEditor())
@@ -145,7 +145,8 @@ MainWindow::MainWindow(QWidget *parent)
         // Carry an open search over to the newly focused editor.
         if (auto *editor = currentEditor()) {
             editor->setSearchTerm(m_findBar->isVisible() ? m_findBar->searchTerm() : QString(),
-                                  m_findBar->caseSensitive());
+                                  m_findBar->caseSensitive(), m_findBar->wholeWord(),
+                                  m_findBar->regex());
         }
     });
 
@@ -259,7 +260,8 @@ MainWindow::MainWindow(QWidget *parent)
         auto *editor = currentEditor();
         if (!editor || m_findBar->searchTerm().isEmpty())
             return;
-        editor->setSearchTerm(m_findBar->searchTerm(), m_findBar->caseSensitive());
+        editor->setSearchTerm(m_findBar->searchTerm(), m_findBar->caseSensitive(),
+                              m_findBar->wholeWord(), m_findBar->regex());
         editor->findNextMatch(backward);
     };
     auto *actionFindNext = new QAction(tr("Find &Next"), this);

@@ -7,6 +7,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QRegularExpression>
+#include <QStyle>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -15,6 +17,8 @@ FindBar::FindBar(QWidget *parent)
     , m_find(new QLineEdit(this))
     , m_replace(new QLineEdit(this))
     , m_caseButton(new QToolButton(this))
+    , m_wholeWordButton(new QToolButton(this))
+    , m_regexButton(new QToolButton(this))
     , m_matches(new QLabel(this))
     , m_replaceRow(new QWidget(this))
 {
@@ -24,9 +28,15 @@ FindBar::FindBar(QWidget *parent)
     m_find->setClearButtonEnabled(true);
     m_replace->setPlaceholderText(tr("Replace"));
 
-    m_caseButton->setText(QStringLiteral("Aa"));
-    m_caseButton->setCheckable(true);
-    m_caseButton->setToolTip(tr("Match case"));
+    const auto toggle = [](QToolButton *button, const QString &text, const QString &tip) {
+        button->setObjectName(QStringLiteral("findToggle"));
+        button->setText(text);
+        button->setCheckable(true);
+        button->setToolTip(tip);
+    };
+    toggle(m_caseButton, QStringLiteral("Aa"), tr("Match case"));
+    toggle(m_wholeWordButton, QStringLiteral("W"), tr("Match whole word"));
+    toggle(m_regexButton, QStringLiteral(".*"), tr("Use regular expression"));
 
     auto *previousButton = new QToolButton(this);
     previousButton->setIcon(QIcon(QStringLiteral(":/theme/icons/arrow-up.svg")));
@@ -50,6 +60,8 @@ FindBar::FindBar(QWidget *parent)
     findRow->setSpacing(6);
     findRow->addWidget(m_find, 1);
     findRow->addWidget(m_caseButton);
+    findRow->addWidget(m_wholeWordButton);
+    findRow->addWidget(m_regexButton);
     findRow->addWidget(previousButton);
     findRow->addWidget(nextButton);
     findRow->addWidget(m_matches);
@@ -70,11 +82,10 @@ FindBar::FindBar(QWidget *parent)
     layout->addLayout(findRow);
     layout->addWidget(m_replaceRow);
 
-    const auto emitSearchChanged = [this] {
-        emit searchChanged(m_find->text(), m_caseButton->isChecked());
-    };
-    connect(m_find, &QLineEdit::textChanged, this, emitSearchChanged);
-    connect(m_caseButton, &QToolButton::toggled, this, emitSearchChanged);
+    connect(m_find, &QLineEdit::textChanged, this, &FindBar::emitSearchChanged);
+    connect(m_caseButton, &QToolButton::toggled, this, &FindBar::emitSearchChanged);
+    connect(m_wholeWordButton, &QToolButton::toggled, this, &FindBar::emitSearchChanged);
+    connect(m_regexButton, &QToolButton::toggled, this, &FindBar::emitSearchChanged);
     // Enter = next, Shift+Enter = previous (returnPressed fires for both).
     connect(m_find, &QLineEdit::returnPressed, this, [this] {
         const bool backward = QGuiApplication::keyboardModifiers() & Qt::ShiftModifier;
@@ -103,6 +114,31 @@ bool FindBar::caseSensitive() const
     return m_caseButton->isChecked();
 }
 
+bool FindBar::wholeWord() const
+{
+    return m_wholeWordButton->isChecked();
+}
+
+bool FindBar::regex() const
+{
+    return m_regexButton->isChecked();
+}
+
+void FindBar::emitSearchChanged()
+{
+    // Flag an invalid regex so the field can show it (and so the editor isn't
+    // handed a pattern that matches nothing without explanation).
+    bool invalid = false;
+    if (m_regexButton->isChecked() && !m_find->text().isEmpty())
+        invalid = !QRegularExpression(m_find->text()).isValid();
+    m_find->setProperty("invalid", invalid);
+    m_find->style()->unpolish(m_find);
+    m_find->style()->polish(m_find);
+
+    emit searchChanged(m_find->text(), m_caseButton->isChecked(), m_wholeWordButton->isChecked(),
+                       m_regexButton->isChecked());
+}
+
 void FindBar::open(bool withReplace, const QString &initialText)
 {
     m_replaceRow->setVisible(withReplace);
@@ -115,7 +151,7 @@ void FindBar::open(bool withReplace, const QString &initialText)
     }
     m_find->selectAll();
     m_find->setFocus();
-    emit searchChanged(m_find->text(), m_caseButton->isChecked());
+    emitSearchChanged();
 }
 
 void FindBar::setMatchCount(int current, int total)

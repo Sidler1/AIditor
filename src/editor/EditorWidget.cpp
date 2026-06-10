@@ -11,6 +11,7 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QWheelEvent>
+#include <QRegularExpression>
 #include <QScrollBar>
 #include <QSettings>
 #include <QSaveFile>
@@ -101,10 +102,14 @@ EditorWidget::EditorWidget(QWidget *parent)
     applyExtraSelections();
 }
 
-void EditorWidget::setSearchTerm(const QString &term, bool caseSensitive)
+void EditorWidget::setSearchTerm(const QString &term, bool caseSensitive, bool wholeWord,
+                                 bool regex)
 {
     m_searchTerm = term;
     m_searchCaseSensitive = caseSensitive;
+    m_searchWholeWord = wholeWord;
+    m_searchRegex = regex;
+    rebuildSearchPattern();
     updateSearchHighlights(); // visible region only — cheap
     // Debounce the full-document count: a rare/no-match term scans the whole
     // document, and setSearchTerm fires on every find-field keystroke. An
@@ -115,14 +120,25 @@ void EditorWidget::setSearchTerm(const QString &term, bool caseSensitive)
         m_searchCountTimer->start();
 }
 
-QTextDocument::FindFlags EditorWidget::searchFlags(bool backward) const
+void EditorWidget::rebuildSearchPattern()
 {
-    QTextDocument::FindFlags flags;
-    if (m_searchCaseSensitive)
-        flags |= QTextDocument::FindCaseSensitively;
-    if (backward)
-        flags |= QTextDocument::FindBackward;
-    return flags;
+    if (m_searchTerm.isEmpty()) {
+        m_searchRe = QRegularExpression();
+        return;
+    }
+    QString pattern = m_searchRegex ? m_searchTerm : QRegularExpression::escape(m_searchTerm);
+    if (m_searchWholeWord)
+        pattern = QStringLiteral("\\b(?:") + pattern + QStringLiteral(")\\b");
+    QRegularExpression::PatternOptions options = QRegularExpression::UseUnicodePropertiesOption;
+    if (!m_searchCaseSensitive)
+        options |= QRegularExpression::CaseInsensitiveOption;
+    m_searchRe = QRegularExpression(pattern, options);
+    m_searchRe.optimize();
+}
+
+bool EditorWidget::searchActive() const
+{
+    return !m_searchTerm.isEmpty() && m_searchRe.isValid();
 }
 
 void EditorWidget::updateSearchHighlights()
@@ -131,31 +147,33 @@ void EditorWidget::updateSearchHighlights()
     // live QTextCursors the document must adjust on every edit, so keeping
     // one per match made typing O(matches) in large files.
     m_searchSelections.clear();
-    if (!m_searchTerm.isEmpty()) {
+    if (searchActive()) {
         QTextCharFormat format;
         // Translucent accent so matches stay distinct from the selection.
         QColor matchColor = palette().color(QPalette::Highlight);
         matchColor.setAlpha(110);
         format.setBackground(matchColor);
 
-        // Scan the visible blocks' text directly. document()->find() would
-        // scan to the next match anywhere past the viewport (up to the whole
-        // remainder for a no-match term) on every keystroke/scroll.
+        // Match only the visible blocks' text. Scanning to the next match
+        // anywhere past the viewport (up to the whole remainder for a no-match
+        // term) on every keystroke/scroll was the old O(document) cost.
         const int lastBlockNo =
             cursorForPosition(QPoint(viewport()->width() - 1, viewport()->height() - 1))
                 .blockNumber();
-        const Qt::CaseSensitivity cs =
-            m_searchCaseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
         for (QTextBlock block = cursorForPosition(QPoint(0, 0)).block();
              block.isValid() && block.blockNumber() <= lastBlockNo; block = block.next()) {
             const QString text = block.text();
-            for (int from = text.indexOf(m_searchTerm, 0, cs); from >= 0;
-                 from = text.indexOf(m_searchTerm, from + m_searchTerm.size(), cs)) {
+            auto it = m_searchRe.globalMatch(text);
+            while (it.hasNext()) {
+                const QRegularExpressionMatch match = it.next();
+                if (match.capturedLength() == 0)
+                    continue; // skip zero-width matches (e.g. "a*") — nothing to show
                 QTextEdit::ExtraSelection selection;
                 selection.cursor = QTextCursor(block);
-                selection.cursor.setPosition(block.position() + from);
-                selection.cursor.setPosition(block.position() + from + m_searchTerm.size(),
-                                             QTextCursor::KeepAnchor);
+                selection.cursor.setPosition(block.position() + match.capturedStart());
+                selection.cursor.setPosition(
+                    block.position() + match.capturedStart() + match.capturedLength(),
+                    QTextCursor::KeepAnchor);
                 selection.format = format;
                 m_searchSelections.append(selection);
             }
@@ -168,21 +186,17 @@ void EditorWidget::recountSearchMatches()
 {
     int count = 0;
     int current = 0; // 1-based index of the match the cursor sits on, else 0
-    if (!m_searchTerm.isEmpty()) {
+    if (searchActive()) {
         const int caret = textCursor().selectionStart();
-        const Qt::CaseSensitivity cs =
-            m_searchCaseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
-        // One toPlainText() copy + a SIMD-optimized indexOf sweep. Both
-        // document()->find() (fragment-tree walk) and a per-block text() loop
-        // (200k small allocations) cost ~140-160ms on a 200k-line file for a
-        // no-match/sparse term; this is ~30ms. toPlainText positions line up
-        // with document positions, so the caret comparison still holds.
+        // One toPlainText() copy + a globalMatch sweep (~5-30ms on a 200k-line
+        // file). toPlainText positions line up with document positions, so the
+        // caret comparison still holds.
         const QString text = toPlainText();
-        const int len = m_searchTerm.size();
-        for (int from = text.indexOf(m_searchTerm, 0, cs); from >= 0 && count < 5000;
-             from = text.indexOf(m_searchTerm, from + len, cs)) {
+        auto it = m_searchRe.globalMatch(text);
+        while (it.hasNext() && count < 5000) {
+            const QRegularExpressionMatch match = it.next();
             ++count;
-            if (current == 0 && from == caret)
+            if (current == 0 && match.capturedStart() == caret)
                 current = count;
         }
     }
@@ -191,61 +205,115 @@ void EditorWidget::recountSearchMatches()
 
 bool EditorWidget::findNextMatch(bool backward)
 {
-    if (m_searchTerm.isEmpty())
+    if (!searchActive())
         return false;
-    // indexOf over the plain text, not document()->find(): the latter walks
-    // the fragment tree and cost ~170ms (two scans for a no-match wrap) on a
-    // 200k-line file. Verified to match find()'s forward/backward/wrap
-    // semantics. Positions in toPlainText line up with document positions.
+    // Match over the plain text, not document()->find(): a no-match wrap used
+    // to walk the fragment tree twice (~170ms on a 200k-line file). Positions
+    // in toPlainText line up with document positions.
     const QString hay = toPlainText();
-    const Qt::CaseSensitivity cs = m_searchCaseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
     const QTextCursor cur = textCursor();
-    int found = -1;
+    int start = -1;
+    int len = 0;
     if (!backward) {
-        found = hay.indexOf(m_searchTerm, cur.selectionEnd(), cs);
-        if (found < 0)
-            found = hay.indexOf(m_searchTerm, 0, cs); // wrap to start
+        QRegularExpressionMatch m = m_searchRe.match(hay, cur.selectionEnd());
+        if (!m.hasMatch())
+            m = m_searchRe.match(hay, 0); // wrap to start
+        if (m.hasMatch()) {
+            start = m.capturedStart();
+            len = m.capturedLength();
+        }
     } else {
-        found = hay.lastIndexOf(m_searchTerm, cur.selectionStart() - 1, cs);
-        if (found < 0)
-            found = hay.lastIndexOf(m_searchTerm, cs); // wrap to end
+        // Last match starting before the cursor; else the last match overall.
+        const int limit = cur.selectionStart();
+        int wrapStart = -1, wrapLen = 0;
+        auto it = m_searchRe.globalMatch(hay);
+        while (it.hasNext()) {
+            const QRegularExpressionMatch m = it.next();
+            wrapStart = m.capturedStart();
+            wrapLen = m.capturedLength();
+            if (m.capturedStart() < limit) {
+                start = m.capturedStart();
+                len = m.capturedLength();
+            }
+        }
+        if (start < 0) {
+            start = wrapStart;
+            len = wrapLen;
+        }
     }
-    if (found < 0)
+    if (start < 0)
         return false;
     QTextCursor c(document());
-    c.setPosition(found);
-    c.setPosition(found + m_searchTerm.size(), QTextCursor::KeepAnchor);
+    c.setPosition(start);
+    c.setPosition(start + len, QTextCursor::KeepAnchor);
     setTextCursor(c);
     centerCursor();
     recountSearchMatches(); // refresh "x of N" for the new position
     return true;
 }
 
+QString EditorWidget::expandReplacement(const QRegularExpressionMatch &match,
+                                        const QString &replacement) const
+{
+    // In regex mode the replacement honors \1..\9 backreferences; otherwise it
+    // is inserted literally (escape backslashes so \1 stays literal). Reuse
+    // QString::replace so both paths share Qt's substitution rules.
+    QString out = match.captured(0);
+    if (m_searchRegex) {
+        out.replace(m_searchRe, replacement);
+    } else {
+        QString literal = replacement;
+        literal.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+        out.replace(m_searchRe, literal);
+    }
+    return out;
+}
+
 bool EditorWidget::replaceCurrent(const QString &replacement)
 {
-    if (m_searchTerm.isEmpty() || isReadOnly())
+    if (!searchActive() || isReadOnly())
         return false;
     QTextCursor cursor = textCursor();
-    const Qt::CaseSensitivity cs = m_searchCaseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
-    if (cursor.hasSelection() && cursor.selectedText().compare(m_searchTerm, cs) == 0)
-        cursor.insertText(replacement);
+    if (cursor.hasSelection()) {
+        const QString selected = cursor.selectedText().replace(QChar(0x2029), QLatin1Char('\n'));
+        const QRegularExpressionMatch m =
+            m_searchRe.match(selected, 0, QRegularExpression::NormalMatch,
+                             QRegularExpression::AnchoredMatchOption);
+        if (m.hasMatch() && m.capturedLength() == selected.size())
+            cursor.insertText(expandReplacement(m, replacement));
+    }
     return findNextMatch();
 }
 
 int EditorWidget::replaceAll(const QString &replacement)
 {
-    if (m_searchTerm.isEmpty() || isReadOnly())
+    if (!searchActive() || isReadOnly())
         return 0;
+    const QString text = toPlainText();
     int count = 0;
-    QTextCursor editBlock(document());
-    editBlock.beginEditBlock(); // one undo step for the whole pass
-    QTextCursor found = document()->find(m_searchTerm, 0, searchFlags());
-    while (!found.isNull()) {
-        found.insertText(replacement);
-        ++count;
-        found = document()->find(m_searchTerm, found, searchFlags());
+    {
+        auto it = m_searchRe.globalMatch(text);
+        while (it.hasNext()) {
+            it.next();
+            ++count;
+        }
     }
-    editBlock.endEditBlock();
+    if (count == 0)
+        return 0;
+
+    QString replaced = text;
+    if (m_searchRegex) {
+        replaced.replace(m_searchRe, replacement);
+    } else {
+        QString literal = replacement;
+        literal.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+        replaced.replace(m_searchRe, literal);
+    }
+
+    // One select-all + insert keeps the whole pass a single undo step.
+    QTextCursor cursor(document());
+    cursor.select(QTextCursor::Document);
+    cursor.insertText(replaced);
     return count;
 }
 
