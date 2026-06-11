@@ -25,7 +25,8 @@ void applyDarkTheme(QApplication &app)
     QApplication::setStyle(QStringLiteral("Fusion"));
 
     // Official Dracula palette (draculatheme.com, JetBrains variant).
-    const QColor chrome(0x21, 0x22, 0x2c);     // panels, bars, menus
+    const QColor chrome(0x21, 0x22, 0x2c);     // popup chrome: menus, tooltips
+    const QColor canvas(0x34, 0x36, 0x49);     // window canvas behind the islands
     const QColor surface(0x28, 0x2a, 0x36);    // editor background
     const QColor text(0xf8, 0xf8, 0xf2);       // foreground
     const QColor chromeText(0xe8, 0xe8, 0xe2); // slightly dimmed chrome text
@@ -35,7 +36,7 @@ void applyDarkTheme(QApplication &app)
     const QColor accent(0xbd, 0x93, 0xf9); // purple
 
     QPalette palette;
-    palette.setColor(QPalette::Window, chrome);
+    palette.setColor(QPalette::Window, canvas);
     palette.setColor(QPalette::WindowText, chromeText);
     palette.setColor(QPalette::Base, surface);
     palette.setColor(QPalette::AlternateBase, QColor(0x2f, 0x31, 0x42)); // current line
@@ -52,7 +53,7 @@ void applyDarkTheme(QApplication &app)
     palette.setColor(QPalette::ToolTipText, chromeText);
     palette.setColor(QPalette::Light, QColor(0x3c, 0x3f, 0x51));
     palette.setColor(QPalette::Midlight, QColor(0x32, 0x34, 0x44));
-    palette.setColor(QPalette::Mid, QColor(0x2b, 0x2d, 0x3a));
+    palette.setColor(QPalette::Mid, canvas);
     palette.setColor(QPalette::Dark, QColor(0x19, 0x1a, 0x21));
     palette.setColor(QPalette::Shadow, QColor(0x12, 0x13, 0x18));
     palette.setColor(QPalette::Disabled, QPalette::WindowText, disabled);
@@ -195,24 +196,41 @@ int main(int argc, char *argv[])
         window.restoreSession();
     // No forced empty tab: with nothing to open/restore the window shows its
     // welcome page (quick actions + recent files/folders).
-    if (parser.isSet(screenshotOption)) {
+    if (parser.isSet(screenshotOption))
         window.showAllPanels(QDir::currentPath());
-        window.openFindForScreenshot(QStringLiteral("QString"));
-    }
     window.show();
 
     if (parser.isSet(screenshotOption)) {
         const QString shotPath = parser.value(screenshotOption);
         QTimer::singleShot(600, &window, [&window, shotPath] {
-            window.grab().save(shotPath);
-            // Also capture the settings dialog (non-modal) for UI review.
-            auto *dialog = new SettingsDialog(&window);
-            dialog->show();
-            QTimer::singleShot(300, dialog, [dialog, shotPath] {
-                const QFileInfo info(shotPath);
-                dialog->grab().save(info.path() + QLatin1Char('/') + info.completeBaseName() +
-                                    QStringLiteral("-settings.") + info.suffix());
-                QApplication::quit();
+            // Open find only now, with the layout settled: doing it before
+            // show() let ensureCursorVisible scroll against a 0-width
+            // viewport, capturing a bogus horizontal offset.
+            if (window.tabCount() > 0)
+                window.openFindForScreenshot(QStringLiteral("QString"));
+            // Grab after the match-count debounce (200ms) has fired and the
+            // count / status labels got their layout pass; grabbing
+            // synchronously clips them.
+            QTimer::singleShot(350, &window, [&window, shotPath] {
+                window.grab().save(shotPath);
+                // Also capture the settings dialog (non-modal) for UI review:
+                // the Appearance page, then the Plugins page.
+                auto *dialog = new SettingsDialog(&window);
+                dialog->setPluginHost(window.pluginHost());
+                dialog->setCommands(window.menuCommands()); // fills the Keyboard page
+                dialog->show();
+                QTimer::singleShot(300, dialog, [dialog, shotPath] {
+                    const QFileInfo info(shotPath);
+                    const QString base =
+                        info.path() + QLatin1Char('/') + info.completeBaseName();
+                    dialog->grab().save(base + QStringLiteral("-settings.") + info.suffix());
+                    dialog->setCurrentPage(3); // Plugins
+                    QTimer::singleShot(150, dialog, [dialog, base, info] {
+                        dialog->grab().save(base + QStringLiteral("-settings-plugins.") +
+                                            info.suffix());
+                        QApplication::quit();
+                    });
+                });
             });
         });
     }

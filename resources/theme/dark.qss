@@ -1,16 +1,28 @@
 /* AIditor dark theme — Dracula (draculatheme.com, JetBrains variant).
  *
- * Flat, modern chrome on top of Fusion + the Dracula QPalette set in main.cpp.
+ * Island layout on top of Fusion + the Dracula QPalette set in main.cpp:
+ * the window background is the LIGHTER canvas plane and every panel floats
+ * on it as a rounded island with a 4px gap (JetBrains 2025 islands look).
  * Color roles:
- *   #282a36  editor surface (QPalette::Base)
- *   #21222c  chrome: panels, bars, menus (QPalette::Window)
- *   #191a21  deepest separators / borders between panels
+ *   #343649  canvas: window background, menu/tool/status bars, island gaps
+ *            (≥1.20:1 against the editor surface so the islands read)
+ *   #282a36  editor island surface (QPalette::Base)
+ *   #1e1f29  panel islands (docks, trees, tab strip) — darker than the canvas
+ *            so the editor surface reads as the brightest plane
+ *   #21222c  popup chrome: menus, palette, tooltips
+ *   #191a21  deepest borders inside panels
  *   #1a1b23  recessed input surfaces
- *   #2b2d3a / #313445  hover / pressed chrome states
+ *   #2b2d3a  quiet hover tint on dark panels / recessed input borders
+ *   #424559 / #4c5066  hover / pressed on canvas & bright surfaces
+ *   #2f3142  section hairlines, hover on the editor surface
  *   #44475a  selection
- *   #bd93f9  accent (active tab, focus, primary button)
+ *   #bd93f9  accent (active tab, focus, checked, primary button) — sparingly
  *   #f8f8f2  foreground, #6272a4 muted/comment, #8be9fd links
  */
+
+QMainWindow {
+    background-color: #343649;
+}
 
 QToolTip {
     background-color: #21222c;
@@ -22,10 +34,10 @@ QToolTip {
 /* ---------- Menu bar & menus ---------- */
 
 QMenuBar {
-    background-color: #21222c;
+    background-color: #343649;
     color: #e8e8e2;
-    border-bottom: 1px solid #191a21;
-    padding: 1px 4px;
+    border: none;
+    padding: 0 4px;
 }
 
 QMenuBar::item {
@@ -36,7 +48,7 @@ QMenuBar::item {
 
 QMenuBar::item:selected,
 QMenuBar::item:pressed {
-    background: #2b2d3a;
+    background: #424559;
     color: #f8f8f2;
 }
 
@@ -64,24 +76,24 @@ QMenu::item:disabled {
 
 QMenu::separator {
     height: 1px;
-    background: #2b2d3a;
+    background: #2f3142; /* unified hairline tone on the popup chrome */
     margin: 4px 8px;
 }
 
-/* ---------- Toolbar ---------- */
+/* ---------- Toolbar (full-width canvas chrome, no borders) ---------- */
 
 QToolBar {
-    background-color: #21222c;
+    background-color: #343649;
     border: none;
-    border-bottom: 1px solid #191a21;
-    padding: 3px 6px;
-    spacing: 2px;
+    min-height: 38px;
+    padding: 4px 8px;
+    spacing: 4px;
 }
 
 QToolBar::separator {
     width: 1px;
-    background: #2b2d3a;
-    margin: 5px 5px;
+    background: #424559;
+    margin: 6px 5px;
 }
 
 QToolButton {
@@ -89,37 +101,95 @@ QToolButton {
     color: #e8e8e2;
     border: none;
     border-radius: 5px;
-    padding: 5px;
+    padding: 6px; /* 16px icons -> 28x28 hit targets */
 }
 
 QToolButton:hover {
-    background: #2b2d3a;
+    background: #424559;
 }
 
 QToolButton:pressed {
-    background: #313445;
+    background: #4c5066;
 }
 
 QToolButton:checked {
-    background: #44475a;
+    background: rgba(189, 147, 249, 0.12);
     color: #f8f8f2;
 }
 
 QToolButton:checked:hover {
-    background: #4d5066;
+    background: rgba(189, 147, 249, 0.18);
+}
+
+/* Hamburger opening the (hidden) menu bar's menus; plain icon button. */
+QToolButton#toolbarMenuButton::menu-indicator {
+    image: none;
+    width: 0;
+}
+
+/* Dock toggles use the generic checked fill above plus an accent-colored
+ * QIcon::On glyph — the JetBrains/Fleet lit-toggle pattern (no underline:
+ * that's a tab metaphor, not a toggle). */
+
+/* Project widget: the open folder's name + chevron, JetBrains style. */
+QToolButton#toolbarProjectButton {
+    font-size: 13px;
+    font-weight: 600;
+    color: #f8f8f2;
+    padding: 4px 22px 4px 10px; /* room for the chevron on the right */
+    border-radius: 6px;
+}
+
+QToolButton#toolbarProjectButton::menu-indicator {
+    image: url(:/theme/icons/chevron-down.svg);
+    width: 12px;
+    height: 12px;
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+    right: 6px;
+}
+
+/* Command-palette affordance: a recessed search pill (a step darker than the
+ * canvas; lifted with it so it doesn't read as a hole) with a right-aligned
+ * shortcut hint inside. */
+QPushButton#toolbarSearchButton {
+    background: #2b2d3a;
+    color: #9a9db2;
+    border: 1px solid #21222c;
+    border-radius: 6px;
+    padding: 4px 14px 4px 8px;
+    font-size: 12px;
+    font-weight: normal;
+    text-align: left;
+}
+
+QPushButton#toolbarSearchButton:hover,
+QPushButton#toolbarSearchButton:pressed {
+    background: #2f3142;
+    color: #e8e8e2;
+}
+
+QLabel#toolbarSearchHint {
+    background: transparent;
+    color: #545771;
+    font-size: 11px;
 }
 
 /* ---------- Find / replace bar ---------- */
 
+/* Overlaid inside the editor island, below its tab bar. */
 QWidget#findBar {
-    background-color: #21222c;
+    background-color: #282a36;
     border-bottom: 1px solid #191a21;
 }
 
+/* All find-bar controls share one 24px height. The extra right padding keeps
+ * the trailing toggle icons off the field border. */
 QWidget#findBar QLineEdit {
-    padding: 3px 8px;
+    padding: 3px 10px 3px 8px;
     border-radius: 4px;
-    min-height: 18px;
+    min-height: 16px;
+    max-height: 16px;
 }
 
 /* Bad regex: clear danger border, leaving the normal field untouched. */
@@ -136,62 +206,64 @@ QWidget#findBar QToolButton {
     border: 1px solid transparent;
     border-radius: 4px;
     padding: 3px;
-    min-width: 18px;
-    min-height: 18px;
+    min-width: 16px;
+    min-height: 16px;
+    max-height: 16px;
     color: #9a9db2;
 }
 
 QWidget#findBar QToolButton:hover {
-    background: #2b2d3a;
+    background: #424559;
     color: #e8e8e2;
 }
 
 QWidget#findBar QToolButton:pressed {
-    background: #313445;
+    background: #4c5066;
 }
 
-/* Case / whole-word / regex toggles: a consistent compact, monospace set
- * with an obvious accent-lit checked state. */
+/* Match-case toggle in the Search panel (the find bar's toggles live inside
+ * its field): icon-based with an accent-lit checked state. */
 QToolButton#findToggle {
     background: transparent;
     border: 1px solid transparent;
     border-radius: 4px;
-    padding: 2px 4px;
-    min-width: 22px;
+    padding: 2px;
+    min-width: 18px;
     min-height: 18px;
-    color: #8084a0;
-    font-family: "JetBrains Mono", "Cascadia Code", "Fira Code", monospace;
-    font-size: 12px;
-    font-weight: 600;
+    max-height: 20px;
 }
 
 QToolButton#findToggle:hover {
-    background: #2b2d3a;
-    color: #e8e8e2;
-}
-
-QToolButton#findToggle:pressed {
-    background: #313445;
+    background: #424559;
 }
 
 QToolButton#findToggle:checked {
     background: rgba(189, 147, 249, 0.18);
     border-color: #bd93f9;
-    color: #bd93f9;
 }
 
 QToolButton#findToggle:checked:hover {
     background: rgba(189, 147, 249, 0.28);
-    color: #caa6fb;
 }
 
-QToolButton#findToggle:checked:pressed {
-    background: rgba(189, 147, 249, 0.34);
-}
-
+/* Replace / Replace All as quiet ghost buttons — chrome only on hover. */
 QWidget#findBar QPushButton {
-    padding: 3px 12px;
+    background: transparent;
+    border: 1px solid transparent;
+    color: #9a9db2;
+    padding: 3px 10px;
     border-radius: 4px;
+    min-height: 16px;
+    max-height: 16px;
+}
+
+QWidget#findBar QPushButton:hover {
+    background: #424559;
+    color: #e8e8e2;
+}
+
+QWidget#findBar QPushButton:pressed {
+    background: #4c5066;
 }
 
 QLabel#findMatches {
@@ -200,94 +272,180 @@ QLabel#findMatches {
     padding: 0 4px;
 }
 
-/* ---------- Editor tabs ---------- */
+QLabel#findMatches[noResults="true"] {
+    color: #ff5555;
+}
+
+/* ---------- Editor island (tab strip + editor) ---------- */
+
+/* The editor group is an island: its tab strip forms the rounded top. */
+QTabWidget {
+    background: #1e1f29;
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
+}
 
 QTabWidget::pane {
     border: none;
 }
 
-QTabBar {
-    background: #21222c;
+QTabWidget::tab-bar {
+    left: 8px; /* keep the first tab off the rounded corner */
 }
 
-QTabBar::tab {
-    background: #21222c;
+QTabWidget QTabBar {
+    background: transparent;
+}
+
+QTabWidget QTabBar::tab {
+    background: #1e1f29;
     color: #9a9db2;
     border: none;
     border-bottom: 2px solid transparent;
-    border-right: 1px solid #191a21;
-    padding: 7px 14px 5px 14px;
-    min-width: 64px;
+    padding: 7px 16px 5px 16px;
 }
 
-QTabBar::tab:selected {
+QTabWidget QTabBar::tab:selected {
     background: #282a36;
     color: #f8f8f2;
     border-bottom: 2px solid #bd93f9;
 }
 
-QTabBar::tab:hover:!selected {
+QTabWidget QTabBar::tab:hover:!selected {
     background: #2b2d3a;
     color: #e8e8e2;
 }
 
-QTabBar::close-button {
-    image: url(:/theme/icons/close-dim.svg);
-    border-radius: 3px;
-    margin: 1px;
+/* Split-editor handle in the tab strip's top-right corner. */
+QToolButton#tabCornerButton {
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    padding: 2px;
 }
 
-QTabBar::close-button:hover {
-    image: url(:/theme/icons/close.svg);
-    background: #44475a;
+QToolButton#tabCornerButton:hover {
+    background: #2f3142;
 }
 
-/* ---------- Dock panels ---------- */
-
-QDockWidget {
-    color: #9a9db2;
-    titlebar-close-icon: url(:/theme/icons/close-dim.svg);
-    titlebar-normal-icon: url(:/theme/icons/float-dim.svg);
+QToolButton#tabCornerButton:pressed {
+    background: #4c5066;
 }
 
-QDockWidget::title {
-    background: #21222c;
-    border-bottom: 1px solid #191a21;
-    padding: 7px 12px;
-    text-align: left;
-}
-
-QDockWidget::close-button,
-QDockWidget::float-button {
+/* Per-tab close buttons are custom widgets (they double as the modified
+ * indicator); only the hover surface is styled here. */
+QToolButton#tabCloseButton {
     background: transparent;
     border: none;
     border-radius: 3px;
+    padding: 0;
 }
 
-QDockWidget::close-button:hover,
-QDockWidget::float-button:hover {
-    background: #2b2d3a;
+QToolButton#tabCloseButton:hover {
+    background: #44475a;
 }
 
+/* ---------- Dock panels (islands) ---------- */
+
+/* The Explorer|Search switcher on top of the left panel: styled as the
+ * island's header (rounded top, underlined active tab). */
+QMainWindow > QTabBar {
+    background: #1e1f29;
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
+}
+
+QMainWindow > QTabBar::tab {
+    background: transparent;
+    color: #9a9db2;
+    border: none;
+    border-bottom: 2px solid transparent;
+    padding: 6px 12px 4px 12px;
+    font-size: 12px;
+    font-weight: 500;
+    min-height: 16px;
+}
+
+QMainWindow > QTabBar::tab:first {
+    margin-left: 8px; /* off the rounded corner */
+}
+
+QMainWindow > QTabBar::tab:selected {
+    color: #f8f8f2;
+    border-bottom: 2px solid #bd93f9;
+}
+
+QMainWindow > QTabBar::tab:hover:!selected {
+    color: #e8e8e2;
+}
+
+/* The dock itself shows the canvas through the islands' rounded corners. */
+QDockWidget {
+    background: #343649;
+}
+
+/* Tool-window header row (custom title bar widget). */
+QWidget#dockTitleBar {
+    background: #1e1f29;
+}
+
+/* The right-edge Assistant has no switcher above, so its header is the
+ * island's rounded top; left docks get the same treatment while the
+ * Explorer|Search switcher is hidden (property set by MainWindow). */
+QDockWidget#AssistantDock QWidget#dockTitleBar,
+QWidget#dockTitleBar[roundedTop="true"] {
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
+}
+
+QLabel#dockTitleLabel {
+    color: #9a9db2;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+QToolButton#dockHideButton,
+QToolButton#assistantNewButton {
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    padding: 2px;
+}
+
+QToolButton#dockHideButton:hover,
+QToolButton#assistantNewButton:hover {
+    background: #2f3142;
+}
+
+/* Island body: panels paint their rounded bottom here; inner views are
+ * transparent so the corners stay rounded. */
+QWidget#dockIsland {
+    background-color: #1e1f29;
+    border-bottom-left-radius: 8px;
+    border-bottom-right-radius: 8px;
+}
+
+/* 4px canvas gaps between the islands. */
 QMainWindow::separator {
-    background: #191a21;
-    width: 2px;
-    height: 2px;
+    background: #343649;
+    width: 4px;
+    height: 4px;
 }
 
 QMainWindow::separator:hover {
-    background: #bd93f9;
+    background: #44475a;
 }
 
 QSplitter::handle {
-    background: #191a21;
+    background: #343649;
 }
 
-/* ---------- Status bar ---------- */
+/* ---------- Status bar (full-width canvas chrome) ---------- */
 
 QStatusBar {
-    background: #21222c;
-    border-top: 1px solid #191a21;
+    background: #343649;
+    border: none;
+    min-height: 24px;
     color: #9a9db2;
 }
 
@@ -301,6 +459,21 @@ QStatusBar QLabel {
     padding: 1px 6px;
 }
 
+/* Active file's project-relative path, muted, on the left. */
+QStatusBar QLabel#statusPathLabel {
+    color: #6272a4;
+    font-size: 12px;
+    padding: 1px 8px;
+}
+
+/* Uniform affordance with the cursor/EOL/language items beside them. */
+QStatusBar QLabel#statusEncodingLabel:hover,
+QStatusBar QLabel#statusBranchLabel:hover {
+    background: #424559;
+    border-radius: 4px;
+    color: #e8e8e2;
+}
+
 /* Current git branch: a calm, muted status item (not a badge), matching the
  * encoding / cursor / EOL items beside it. */
 QStatusBar QLabel#statusBranchLabel {
@@ -309,7 +482,8 @@ QStatusBar QLabel#statusBranchLabel {
     padding: 1px 6px;
 }
 
-QStatusBar QLabel[warning="true"] {
+QStatusBar QLabel[warning="true"],
+QStatusBar QLabel#statusEncodingLabel[warning="true"]:hover {
     background: #ffb86c;
     border-radius: 4px;
     color: #282a36;
@@ -331,8 +505,21 @@ QStatusBar QComboBox {
 }
 
 QStatusBar QComboBox:hover {
-    background: #2b2d3a;
+    background: #424559;
     color: #e8e8e2;
+}
+
+/* No drop-down chevron in the status bar: with AdjustToContents the hover
+ * pill hugs the text, and a detached arrow ~40px away read as a bug. */
+QStatusBar QComboBox::drop-down {
+    border: none;
+    width: 0;
+}
+
+QStatusBar QComboBox::down-arrow {
+    image: none;
+    width: 0;
+    height: 0;
 }
 
 QToolButton#statusEolButton {
@@ -345,12 +532,12 @@ QToolButton#statusEolButton {
 }
 
 QToolButton#statusEolButton:hover {
-    background: #2b2d3a;
+    background: #424559;
     color: #e8e8e2;
 }
 
 QToolButton#statusEolButton:pressed {
-    background: #313445;
+    background: #4c5066;
 }
 
 QToolButton#statusEolButton:disabled {
@@ -372,12 +559,12 @@ QToolButton#statusCursorButton {
 }
 
 QToolButton#statusCursorButton:hover {
-    background: #2b2d3a;
+    background: #424559;
     color: #e8e8e2;
 }
 
 QToolButton#statusCursorButton:pressed {
-    background: #313445;
+    background: #4c5066;
 }
 
 QToolButton#statusCursorButton:disabled {
@@ -495,20 +682,21 @@ QSpinBox::down-arrow {
     height: 10px;
 }
 
+/* Neutral buttons sit slightly raised over the (lifted) canvas. */
 QPushButton {
-    background: #2b2d3a;
+    background: #3a3c50;
     color: #e8e8e2;
-    border: 1px solid #3a3c50;
+    border: 1px solid #44475a;
     border-radius: 5px;
     padding: 5px 14px;
 }
 
 QPushButton:hover {
-    background: #363949;
+    background: #44475a;
 }
 
 QPushButton:pressed {
-    background: #262834;
+    background: #2b2d3a;
 }
 
 QPushButton:focus {
@@ -536,15 +724,79 @@ QPushButton#accentButton:pressed {
 }
 
 QPushButton:disabled {
-    background: #262834;
+    background: #2b2d3a;
     color: #5a5d72;
-    border-color: #2b2d3a;
+    border-color: #343649;
 }
 
 QPushButton#accentButton:disabled {
     background: #4a3d66;
     color: #8a8da2;
     border-color: #4a3d66;
+}
+
+/* Check and radio indicators: recessed wells that fill with the accent when
+ * checked (glyphs are bundled SVGs — Fusion's raw indicators look foreign). */
+QCheckBox {
+    spacing: 8px;
+}
+
+QCheckBox::indicator {
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    background: #1a1b23;
+    border: 1px solid #3a3c50;
+}
+
+QCheckBox::indicator:hover {
+    border-color: #44475a;
+}
+
+QCheckBox::indicator:checked {
+    background: #bd93f9;
+    border-color: #bd93f9;
+    image: url(:/theme/icons/check.svg);
+}
+
+QCheckBox::indicator:disabled {
+    background: #1a1b23;
+    border-color: #2b2d3a;
+}
+
+QCheckBox::indicator:checked:disabled {
+    image: url(:/theme/icons/check-disabled.svg);
+}
+
+QRadioButton {
+    spacing: 8px;
+}
+
+QRadioButton::indicator {
+    width: 16px;
+    height: 16px;
+    border-radius: 8px;
+    background: #1a1b23;
+    border: 1px solid #3a3c50;
+}
+
+QRadioButton::indicator:hover {
+    border-color: #44475a;
+}
+
+QRadioButton::indicator:checked {
+    background: #bd93f9;
+    border-color: #bd93f9;
+    image: url(:/theme/icons/radio-dot.svg);
+}
+
+QRadioButton::indicator:disabled {
+    background: #1a1b23;
+    border-color: #2b2d3a;
+}
+
+QRadioButton::indicator:checked:disabled {
+    image: url(:/theme/icons/radio-dot-disabled.svg);
 }
 
 /* ---------- Scrollbars (slim, rounded, no arrows) ---------- */
@@ -598,10 +850,39 @@ QScrollBar::sub-page {
     background: transparent;
 }
 
+/* Editor scrollbars (OverlayScrollBar): the widget paints its own auto-hiding
+ * handle with palette colors. These rules only fix the geometry the style
+ * reports for hit-testing — a slim 10px lane, no arrows, no handle margins —
+ * so clicks land exactly on the painted pill. */
+QScrollBar#editorScrollBar:vertical {
+    background: transparent;
+    width: 10px;
+    margin: 0;
+}
+
+QScrollBar#editorScrollBar:horizontal {
+    background: transparent;
+    height: 10px;
+    margin: 0;
+}
+
+QScrollBar#editorScrollBar::handle:vertical {
+    background: transparent;
+    margin: 0;
+    min-height: 24px;
+}
+
+QScrollBar#editorScrollBar::handle:horizontal {
+    background: transparent;
+    margin: 0;
+    min-width: 24px;
+}
+
 /* ---------- Explorer tree ---------- */
 
+/* Transparent over the island wrapper so its rounded corners survive. */
 QTreeView {
-    background: #21222c;
+    background: transparent;
     color: #e8e8e2;
     border: none;
     outline: 0;
@@ -610,7 +891,7 @@ QTreeView {
 }
 
 QTreeView::item {
-    padding: 4px 2px;
+    padding: 2px 2px;
     border: none;
 }
 
@@ -647,7 +928,7 @@ QTreeView::branch:open:has-children:has-siblings {
 }
 
 QHeaderView::section {
-    background: #21222c;
+    background: #1e1f29;
     color: #9a9db2;
     border: none;
     border-bottom: 1px solid #191a21;
@@ -670,9 +951,9 @@ QLabel#searchSummary {
     padding: 2px 0;
 }
 
-/* Results tree: roomy rows, grouped by file. */
+/* Results tree: roomy rows, grouped by file; transparent over the island. */
 QTreeWidget#searchResults {
-    background: #21222c;
+    background: transparent;
     color: #e8e8e2;
     border: none;
     outline: 0;
@@ -733,38 +1014,228 @@ QPlainTextEdit {
     selection-color: #f8f8f2;
 }
 
+/* While a search is active the editor's own selection IS the current find
+ * match: tint it with the Dracula-orange fill — rgba(255,184,108,0.35)
+ * flattened onto the #282a36 surface — so it reads instantly apart from the
+ * gray "other match" marks (EditorWidget toggles the property). */
+EditorWidget[searchActive="true"] {
+    selection-background-color: #735c49;
+    selection-color: #f8f8f2;
+}
+
 /* ---------- Assistant panel ---------- */
 
-QDockWidget#AssistantDock QPlainTextEdit {
+/* Transcript scroll area sits flat on the island surface. */
+QScrollArea#assistantScroll,
+QWidget#assistantScrollBody {
+    background: transparent;
+    border: none;
+}
+
+/* Role caption above each message; the assistant's name carries the accent. */
+QLabel#assistantMessageRole {
+    color: #9a9db2;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QLabel#assistantMessageRole[accent="true"] {
+    color: #bd93f9;
+}
+
+/* Message prose (markdown rendered as rich text). */
+QLabel#assistantMessageBody {
+    color: #e8e8e2;
+    font-size: 13px;
+}
+
+/* Animated "·/··/···" placeholder while waiting for the first delta. */
+QLabel#assistantBusyLabel {
+    color: #6272a4;
+    font-size: 13px;
+}
+
+/* Fenced code blocks: recessed rounded surface with a hairline border. */
+QFrame#assistantCodeBlock {
     background: #1a1b23;
+    border: 1px solid #2f3142;
+    border-radius: 6px;
+}
+
+QFrame#assistantCodeBlock QPlainTextEdit {
+    background: transparent;
+    border: none;
+    color: #f8f8f2;
+}
+
+/* Auto-growing prompt input: recessed like every other field, 6px radius. */
+QPlainTextEdit#assistantInput {
+    background: #1a1b23;
+    color: #e8e8e2;
     border: 1px solid #2b2d3a;
     border-radius: 6px;
-    padding: 4px;
+    padding: 2px 6px;
+}
+
+QPlainTextEdit#assistantInput:hover {
+    border-color: #44475a;
+}
+
+QPlainTextEdit#assistantInput:focus {
+    border-color: #bd93f9;
+}
+
+QPlainTextEdit#assistantInput:disabled {
+    color: #5a5d72;
+    background: #1e1f29;
+}
+
+/* Sample-prompt chip in the empty state: clicking pre-fills the input. */
+QPushButton#assistantPromptChip {
+    background: #1a1b23;
+    border: 1px solid #2b2d3a;
+    border-radius: 12px;
+    color: #9a9db2;
+    font-size: 12px;
+    padding: 4px 12px;
+}
+
+QPushButton#assistantPromptChip:hover {
+    border-color: #44475a;
     color: #e8e8e2;
+}
+
+QPushButton#assistantPromptChip:pressed {
+    background: #2b2d3a;
+}
+
+/* Icon-only accent send button beside the input. */
+QDockWidget#AssistantDock QPushButton#accentButton {
+    padding: 2px;
+    border-radius: 6px;
+}
+
+/* Plugin selector living in the dock title bar, not a form control: smaller
+ * than the dock title so the row reads title left, quiet control right. The
+ * resting chevron is hidden; the hover pill (plus the chevron re-appearing)
+ * is the affordance. The status strip's model picker shares the pattern. */
+QComboBox#assistantPluginBox,
+QComboBox#assistantModelBox {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: #9a9db2;
+    font-size: 11px;
+    padding: 2px 6px;
+}
+
+QComboBox#assistantPluginBox:hover,
+QComboBox#assistantModelBox:hover {
+    background: #2f3142;
+    color: #e8e8e2;
+}
+
+QComboBox#assistantModelBox:disabled {
+    color: #5a5d72;
+}
+
+QComboBox#assistantPluginBox::drop-down,
+QComboBox#assistantModelBox::drop-down {
+    border: none;
+    width: 12px;
+}
+
+QComboBox#assistantPluginBox::down-arrow,
+QComboBox#assistantModelBox::down-arrow {
+    image: none;
+    width: 0;
+    height: 0;
+}
+
+QComboBox#assistantPluginBox::down-arrow:hover,
+QComboBox#assistantModelBox::down-arrow:hover {
+    image: url(:/theme/icons/chevron-down.svg);
+    width: 10px;
+    height: 10px;
+}
+
+/* Status strip between transcript and input: transparent on the island, the
+ * model picker left, compact context / cost readouts right (full numbers in
+ * the tooltips). Context turns warning-orange at >= 80% of the window. */
+QWidget#assistantStatusBar {
+    background: transparent;
+}
+
+QLabel#assistantContextLabel,
+QLabel#assistantCostLabel {
+    color: #6272a4;
+    font-size: 11px;
+    padding: 1px 6px;
+}
+
+QLabel#assistantContextLabel[warning="true"] {
+    color: #ffb86c;
+}
+
+/* Centered hint shown while the transcript is empty. */
+QLabel#assistantEmptyTitle {
+    color: #9a9db2;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QLabel#assistantEmptyBody {
+    color: #6272a4;
+    font-size: 12px;
+}
+
+/* Link-styled empty-state action; underline on hover only. */
+QPushButton#assistantEmptyAction {
+    background: transparent;
+    border: none;
+    color: #8be9fd;
+    font-size: 12px;
+    padding: 2px 4px;
+    text-decoration: none;
+}
+
+QPushButton#assistantEmptyAction:hover {
+    text-decoration: underline;
 }
 
 /* ---------- Welcome page ---------- */
 
+/* The welcome page is the editor island's empty state — same rounded look. */
 QWidget#welcomePage {
     background: #282a36;
+    border-radius: 8px;
 }
 
+/* One shared text edge: title, subtitle, section labels and list rows all
+ * start 12px in — the same inset the action buttons give their labels — so
+ * the page has a single left line instead of three competing ones. The title
+ * gets 4px only: its 34px glyphs carry ~8px of their own optical inset
+ * (pixel-measured), so 4px puts its ink on the same edge. */
 QLabel#welcomeTitle {
     font-size: 34px;
     font-weight: 600;
     color: #f8f8f2;
+    padding-left: 4px;
 }
 
 QLabel#welcomeSubtitle {
     font-size: 14px;
-    color: #6272a4;
+    color: #9a9db2;
+    padding-left: 12px;
 }
 
+/* Sentence-case section labels (Qt QSS has no letter-spacing, so all-caps
+ * micro-labels can't be tracked out — sentence case reads better). */
 QLabel#welcomeSection {
-    font-size: 11px;
-    font-weight: 700;
-    color: #6272a4;
-    padding: 0 2px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #9a9db2;
+    padding: 0 2px 0 12px;
     margin-bottom: 2px;
 }
 
@@ -790,14 +1261,13 @@ QPushButton#welcomeAction:focus {
     border-color: #bd93f9;
 }
 
+/* Note: no ":hover QLabel" descendant rule here — Qt does not evaluate
+ * ancestor pseudo-states in descendant selectors (the label would render
+ * purple permanently). The hover surface on the button is enough. */
 QLabel#welcomeActionLabel {
     background: transparent;
     color: #e8e8e2;
     font-size: 14px;
-}
-
-QPushButton#welcomeAction:hover QLabel#welcomeActionLabel {
-    color: #bd93f9;
 }
 
 QLabel#welcomeActionShortcut {
@@ -815,7 +1285,7 @@ QListWidget#welcomeRecentList {
 }
 
 QListWidget#welcomeRecentList::item {
-    padding: 6px 8px;
+    padding: 6px 8px 6px 12px; /* rows share the page's 12px text edge */
     border-radius: 6px;
     color: #8be9fd;
 }
@@ -858,16 +1328,32 @@ QListWidget::item:selected {
     color: #f8f8f2;
 }
 
-QListWidget#settingsSidebar {
+/* Sidebar pane: search field above the category list (IntelliJ settings). */
+QWidget#settingsSidebarPane {
     background: #1a1b23;
-    border: none;
     border-right: 1px solid #191a21;
+}
+
+QLineEdit#settingsSearch {
+    background: #21222c;
+    border: 1px solid #2b2d3a;
+    border-radius: 5px;
+    padding: 2px 8px;
+}
+
+QLineEdit#settingsSearch:focus {
+    border-color: #bd93f9;
+}
+
+QListWidget#settingsSidebar {
+    background: transparent;
+    border: none;
     border-radius: 0;
-    padding: 10px 8px;
+    padding: 0;
 }
 
 QListWidget#settingsSidebar::item {
-    padding: 8px 12px;
+    padding: 6px 12px;
     border-radius: 5px;
     color: #9a9db2;
     margin: 1px 0;
@@ -879,7 +1365,7 @@ QListWidget#settingsSidebar::item:hover {
 }
 
 QListWidget#settingsSidebar::item:selected {
-    background: #44475a;
+    background: rgba(189, 147, 249, 0.20);
     color: #f8f8f2;
 }
 
@@ -889,10 +1375,18 @@ QLabel#pageTitle {
     color: #f8f8f2;
 }
 
-QLabel#sectionLabel {
-    font-size: 11px;
-    font-weight: 700;
-    color: #6272a4;
+/* Titled separators between settings groups: label + a hairline filling the
+ * rest of the row (IntelliJ group headers, not all-caps micro-labels). */
+QLabel#settingsSectionTitle {
+    font-size: 13px;
+    font-weight: 600;
+    color: #e8e8e2;
+}
+
+QFrame#settingsSectionLine {
+    background: #2f3142; /* unified section hairline (same as the footer's) */
+    border: none;
+    max-height: 1px;
 }
 
 QLabel#mutedCaption {
@@ -900,8 +1394,37 @@ QLabel#mutedCaption {
     font-size: 12px;
 }
 
+/* Centered placeholder shown inside an empty list (e.g. allowed paths). */
+QLabel#emptyListHint {
+    color: #545771;
+    font-size: 12px;
+    background: transparent;
+}
+
+/* Settings → Plugins: one row per installed plugin (icon, name + meta lines,
+ * enable checkbox on the right). */
+QWidget#pluginRow {
+    background: transparent;
+    border-radius: 5px;
+}
+
+QWidget#pluginRow:hover {
+    background: #424559;
+}
+
+QLabel#pluginRowName {
+    color: #e8e8e2;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QLabel#pluginRowMeta {
+    color: #6272a4;
+    font-size: 12px;
+}
+
 QFrame#settingsFooter {
-    border-top: 1px solid #191a21;
+    border-top: 1px solid #2f3142; /* unified section hairline */
 }
 
 /* ---------- Command palette ---------- */
