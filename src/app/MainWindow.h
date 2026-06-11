@@ -7,6 +7,7 @@
 
 class QComboBox;
 class QLabel;
+class QSplitter;
 class QStackedWidget;
 class QTabWidget;
 class QToolButton;
@@ -51,6 +52,7 @@ public slots:
     void newFile();
 
 protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dropEvent(QDropEvent *event) override;
@@ -91,7 +93,21 @@ private:
     void updateCentralView();                 // welcome page vs tab stack
     void applyZoom();                         // push m_zoom to every open editor
 
-    QTabWidget *m_tabs;
+    // Editor groups (side-by-side split). m_tabs is the *active* group; m_groups
+    // holds all (1 or 2). Most code uses currentEditor() → m_tabs and is split-
+    // agnostic; "all open editors" work iterates allEditors().
+    QTabWidget *configureGroup(QTabWidget *group);
+    void setActiveGroup(QTabWidget *group);
+    void syncToCurrentEditor();
+    QTabWidget *groupOf(const EditorWidget *editor) const;
+    QList<EditorWidget *> allEditors() const;
+    void splitEditorRight();
+    void closeTabIn(QTabWidget *group, int index);
+    void collapseIfEmpty(QTabWidget *group);
+
+    QTabWidget *m_tabs; // the active group
+    QList<QTabWidget *> m_groups;
+    QSplitter *m_editorSplitter = nullptr;
     QStackedWidget *m_centralStack = nullptr;
     WelcomeWidget *m_welcome = nullptr;
     FindBar *m_findBar = nullptr;

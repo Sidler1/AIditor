@@ -27,6 +27,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
+#include <QSplitter>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QStyle>
@@ -67,17 +68,14 @@ MainWindow::MainWindow(QWidget *parent)
     , m_pluginHost(new PluginHost(this, this))
     , m_assistant(nullptr)
 {
-    m_tabs->setTabsClosable(true);
-    m_tabs->setMovable(true);
-    m_tabs->setDocumentMode(true);
-    m_tabs->setElideMode(Qt::ElideRight);
-    m_tabs->tabBar()->setExpanding(false);
+    configureGroup(m_tabs); // m_tabs is the first (and active) editor group
+    m_groups.append(m_tabs);
 
     m_findBar = new FindBar(this);
     m_findBar->hide();
 
     // The central area swaps between the welcome page (no tabs open) and the
-    // tab stack. The find bar sits above both.
+    // editor splitter (one or two side-by-side groups). The find bar sits above.
     m_welcome = new WelcomeWidget(this);
     connect(m_welcome, &WelcomeWidget::newFileRequested, this, &MainWindow::newFile);
     connect(m_welcome, &WelcomeWidget::openFileRequested, this, &MainWindow::open);
@@ -87,9 +85,13 @@ MainWindow::MainWindow(QWidget *parent)
         openFolderPath(path);
     });
 
+    m_editorSplitter = new QSplitter(Qt::Horizontal, this);
+    m_editorSplitter->setChildrenCollapsible(false);
+    m_editorSplitter->addWidget(m_tabs);
+
     m_centralStack = new QStackedWidget(this);
-    m_centralStack->addWidget(m_welcome); // index 0
-    m_centralStack->addWidget(m_tabs);    // index 1
+    m_centralStack->addWidget(m_welcome);        // index 0
+    m_centralStack->addWidget(m_editorSplitter); // index 1
 
     auto *central = new QWidget(this);
     auto *centralLayout = new QVBoxLayout(central);
@@ -120,9 +122,7 @@ MainWindow::MainWindow(QWidget *parent)
     });
     connect(m_findBar, &FindBar::closeRequested, this, &MainWindow::hideFindBar);
 
-    connect(m_tabs, &QTabWidget::tabCloseRequested, this, &MainWindow::closeTab);
-
-    // Ctrl+PgDown / Ctrl+PgUp cycle tabs (VSCode/Sublime convention).
+    // Ctrl+PgDown / Ctrl+PgUp cycle tabs within the active group.
     const auto cycleTab = [this](int delta) {
         const int count = m_tabs->count();
         if (count > 1)
@@ -136,20 +136,6 @@ MainWindow::MainWindow(QWidget *parent)
     prevTab->setShortcut(QKeySequence(QStringLiteral("Ctrl+PgUp")));
     connect(prevTab, &QAction::triggered, this, [cycleTab] { cycleTab(-1); });
     addAction(prevTab);
-    connect(m_tabs, &QTabWidget::currentChanged, this, [this] {
-        updateWindowTitle();
-        updateCursorPosition();
-        updateLanguageBox();
-        updateEolButton();
-        updateEncodingLabel();
-        updateReadOnlyLabel();
-        // Carry an open search over to the newly focused editor.
-        if (auto *editor = currentEditor()) {
-            editor->setSearchTerm(m_findBar->isVisible() ? m_findBar->searchTerm() : QString(),
-                                  m_findBar->caseSensitive(), m_findBar->wholeWord(),
-                                  m_findBar->regex());
-        }
-    });
 
     addDockWidget(Qt::LeftDockWidgetArea, m_fileTree);
     m_fileTree->hide();
@@ -341,10 +327,8 @@ MainWindow::MainWindow(QWidget *parent)
         QSettings().value(QStringLiteral("editor/wordWrap"), false).toBool());
     connect(actionWordWrap, &QAction::toggled, this, [this](bool on) {
         QSettings().setValue(QStringLiteral("editor/wordWrap"), on);
-        for (int i = 0; i < m_tabs->count(); ++i) {
-            if (auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i)))
-                editor->setWordWrap(on);
-        }
+        for (EditorWidget *editor : allEditors())
+            editor->setWordWrap(on);
     });
     viewMenu->addAction(actionWordWrap);
     viewMenu->addSeparator();
@@ -368,6 +352,28 @@ MainWindow::MainWindow(QWidget *parent)
         applyZoom();
     });
     viewMenu->addActions({actionZoomIn, actionZoomOut, actionZoomReset});
+    viewMenu->addSeparator();
+
+    auto *actionSplit = new QAction(tr("Split Editor &Right"), this);
+    actionSplit->setShortcut(QKeySequence(QStringLiteral("Ctrl+\\")));
+    connect(actionSplit, &QAction::triggered, this, &MainWindow::splitEditorRight);
+    viewMenu->addAction(actionSplit);
+    // Ctrl+1 / Ctrl+2 focus the left / right editor group.
+    const auto focusGroup = [this](int i) {
+        if (i < m_groups.size()) {
+            setActiveGroup(m_groups.at(i));
+            if (auto *editor = currentEditor())
+                editor->setFocus();
+        }
+    };
+    auto *focusLeft = new QAction(this);
+    focusLeft->setShortcut(QKeySequence(QStringLiteral("Ctrl+1")));
+    connect(focusLeft, &QAction::triggered, this, [focusGroup] { focusGroup(0); });
+    addAction(focusLeft);
+    auto *focusRight = new QAction(this);
+    focusRight->setShortcut(QKeySequence(QStringLiteral("Ctrl+2")));
+    connect(focusRight, &QAction::triggered, this, [focusGroup] { focusGroup(1); });
+    addAction(focusRight);
 
     m_pluginsMenu = menuBar()->addMenu(tr("&Plugins"));
     connect(m_pluginHost, &PluginHost::pluginStarted, this, [this](PluginProcess *plugin) {
@@ -486,7 +492,7 @@ MainWindow::~MainWindow()
 
 int MainWindow::tabCount() const
 {
-    return m_tabs->count();
+    return static_cast<int>(allEditors().size());
 }
 
 void MainWindow::showAllPanels(const QString &folder)
@@ -593,11 +599,9 @@ void MainWindow::applyEditorSettings()
 {
     const QFont font = SettingsDialog::editorFont();
     const int tabWidth = SettingsDialog::editorTabWidth();
-    for (int i = 0; i < m_tabs->count(); ++i) {
-        if (auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i))) {
-            editor->setBaseFont(font); // re-applies the current zoom over the new base
-            editor->setTabWidth(tabWidth);
-        }
+    for (EditorWidget *editor : allEditors()) {
+        editor->setBaseFont(font); // re-applies the current zoom over the new base
+        editor->setTabWidth(tabWidth);
     }
 }
 
@@ -647,21 +651,23 @@ void MainWindow::newFile()
 
 void MainWindow::updateCentralView()
 {
-    const bool hasTabs = m_tabs->count() > 0;
+    const bool hasTabs = !allEditors().isEmpty();
     if (!hasTabs) {
         m_welcome->refresh();
         if (m_findBar->isVisible())
             hideFindBar();
     }
-    m_centralStack->setCurrentWidget(hasTabs ? static_cast<QWidget *>(m_tabs)
+    m_centralStack->setCurrentWidget(hasTabs ? static_cast<QWidget *>(m_editorSplitter)
                                              : static_cast<QWidget *>(m_welcome));
 }
 
 void MainWindow::refreshTabTitles()
 {
-    for (int i = 0; i < m_tabs->count(); ++i) {
-        if (auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i)))
-            m_tabs->setTabText(i, tabTitle(editor));
+    for (QTabWidget *group : m_groups) {
+        for (int i = 0; i < group->count(); ++i) {
+            if (auto *editor = qobject_cast<EditorWidget *>(group->widget(i)))
+                group->setTabText(i, tabTitle(editor));
+        }
     }
 }
 
@@ -740,10 +746,9 @@ void MainWindow::saveSession()
         return;
     QSettings settings;
     settings.setValue(QStringLiteral("session/projectRoot"), m_projectRoot);
-    QStringList files;
-    for (int i = 0; i < m_tabs->count(); ++i) {
-        const auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i));
-        if (editor && !editor->filePath().isEmpty())
+    QStringList files; // across all groups, so a split session loses nothing
+    for (const EditorWidget *editor : allEditors()) {
+        if (!editor->filePath().isEmpty())
             files << editor->filePath();
     }
     settings.setValue(QStringLiteral("session/openFiles"), files);
@@ -775,7 +780,7 @@ void MainWindow::restoreSession()
     const QString current = settings.value(QStringLiteral("session/currentFile")).toString();
     for (int i = 0; !current.isEmpty() && i < m_tabs->count(); ++i) {
         const auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i));
-        if (editor && editor->filePath() == current) {
+        if (editor && editor->filePath() == current) { // restored into one group
             m_tabs->setCurrentIndex(i);
             break;
         }
@@ -787,11 +792,15 @@ void MainWindow::restoreSession()
 void MainWindow::openFile(const QString &path)
 {
     const QString absolute = QFileInfo(path).absoluteFilePath();
-    for (int i = 0; i < m_tabs->count(); ++i) {
-        auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i));
-        if (editor && editor->filePath() == absolute) {
-            m_tabs->setCurrentIndex(i);
-            return;
+    // Already open in either group? focus that tab and make its group active.
+    for (QTabWidget *group : m_groups) {
+        for (int i = 0; i < group->count(); ++i) {
+            auto *editor = qobject_cast<EditorWidget *>(group->widget(i));
+            if (editor && editor->filePath() == absolute) {
+                setActiveGroup(group);
+                group->setCurrentIndex(i);
+                return;
+            }
         }
     }
     if (addEditorTab(absolute) && !m_restoringSession)
@@ -809,6 +818,7 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
     }
     if (path.isEmpty())
         editor->setUntitledNumber(++m_untitledCounter);
+    editor->installEventFilter(this); // focus-in marks its group active
 
     // Wire signals before inserting the tab: addTab/setCurrentIndex fire
     // currentChanged synchronously, which carries an open search to the new
@@ -827,7 +837,8 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
         m_fileTree->refreshGit();
     });
     connect(editor, &EditorWidget::fileRemovedFromDisk, this, [this, editor] {
-        m_tabs->setTabText(m_tabs->indexOf(editor), tabTitle(editor));
+        QTabWidget *g = groupOf(editor);
+        g->setTabText(g->indexOf(editor), tabTitle(editor));
         statusBar()->showMessage(
             tr("%1 was deleted on disk — kept in editor").arg(editor->displayName()), 6000);
     });
@@ -843,6 +854,7 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
         }
     });
     connect(editor, &EditorWidget::externalChangeConflict, this, [this, editor] {
+        setActiveGroup(groupOf(editor));
         m_tabs->setCurrentWidget(editor);
         const auto choice = QMessageBox::warning(
             this, tr("File Changed on Disk"),
@@ -855,13 +867,15 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
     });
     connect(editor->document(), &QTextDocument::modificationChanged, this,
             [this, editor](bool modified) {
-                m_tabs->setTabText(m_tabs->indexOf(editor), tabTitle(editor));
+                QTabWidget *g = groupOf(editor);
+                g->setTabText(g->indexOf(editor), tabTitle(editor));
                 updateWindowTitle();
                 if (!modified)
                     m_fileTree->refreshGit(); // a save (clean transition) changes git state
             });
     connect(editor, &EditorWidget::filePathChanged, this, [this, editor] {
-        m_tabs->setTabText(m_tabs->indexOf(editor), tabTitle(editor));
+        QTabWidget *g = groupOf(editor);
+        g->setTabText(g->indexOf(editor), tabTitle(editor));
         updateWindowTitle();
         if (editor == currentEditor())
             updateReadOnlyLabel();
@@ -901,10 +915,8 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
 
 void MainWindow::applyZoom()
 {
-    for (int i = 0; i < m_tabs->count(); ++i) {
-        if (auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i)))
-            editor->setZoom(m_zoom);
-    }
+    for (EditorWidget *editor : allEditors())
+        editor->setZoom(m_zoom);
 }
 
 void MainWindow::reopenClosedTab()
@@ -980,11 +992,10 @@ void MainWindow::saveAll()
 {
     QStringList failed;
     int saved = 0;
-    for (int i = 0; i < m_tabs->count(); ++i) {
-        auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i));
+    for (EditorWidget *editor : allEditors()) {
         // Untitled tabs are skipped: Save All must not pop up dialogs
         // (its main use is flushing edits before an AI plugin reads them).
-        if (!editor || !editor->document()->isModified() || editor->filePath().isEmpty())
+        if (!editor->document()->isModified() || editor->filePath().isEmpty())
             continue;
         if (editor->saveFile())
             ++saved;
@@ -1001,7 +1012,12 @@ void MainWindow::saveAll()
 
 void MainWindow::closeTab(int index)
 {
-    auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(index));
+    closeTabIn(m_tabs, index);
+}
+
+void MainWindow::closeTabIn(QTabWidget *group, int index)
+{
+    auto *editor = qobject_cast<EditorWidget *>(group->widget(index));
     if (!editor || !maybeSave(editor))
         return;
     // Remember the path so Reopen Closed Tab (Ctrl+Shift+T) can restore it.
@@ -1011,10 +1027,11 @@ void MainWindow::closeTab(int index)
         while (m_closedTabs.size() > 20)
             m_closedTabs.removeFirst();
     }
-    m_tabs->removeTab(index);
+    group->removeTab(index);
     editor->deleteLater();
-    refreshTabTitles();  // a removed duplicate may no longer need its dir suffix
-    updateCentralView(); // back to the welcome page if that was the last tab
+    collapseIfEmpty(group); // remove a now-empty second group
+    refreshTabTitles();     // a removed duplicate may no longer need its dir suffix
+    updateCentralView();    // back to the welcome page if that was the last tab
     saveSession();
 }
 
@@ -1022,6 +1039,7 @@ bool MainWindow::maybeSave(EditorWidget *editor)
 {
     if (!editor->document()->isModified())
         return true;
+    setActiveGroup(groupOf(editor));
     m_tabs->setCurrentWidget(editor);
     const auto choice = QMessageBox::warning(
         this, tr("AIditor"), tr("\"%1\" has unsaved changes.").arg(editor->displayName()),
@@ -1036,21 +1054,36 @@ bool MainWindow::maybeSave(EditorWidget *editor)
     }
 }
 
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    // Focusing an editor makes its group the active one (so find / status bar
+    // track the pane you're typing in), even without a tab change.
+    if (event->type() == QEvent::FocusIn) {
+        if (auto *editor = qobject_cast<EditorWidget *>(watched)) {
+            QTabWidget *group = groupOf(editor);
+            if (group != m_tabs)
+                setActiveGroup(group);
+        }
+    }
+    return QMainWindow::eventFilter(watched, event);
+}
+
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     // maybeSave() focuses each modified tab it prompts for; restore the tab
     // the user actually had focused before persisting the session (saving
     // afterwards also captures paths assigned by Save As during the prompts).
+    QTabWidget *currentGroup = m_tabs;
     QWidget *current = m_tabs->currentWidget();
-    for (int i = 0; i < m_tabs->count(); ++i) {
-        auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i));
-        if (editor && !maybeSave(editor)) {
+    for (EditorWidget *editor : allEditors()) {
+        if (!maybeSave(editor)) {
             event->ignore();
             return;
         }
     }
-    if (current)
-        m_tabs->setCurrentWidget(current);
+    setActiveGroup(currentGroup);
+    if (current && currentGroup->indexOf(current) >= 0)
+        currentGroup->setCurrentWidget(current);
     saveSession();
     QSettings settings;
     settings.setValue(QStringLiteral("session/geometry"), saveGeometry());
@@ -1197,9 +1230,8 @@ QString MainWindow::tabTitle(const EditorWidget *editor) const
     // Disambiguate identically-named files by their parent directory
     // (two CMakeLists.txt would otherwise be indistinguishable).
     if (!editor->filePath().isEmpty()) {
-        for (int i = 0; i < m_tabs->count(); ++i) {
-            const auto *other = qobject_cast<EditorWidget *>(m_tabs->widget(i));
-            if (other && other != editor && !other->filePath().isEmpty() &&
+        for (const EditorWidget *other : allEditors()) {
+            if (other != editor && !other->filePath().isEmpty() &&
                 other->displayName() == title) {
                 title += QStringLiteral(" — %1").arg(QFileInfo(editor->filePath()).dir().dirName());
                 break;
@@ -1214,4 +1246,96 @@ QString MainWindow::tabTitle(const EditorWidget *editor) const
 EditorWidget *MainWindow::currentEditor() const
 {
     return qobject_cast<EditorWidget *>(m_tabs->currentWidget());
+}
+
+QTabWidget *MainWindow::configureGroup(QTabWidget *group)
+{
+    group->setTabsClosable(true);
+    group->setMovable(true);
+    group->setDocumentMode(true);
+    group->setElideMode(Qt::ElideRight);
+    group->tabBar()->setExpanding(false);
+    connect(group, &QTabWidget::tabCloseRequested, this,
+            [this, group](int index) { closeTabIn(group, index); });
+    connect(group, &QTabWidget::currentChanged, this, [this, group] {
+        setActiveGroup(group);
+    });
+    return group;
+}
+
+void MainWindow::setActiveGroup(QTabWidget *group)
+{
+    if (!group)
+        return;
+    m_tabs = group; // m_tabs is the active group
+    syncToCurrentEditor();
+}
+
+void MainWindow::syncToCurrentEditor()
+{
+    updateWindowTitle();
+    updateCursorPosition();
+    updateLanguageBox();
+    updateEolButton();
+    updateEncodingLabel();
+    updateReadOnlyLabel();
+    // Carry an open search over to the newly focused editor.
+    if (auto *editor = currentEditor()) {
+        editor->setSearchTerm(m_findBar->isVisible() ? m_findBar->searchTerm() : QString(),
+                              m_findBar->caseSensitive(), m_findBar->wholeWord(),
+                              m_findBar->regex());
+    }
+}
+
+QTabWidget *MainWindow::groupOf(const EditorWidget *editor) const
+{
+    for (QTabWidget *group : m_groups) {
+        if (group->indexOf(const_cast<EditorWidget *>(editor)) >= 0)
+            return group;
+    }
+    return m_tabs;
+}
+
+QList<EditorWidget *> MainWindow::allEditors() const
+{
+    QList<EditorWidget *> editors;
+    for (QTabWidget *group : m_groups) {
+        for (int i = 0; i < group->count(); ++i) {
+            if (auto *editor = qobject_cast<EditorWidget *>(group->widget(i)))
+                editors.append(editor);
+        }
+    }
+    return editors;
+}
+
+void MainWindow::splitEditorRight()
+{
+    // Move the active tab into a second group. Splitting a lone tab away from
+    // its own group would just collapse back — no-op.
+    if (m_groups.size() >= 2 || m_tabs->count() <= 1)
+        return;
+    auto *editor = currentEditor();
+    if (!editor)
+        return;
+    auto *right = configureGroup(new QTabWidget(this));
+    m_groups.append(right);
+    m_editorSplitter->addWidget(right);
+    m_editorSplitter->setSizes({1, 1});
+
+    const QString title = m_tabs->tabText(m_tabs->indexOf(editor));
+    m_tabs->removeTab(m_tabs->indexOf(editor)); // reparents out
+    const int index = right->addTab(editor, title);
+    right->setCurrentIndex(index);
+    setActiveGroup(right);
+    editor->setFocus();
+}
+
+void MainWindow::collapseIfEmpty(QTabWidget *group)
+{
+    // Never remove the last group; the welcome page covers the empty state.
+    if (group->count() > 0 || m_groups.size() < 2)
+        return;
+    m_groups.removeOne(group);
+    group->deleteLater();
+    setActiveGroup(m_groups.first());
 }
