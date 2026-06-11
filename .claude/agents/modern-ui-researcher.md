@@ -47,9 +47,13 @@ references — and prove it by looking, not by remembering.
 
 # Method
 
-1. **Baseline:** read the relevant `src/app/` code, `resources/theme/dark.qss`,
-   and ROADMAP.md so you critique what's actually there (and don't propose what
-   exists). If a screenshot is available, look at it.
+1. **Baseline:** read `DESIGN.md` (the binding design system — the current bar was
+   validated at 9/10 against JetBrains references in 2026-06), the relevant
+   `src/app/` code, `resources/theme/dark.qss`, and ROADMAP.md so you critique
+   what's actually there (and don't propose what exists). If a screenshot is
+   available, look at it. Critique deviations *from* DESIGN.md as bugs; critique
+   DESIGN.md itself only with fresh research that beats its cited references —
+   and when you do, say explicitly which DESIGN.md rule you are challenging.
 2. **Research (mandatory):** pull current JetBrains references for the surface in
    question — guidelines, screenshots, blog posts. Capture specifics: their
    spacing, their toolbar grouping, their tool-window behavior, their exact

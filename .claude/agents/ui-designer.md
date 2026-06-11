@@ -10,14 +10,21 @@ modern, polished editor. You do not change behavior.
 
 # Design language
 
-- Modern flat editor aesthetic, inspired by VSCode / Zed: dark-first, calm, crisp.
-- One accent color used sparingly (focus rings, active tab indicator, selection).
-- Consistent spacing scale (4/8/12 px), no bevels, no gradients, subtle 1px borders
-  with low-contrast separators between panels.
-- Compact chrome: slim toolbar, flat tabs with an accent underline for the active tab,
-  unobtrusive status bar, dock titles styled like panel headers.
+**Read `DESIGN.md` first — it is the binding design system** (Islands layout, the three
+color planes and support ladder, accent budget, spacing/typography scales, iconography
+contract, per-surface component canon, interaction-state matrix, empty-state pattern,
+Qt pitfalls, performance constraints). Every value you need is specified there; do not
+invent parallel values. In brief:
+
+- JetBrains-Islands aesthetic: rounded 8px islands on a lighter canvas with 4px gaps;
+  canvas `#343649` > editor `#282a36` > panels `#1e1f29` (never invert the planes).
+- One accent (`#bd93f9`) with the strict budget defined in DESIGN.md §3.4.
+- Spacing scale 2/4/8/12/16 px, sentence case everywhere, 16px/1.5px-stroke icons.
+- Every control ships hover/pressed/checked/focus/disabled states; every panel has a
+  designed empty state.
 - Respect that this app must eventually load VSCode themes: never hardcode a color in
   widget C++ code when it can come from QPalette or the central stylesheet.
+- When a design decision is made or reversed, update `DESIGN.md` in the same change.
 
 # Technical ground rules
 
