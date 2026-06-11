@@ -654,6 +654,75 @@ QHeaderView::section {
     padding: 4px 8px;
 }
 
+/* ---------- Find in Files panel ---------- */
+
+/* Query field matches the find bar's input: compact, recessed. */
+QDockWidget#FindInFilesDock QLineEdit {
+    padding: 3px 8px;
+    border-radius: 4px;
+    min-height: 18px;
+}
+
+/* Summary line: a small muted caption beneath the query. */
+QLabel#searchSummary {
+    color: #6272a4;
+    font-size: 12px;
+    padding: 2px 0;
+}
+
+/* Results tree: roomy rows, grouped by file. */
+QTreeWidget#searchResults {
+    background: #21222c;
+    color: #e8e8e2;
+    border: none;
+    outline: 0;
+    show-decoration-selected: 1;
+    qproperty-indentation: 14;
+}
+
+QTreeWidget#searchResults::item {
+    padding: 5px 2px;
+    border: none;
+}
+
+/* File-group headers: muted, slightly heavier — like a section caption. */
+QTreeWidget#searchResults::item:has-children {
+    color: #9a9db2;
+    font-weight: 600;
+}
+
+QTreeWidget#searchResults::item:hover {
+    background: #2b2d3a;
+}
+
+QTreeWidget#searchResults::item:selected {
+    background: #44475a;
+    color: #f8f8f2;
+}
+
+QTreeWidget#searchResults::item:selected:!active {
+    background: #2f3142;
+    color: #e8e8e2;
+}
+
+QTreeWidget#searchResults::branch {
+    background: transparent;
+}
+
+QTreeWidget#searchResults::branch:selected {
+    background: #44475a;
+}
+
+QTreeWidget#searchResults::branch:has-children:!has-siblings:closed,
+QTreeWidget#searchResults::branch:closed:has-children:has-siblings {
+    image: url(:/theme/icons/chevron-right.svg);
+}
+
+QTreeWidget#searchResults::branch:open:has-children:!has-siblings,
+QTreeWidget#searchResults::branch:open:has-children:has-siblings {
+    image: url(:/theme/icons/chevron-down.svg);
+}
+
 /* ---------- Text surfaces ---------- */
 
 QPlainTextEdit {
