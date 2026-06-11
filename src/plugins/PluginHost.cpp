@@ -143,6 +143,16 @@ void PluginHost::startEnabledPlugins(QWidget *dialogParent)
     }
 }
 
+void PluginHost::notifyProjectChanged(const QString &projectRoot)
+{
+    for (PluginProcess *plugin : std::as_const(m_running)) {
+        plugin->setProjectRoot(projectRoot);
+        plugin->sendNotification(
+            QStringLiteral("host.projectChanged"),
+            QJsonObject{{QStringLiteral("projectRoot"), projectRoot}});
+    }
+}
+
 bool PluginHost::ensurePermissions(const PluginManifest &manifest, QWidget *dialogParent)
 {
     // Everything the user is asked to approve, as one stable signature; a

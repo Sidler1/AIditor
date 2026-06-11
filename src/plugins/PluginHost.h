@@ -45,6 +45,12 @@ public:
     void stopPlugin(const QString &id);
     void startEnabledPlugins(QWidget *dialogParent);
 
+    // Tells every running plugin the project folder changed (a
+    // "host.projectChanged" notification) and records the new root on each
+    // PluginProcess. Sandbox mounts are fixed at start, so a plugin may still
+    // need a restart to *access* the new folder — but it must at least know.
+    void notifyProjectChanged(const QString &projectRoot);
+
 signals:
     void pluginStarted(PluginProcess *plugin);
     void pluginStopped(PluginProcess *plugin);
