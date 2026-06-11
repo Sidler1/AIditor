@@ -1,5 +1,8 @@
 #include "FindBar.h"
 
+#include <QAction>
+#include <QGraphicsDropShadowEffect>
+#include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QIcon>
@@ -10,33 +13,49 @@
 #include <QRegularExpression>
 #include <QStyle>
 #include <QToolButton>
-#include <QVBoxLayout>
 
 FindBar::FindBar(QWidget *parent)
     : QWidget(parent)
     , m_find(new QLineEdit(this))
     , m_replace(new QLineEdit(this))
-    , m_caseButton(new QToolButton(this))
-    , m_wholeWordButton(new QToolButton(this))
-    , m_regexButton(new QToolButton(this))
-    , m_matches(new QLabel(this))
+    , m_matches(new QLabel(m_find))
     , m_replaceRow(new QWidget(this))
 {
     setObjectName(QStringLiteral("findBar"));
+    // The bar overlays the editor, so the stylesheet background must paint
+    // (plain QWidget subclasses skip it otherwise).
+    setAttribute(Qt::WA_StyledBackground, true);
+    // Soft elevation so the bar reads as floating over the code (IntelliJ's
+    // search). Shadow tone from the palette; alpha keeps it subtle.
+    auto *shadow = new QGraphicsDropShadowEffect(this);
+    shadow->setBlurRadius(12);
+    shadow->setOffset(0, 2);
+    QColor shadowColor = palette().color(QPalette::Shadow);
+    shadowColor.setAlpha(90);
+    shadow->setColor(shadowColor);
+    setGraphicsEffect(shadow);
 
     m_find->setPlaceholderText(tr("Find"));
-    m_find->setClearButtonEnabled(true);
     m_replace->setPlaceholderText(tr("Replace"));
 
-    const auto toggle = [](QToolButton *button, const QString &text, const QString &tip) {
-        button->setObjectName(QStringLiteral("findToggle"));
-        button->setText(text);
-        button->setCheckable(true);
-        button->setToolTip(tip);
+    // Case / whole-word / regex toggles live inside the field's trailing edge
+    // (IntelliJ-style); the checked state swaps in the accent icon variant.
+    const auto toggle = [this](const char *iconName, const QString &tip) {
+        QIcon icon(QStringLiteral(":/theme/icons/") + QLatin1String(iconName) +
+                   QStringLiteral(".svg"));
+        icon.addFile(QStringLiteral(":/theme/icons/") + QLatin1String(iconName) +
+                         QStringLiteral("-on.svg"),
+                     QSize(), QIcon::Normal, QIcon::On);
+        QAction *action = m_find->addAction(icon, QLineEdit::TrailingPosition);
+        action->setCheckable(true);
+        action->setToolTip(tip);
+        return action;
     };
-    toggle(m_caseButton, QStringLiteral("Aa"), tr("Match case"));
-    toggle(m_wholeWordButton, QStringLiteral("W"), tr("Match whole word"));
-    toggle(m_regexButton, QStringLiteral(".*"), tr("Use regular expression"));
+    // Added in reverse: the first trailing action sits rightmost, and the
+    // expected reading order is Aa | ab| | .* left-to-right.
+    m_regexAction = toggle("regex", tr("Use regular expression"));
+    m_wholeWordAction = toggle("whole-word", tr("Match whole word"));
+    m_caseAction = toggle("match-case", tr("Match case"));
 
     auto *previousButton = new QToolButton(this);
     previousButton->setIcon(QIcon(QStringLiteral(":/theme/icons/arrow-up.svg")));
@@ -52,40 +71,52 @@ FindBar::FindBar(QWidget *parent)
     nextButton->setIconSize(iconSize);
     closeButton->setIconSize(iconSize);
 
+    // The match counter lives inside the find field's right end, just before
+    // the in-field toggles (IntelliJ-style); positionMatchCounter() keeps it
+    // glued there and reserves text margins for it.
     m_matches->setObjectName(QStringLiteral("findMatches"));
-    m_matches->setMinimumWidth(90);
+    m_matches->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    m_matches->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_find->installEventFilter(this);
 
-    auto *findRow = new QHBoxLayout;
-    findRow->setContentsMargins(0, 0, 0, 0);
-    findRow->setSpacing(6);
-    findRow->addWidget(m_find, 1);
-    findRow->addWidget(m_caseButton);
-    findRow->addWidget(m_wholeWordButton);
-    findRow->addWidget(m_regexButton);
-    findRow->addWidget(previousButton);
-    findRow->addWidget(nextButton);
-    findRow->addWidget(m_matches);
-    findRow->addWidget(closeButton);
+    // Trailing controls of the find row: the prev/next pair as one unit, then
+    // close pushed to the right edge.
+    auto *findTrailer = new QWidget(this);
+    auto *trailerLayout = new QHBoxLayout(findTrailer);
+    trailerLayout->setContentsMargins(0, 0, 0, 0);
+    trailerLayout->setSpacing(0);
+    trailerLayout->addWidget(previousButton);
+    trailerLayout->addWidget(nextButton);
+    trailerLayout->addStretch(1);
+    trailerLayout->addWidget(closeButton);
 
+    // Right-aligned so Replace All's outer edge shares the close button's
+    // grid column edge above.
     auto *replaceButton = new QPushButton(tr("Replace"), m_replaceRow);
-    auto *replaceAllButton = new QPushButton(tr("Replace All"), m_replaceRow);
+    auto *replaceAllButton = new QPushButton(tr("Replace all"), m_replaceRow);
     auto *replaceLayout = new QHBoxLayout(m_replaceRow);
     replaceLayout->setContentsMargins(0, 0, 0, 0);
     replaceLayout->setSpacing(6);
-    replaceLayout->addWidget(m_replace, 1);
+    replaceLayout->addStretch(1);
     replaceLayout->addWidget(replaceButton);
     replaceLayout->addWidget(replaceAllButton);
 
-    auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(8, 6, 8, 6);
-    layout->setSpacing(6);
-    layout->addLayout(findRow);
-    layout->addWidget(m_replaceRow);
+    // Column 0 holds both fields, so their edges align exactly; the trailing
+    // clusters share column 1.
+    auto *grid = new QGridLayout(this);
+    grid->setContentsMargins(8, 5, 8, 5);
+    grid->setHorizontalSpacing(4); // count visually attached to the field
+    grid->setVerticalSpacing(5);
+    grid->addWidget(m_find, 0, 0);
+    grid->addWidget(findTrailer, 0, 1);
+    grid->addWidget(m_replace, 1, 0);
+    grid->addWidget(m_replaceRow, 1, 1);
+    grid->setColumnStretch(0, 1);
 
     connect(m_find, &QLineEdit::textChanged, this, &FindBar::emitSearchChanged);
-    connect(m_caseButton, &QToolButton::toggled, this, &FindBar::emitSearchChanged);
-    connect(m_wholeWordButton, &QToolButton::toggled, this, &FindBar::emitSearchChanged);
-    connect(m_regexButton, &QToolButton::toggled, this, &FindBar::emitSearchChanged);
+    connect(m_caseAction, &QAction::toggled, this, &FindBar::emitSearchChanged);
+    connect(m_wholeWordAction, &QAction::toggled, this, &FindBar::emitSearchChanged);
+    connect(m_regexAction, &QAction::toggled, this, &FindBar::emitSearchChanged);
     // Enter = next, Shift+Enter = previous (returnPressed fires for both).
     connect(m_find, &QLineEdit::returnPressed, this, [this] {
         const bool backward = QGuiApplication::keyboardModifiers() & Qt::ShiftModifier;
@@ -111,17 +142,17 @@ QString FindBar::searchTerm() const
 
 bool FindBar::caseSensitive() const
 {
-    return m_caseButton->isChecked();
+    return m_caseAction->isChecked();
 }
 
 bool FindBar::wholeWord() const
 {
-    return m_wholeWordButton->isChecked();
+    return m_wholeWordAction->isChecked();
 }
 
 bool FindBar::regex() const
 {
-    return m_regexButton->isChecked();
+    return m_regexAction->isChecked();
 }
 
 void FindBar::emitSearchChanged()
@@ -129,18 +160,23 @@ void FindBar::emitSearchChanged()
     // Flag an invalid regex so the field can show it (and so the editor isn't
     // handed a pattern that matches nothing without explanation).
     bool invalid = false;
-    if (m_regexButton->isChecked() && !m_find->text().isEmpty())
+    if (m_regexAction->isChecked() && !m_find->text().isEmpty())
         invalid = !QRegularExpression(m_find->text()).isValid();
-    m_find->setProperty("invalid", invalid);
-    m_find->style()->unpolish(m_find);
-    m_find->style()->polish(m_find);
+    // Repolish only when the property flips — it restyles the whole widget
+    // and this runs on every find-field keystroke.
+    if (m_find->property("invalid").toBool() != invalid) {
+        m_find->setProperty("invalid", invalid);
+        m_find->style()->unpolish(m_find);
+        m_find->style()->polish(m_find);
+    }
 
-    emit searchChanged(m_find->text(), m_caseButton->isChecked(), m_wholeWordButton->isChecked(),
-                       m_regexButton->isChecked());
+    emit searchChanged(m_find->text(), m_caseAction->isChecked(), m_wholeWordAction->isChecked(),
+                       m_regexAction->isChecked());
 }
 
 void FindBar::open(bool withReplace, const QString &initialText)
 {
+    m_replace->setVisible(withReplace);
     m_replaceRow->setVisible(withReplace);
     show();
     if (!initialText.isEmpty()) {
@@ -156,14 +192,54 @@ void FindBar::open(bool withReplace, const QString &initialText)
 
 void FindBar::setMatchCount(int current, int total)
 {
+    const bool none = total == 0 && !m_find->text().isEmpty();
     if (total < 0 || m_find->text().isEmpty())
         m_matches->setText(QString());
-    else if (total == 0)
+    else if (none)
         m_matches->setText(tr("No results"));
     else if (current > 0)
-        m_matches->setText(tr("%1 of %2").arg(current).arg(total)); // on a match
+        m_matches->setText(QStringLiteral("%1/%2").arg(current).arg(total)); // on a match
     else
         m_matches->setText(total == 1 ? tr("1 match") : tr("%1 matches").arg(total));
+    // "No results" turns danger-red (styled via the dynamic property).
+    if (m_matches->property("noResults").toBool() != none) {
+        m_matches->setProperty("noResults", none);
+        m_matches->style()->unpolish(m_matches);
+        m_matches->style()->polish(m_matches);
+    }
+    positionMatchCounter();
+}
+
+void FindBar::positionMatchCounter()
+{
+    const bool hasText = !m_matches->text().isEmpty();
+    m_matches->setVisible(hasText);
+    if (!hasText) {
+        if (!m_find->textMargins().isNull())
+            m_find->setTextMargins(0, 0, 0, 0);
+        return;
+    }
+    // The three trailing toggle actions reserve their own text space; the
+    // counter sits immediately left of them. Their footprint matches
+    // QLineEdit's side-widget metrics (icon + 6px frame each).
+    const int toggleWidth =
+        3 * (m_find->style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, m_find) + 6);
+    m_matches->adjustSize();
+    const int x = m_find->width() - toggleWidth - m_matches->width() - 2;
+    const int y = (m_find->height() - m_matches->height()) / 2;
+    m_matches->move(qMax(8, x), y);
+    // Reserve the counter's own footprint so a long term can't run under it
+    // (only when it changes — setTextMargins relayouts unconditionally).
+    const QMargins margins(0, 0, m_matches->width() + 4, 0);
+    if (m_find->textMargins() != margins)
+        m_find->setTextMargins(margins);
+}
+
+bool FindBar::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_find && event->type() == QEvent::Resize)
+        positionMatchCounter();
+    return QWidget::eventFilter(watched, event);
 }
 
 void FindBar::keyPressEvent(QKeyEvent *event)

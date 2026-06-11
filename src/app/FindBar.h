@@ -2,12 +2,13 @@
 
 #include <QWidget>
 
+class QAction;
 class QLabel;
 class QLineEdit;
-class QToolButton;
 
-// Inline find/replace bar shown above the editor tabs (Ctrl+F / Ctrl+H).
-// Pure UI: emits requests; MainWindow routes them to the current editor.
+// Inline find/replace bar overlaid on the active editor group, below its tab
+// bar (Ctrl+F / Ctrl+H). Pure UI: emits requests; MainWindow routes them to
+// the current editor and keeps the bar positioned.
 class FindBar : public QWidget {
     Q_OBJECT
 
@@ -34,15 +35,20 @@ signals:
 
 protected:
     void keyPressEvent(QKeyEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     void emitSearchChanged();
+    // Keeps the match counter glued inside the find field's right end, just
+    // before the in-field toggles (IntelliJ-style).
+    void positionMatchCounter();
 
     QLineEdit *m_find;
     QLineEdit *m_replace;
-    QToolButton *m_caseButton;
-    QToolButton *m_wholeWordButton;
-    QToolButton *m_regexButton;
-    QLabel *m_matches;
-    QWidget *m_replaceRow;
+    // Toggles live inside the find field (trailing actions, IntelliJ-style).
+    QAction *m_caseAction;
+    QAction *m_wholeWordAction;
+    QAction *m_regexAction;
+    QLabel *m_matches;     // child of the find field, overlaid before the toggles
+    QWidget *m_replaceRow; // the replace-row button cluster (field is separate)
 };
