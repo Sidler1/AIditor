@@ -132,6 +132,7 @@ private:
     void updateLineNumberArea(const QRect &rect, int dy);
     void updateSearchHighlights();
     void recountSearchMatches();
+    QString plainTextSnapshot();
     void applyExtraSelections();
     void rebuildSearchPattern();
     bool searchActive() const;
@@ -164,10 +165,17 @@ private:
     QFileSystemWatcher *m_watcher;
     QTimer *m_externalChangeTimer;
     QTimer *m_searchCountTimer = nullptr;
+    QTimer *m_searchHighlightTimer = nullptr;
+    // One toPlainText() copy shared by the search paths (find, count); walking
+    // the fragment tree costs ~8ms on a 200k-line file. Invalidated on every
+    // document change. Positions line up with document positions.
+    QString m_plainTextCache;
+    bool m_plainTextCacheValid = false;
     // Raw bytes as last synced with disk; distinguishes real external edits
     // from our own atomic saves and spurious watcher events.
     QByteArray m_diskContent;
     QFont m_baseFont;
+    int m_lastCursorBlock = -1; // gutter repaints only on line changes
     int m_zoom = 0;
     int m_untitledNumber = 0;
     bool m_crlf = false;

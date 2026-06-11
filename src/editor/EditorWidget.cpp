@@ -1,12 +1,14 @@
 #include "EditorWidget.h"
 
 #include "Language.h"
+#include "OverlayScrollBar.h"
 #include "SyntaxHighlighter.h"
 
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QFontDatabase>
+#include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMimeData>
 #include <QPainter>
@@ -14,6 +16,7 @@
 #include <QRegularExpression>
 #include <QScrollBar>
 #include <QSettings>
+#include <QStyle>
 #include <QSaveFile>
 #include <QStringConverter>
 #include <QTextBlock>
@@ -53,6 +56,12 @@ EditorWidget::EditorWidget(QWidget *parent)
     , m_watcher(new QFileSystemWatcher(this))
     , m_externalChangeTimer(new QTimer(this))
 {
+    // Auto-hiding overlay-style scrollbars (idle = invisible handle). Must be
+    // installed before anything below connects to verticalScrollBar() — the
+    // swap deletes the old bar.
+    setVerticalScrollBar(new OverlayScrollBar(Qt::Vertical, this));
+    setHorizontalScrollBar(new OverlayScrollBar(Qt::Horizontal, this));
+
     // Editors and external tools (AI plugins!) modify files in bursts;
     // debounce and handle once things settle.
     m_externalChangeTimer->setSingleShot(true);
@@ -80,16 +89,43 @@ EditorWidget::EditorWidget(QWidget *parent)
             &EditorWidget::updateLineNumberAreaWidth);
     connect(this, &QPlainTextEdit::updateRequest, this, &EditorWidget::updateLineNumberArea);
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, [this] {
+        // The gutter emphasizes the current line's number — repaint it only
+        // when the cursor actually changes lines, not on every keystroke.
+        if (const int block = textCursor().blockNumber(); block != m_lastCursorBlock) {
+            m_lastCursorBlock = block;
+            m_lineNumberArea->update();
+        }
         updateBracketMatch();
-        applyExtraSelections();
+        // With a search open, moving the cursor moves the *current* match —
+        // re-mark it (visible region only; calls applyExtraSelections itself).
+        if (searchActive()) {
+            // This synchronous rescan covers any pass the contentsChanged
+            // handler queued for the same edit — don't run it twice.
+            if (m_searchHighlightTimer)
+                m_searchHighlightTimer->stop();
+            updateSearchHighlights();
+        } else {
+            applyExtraSelections();
+        }
     });
     m_searchCountTimer = new QTimer(this);
     m_searchCountTimer->setSingleShot(true);
     m_searchCountTimer->setInterval(200);
     connect(m_searchCountTimer, &QTimer::timeout, this, &EditorWidget::recountSearchMatches);
+    m_searchHighlightTimer = new QTimer(this);
+    m_searchHighlightTimer->setSingleShot(true);
+    m_searchHighlightTimer->setInterval(0);
+    connect(m_searchHighlightTimer, &QTimer::timeout, this,
+            &EditorWidget::updateSearchHighlights);
     connect(document(), &QTextDocument::contentsChanged, this, [this] {
+        m_plainTextCacheValid = false;
         if (!m_searchTerm.isEmpty()) {
-            updateSearchHighlights();    // visible region only — cheap
+            // Visible-region highlight pass (cheap), via a 0ms single-shot:
+            // a typing edit also fires cursorPositionChanged, whose handler
+            // rescans synchronously and cancels this — one pass per edit. The
+            // timer covers edits that leave the cursor in place (e.g. the
+            // trailing-whitespace trim on save).
+            m_searchHighlightTimer->start();
             m_searchCountTimer->start(); // full count, debounced
         }
     });
@@ -110,6 +146,15 @@ void EditorWidget::setSearchTerm(const QString &term, bool caseSensitive, bool w
     m_searchWholeWord = wholeWord;
     m_searchRegex = regex;
     rebuildSearchPattern();
+    // The current match is the editor's own selection, whose opaque Highlight
+    // paints over any ExtraSelection — so the stylesheet tints the selection
+    // itself orange while a search is active (conditional repolish: this only
+    // fires when search opens/closes, not per keystroke).
+    if (const bool active = searchActive(); property("searchActive").toBool() != active) {
+        setProperty("searchActive", active);
+        style()->unpolish(this);
+        style()->polish(this);
+    }
     updateSearchHighlights(); // visible region only — cheap
     // Debounce the full-document count: a rare/no-match term scans the whole
     // document, and setSearchTerm fires on every find-field keystroke. An
@@ -148,11 +193,22 @@ void EditorWidget::updateSearchHighlights()
     // one per match made typing O(matches) in large files.
     m_searchSelections.clear();
     if (searchActive()) {
+        // Other matches: the selection color at ~half strength; the current
+        // match gets a warm orange fill (a different hue, not just a brighter
+        // gray) so it reads instantly even while focus sits in the find bar.
         QTextCharFormat format;
-        // Translucent accent so matches stay distinct from the selection.
-        QColor matchColor = palette().color(QPalette::Highlight);
-        matchColor.setAlpha(110);
+        // App palette, not widget palette: the stylesheet retargets this
+        // widget's Highlight to the current-match orange while searching.
+        QColor matchColor = QGuiApplication::palette().color(QPalette::Highlight);
+        matchColor.setAlphaF(0.55f);
         format.setBackground(matchColor);
+        QTextCharFormat currentFormat;
+        QColor currentColor = EditorTheme::kCurrentMatch;
+        currentColor.setAlphaF(0.35f); // translucent: syntax colors stay readable
+        currentFormat.setBackground(currentColor);
+        const QTextCursor cur = textCursor();
+        const int currentStart = cur.selectionStart();
+        const int currentEnd = cur.selectionEnd();
 
         // Match only the visible blocks' text. Scanning to the next match
         // anywhere past the viewport (up to the whole remainder for a no-match
@@ -168,18 +224,30 @@ void EditorWidget::updateSearchHighlights()
                 const QRegularExpressionMatch match = it.next();
                 if (match.capturedLength() == 0)
                     continue; // skip zero-width matches (e.g. "a*") — nothing to show
+                const int start = block.position() + match.capturedStart();
+                const int end = start + match.capturedLength();
                 QTextEdit::ExtraSelection selection;
                 selection.cursor = QTextCursor(block);
-                selection.cursor.setPosition(block.position() + match.capturedStart());
-                selection.cursor.setPosition(
-                    block.position() + match.capturedStart() + match.capturedLength(),
-                    QTextCursor::KeepAnchor);
-                selection.format = format;
+                selection.cursor.setPosition(start);
+                selection.cursor.setPosition(end, QTextCursor::KeepAnchor);
+                selection.format = (start == currentStart && end == currentEnd &&
+                                    currentStart != currentEnd)
+                                       ? currentFormat
+                                       : format;
                 m_searchSelections.append(selection);
             }
         }
     }
     applyExtraSelections();
+}
+
+QString EditorWidget::plainTextSnapshot()
+{
+    if (!m_plainTextCacheValid) {
+        m_plainTextCache = toPlainText();
+        m_plainTextCacheValid = true;
+    }
+    return m_plainTextCache; // implicitly shared — no copy
 }
 
 void EditorWidget::recountSearchMatches()
@@ -188,13 +256,15 @@ void EditorWidget::recountSearchMatches()
     int current = 0; // 1-based index of the match the cursor sits on, else 0
     if (searchActive()) {
         const int caret = textCursor().selectionStart();
-        // One toPlainText() copy + a globalMatch sweep (~5-30ms on a 200k-line
-        // file). toPlainText positions line up with document positions, so the
-        // caret comparison still holds.
-        const QString text = toPlainText();
+        // One cached plain-text copy + a globalMatch sweep (~5-30ms on a
+        // 200k-line file). Snapshot positions line up with document positions,
+        // so the caret comparison still holds.
+        const QString text = plainTextSnapshot();
         auto it = m_searchRe.globalMatch(text);
         while (it.hasNext() && count < 5000) {
             const QRegularExpressionMatch match = it.next();
+            if (match.capturedLength() == 0)
+                continue; // the highlight pass skips zero-width matches — keep the count in sync
             ++count;
             if (current == 0 && match.capturedStart() == caret)
                 current = count;
@@ -207,19 +277,20 @@ bool EditorWidget::findNextMatch(bool backward)
 {
     if (!searchActive())
         return false;
-    // Match over the plain text, not document()->find(): a no-match wrap used
-    // to walk the fragment tree twice (~170ms on a 200k-line file). Positions
-    // in toPlainText line up with document positions.
-    const QString hay = toPlainText();
     const QTextCursor cur = textCursor();
     int start = -1;
     int len = 0;
     if (!backward) {
+        // Match over the plain text, not document()->find(): a no-match wrap
+        // used to walk the fragment tree twice (~170ms on a 200k-line file).
+        // Snapshot positions line up with document positions.
+        const QString hay = plainTextSnapshot();
         QRegularExpressionMatch m = m_searchRe.match(hay, cur.selectionEnd());
         // A zero-width match (e.g. regex "a*", "\b") at the cursor would never
-        // advance — step past it so repeated Find Next still progresses.
-        if (m.hasMatch() && m.capturedLength() == 0 && m.capturedStart() < hay.size())
-            m = m_searchRe.match(hay, m.capturedStart() + 1);
+        // advance — step past it so repeated Find Next still progresses; at
+        // the very end of the document there is nothing to step past, so wrap.
+        if (m.hasMatch() && m.capturedLength() == 0)
+            m = m_searchRe.match(hay, m.capturedStart() < hay.size() ? m.capturedStart() + 1 : 0);
         if (!m.hasMatch())
             m = m_searchRe.match(hay, 0); // wrap to start
         if (m.hasMatch()) {
@@ -228,22 +299,28 @@ bool EditorWidget::findNextMatch(bool backward)
         }
     } else {
         // Last match starting before the cursor; else the last match overall.
+        // Scan block-by-block backwards from the cursor (like
+        // updateBracketMatch) — iterating every match in the document made
+        // Shift+F3 O(total matches) per press.
         const int limit = cur.selectionStart();
-        int wrapStart = -1, wrapLen = 0;
-        auto it = m_searchRe.globalMatch(hay);
-        while (it.hasNext()) {
-            const QRegularExpressionMatch m = it.next();
-            wrapStart = m.capturedStart();
-            wrapLen = m.capturedLength();
-            if (m.capturedStart() < limit) {
-                start = m.capturedStart();
+        const auto lastMatchBefore = [this, &start, &len](const QTextBlock &block, int maxStart) {
+            auto it = m_searchRe.globalMatch(block.text());
+            while (it.hasNext()) {
+                const QRegularExpressionMatch m = it.next();
+                const int matchStart = block.position() + m.capturedStart();
+                if (matchStart >= maxStart)
+                    return;
+                start = matchStart;
                 len = m.capturedLength();
             }
-        }
-        if (start < 0) {
-            start = wrapStart;
-            len = wrapLen;
-        }
+        };
+        for (QTextBlock block = document()->findBlock(limit); block.isValid() && start < 0;
+             block = block.previous())
+            lastMatchBefore(block, limit);
+        // Wrap: the last match in the document (every start beats the limit).
+        for (QTextBlock block = document()->lastBlock(); block.isValid() && start < 0;
+             block = block.previous())
+            lastMatchBefore(block, document()->characterCount());
     }
     if (start < 0)
         return false;
@@ -252,7 +329,13 @@ bool EditorWidget::findNextMatch(bool backward)
     c.setPosition(start + len, QTextCursor::KeepAnchor);
     setTextCursor(c);
     centerCursor();
-    recountSearchMatches(); // refresh "x of N" for the new position
+    // Refresh "x of N" for the new position — debounced, like setSearchTerm:
+    // find-as-you-type calls this on every find-field keystroke, and the
+    // current-match highlight already updated via cursorPositionChanged.
+    if (m_searchCountTimer)
+        m_searchCountTimer->start();
+    else
+        recountSearchMatches();
     return true;
 }
 
@@ -277,7 +360,7 @@ bool EditorWidget::replaceCurrent(const QString &replacement)
         const QString selected = cursor.selectedText().replace(QChar(0x2029), QLatin1Char('\n'));
         const QRegularExpressionMatch m =
             m_searchRe.match(selected, 0, QRegularExpression::NormalMatch,
-                             QRegularExpression::AnchoredMatchOption);
+                             QRegularExpression::AnchorAtOffsetMatchOption);
         if (m.hasMatch() && m.capturedLength() == selected.size())
             cursor.insertText(expandReplacement(m, replacement));
     }
@@ -510,6 +593,11 @@ void EditorWidget::setCrlfLineEndings(bool crlf)
 
 void EditorWidget::setWordWrap(bool enabled)
 {
+    // Never wrap in degraded mode: laying out a megabyte-long line with wrapping
+    // is the exact pathological case degraded mode exists to prevent, and would
+    // hang the UI. Degraded buffers stay NoWrap regardless of the menu toggle.
+    if (m_degraded)
+        enabled = false;
     setLineWrapMode(enabled ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
     if (!m_searchTerm.isEmpty())
         updateSearchHighlights(); // rewrapping changes which blocks are visible
@@ -577,7 +665,8 @@ int EditorWidget::lineNumberAreaWidth() const
 
 void EditorWidget::updateLineNumberAreaWidth()
 {
-    setViewportMargins(lineNumberAreaWidth(), 0, 0, 0);
+    // 8px right margin so unwrapped text never touches the island edge.
+    setViewportMargins(lineNumberAreaWidth(), 0, 8, 0);
 }
 
 void EditorWidget::updateLineNumberArea(const QRect &rect, int dy)
@@ -936,7 +1025,8 @@ void EditorWidget::updateBracketMatch()
         return;
 
     QTextCharFormat format;
-    QColor color = palette().color(QPalette::Highlight);
+    // App palette: the widget's Highlight is search-tinted (see setSearchTerm).
+    QColor color = QGuiApplication::palette().color(QPalette::Highlight);
     color.setAlpha(160);
     format.setBackground(color);
     format.setFontWeight(QFont::Bold);
@@ -967,7 +1057,9 @@ void EditorWidget::applyExtraSelections()
 void EditorWidget::lineNumberAreaPaintEvent(QPaintEvent *event)
 {
     QPainter painter(m_lineNumberArea);
-    painter.fillRect(event->rect(), palette().color(QPalette::Window));
+    // Base, not Window: the gutter sits on the editor island's surface (the
+    // Window role is the lighter canvas plane behind the islands).
+    painter.fillRect(event->rect(), palette().color(QPalette::Base));
     painter.setPen(palette().color(QPalette::PlaceholderText));
 
     QTextBlock block = firstVisibleBlock();
@@ -975,10 +1067,20 @@ void EditorWidget::lineNumberAreaPaintEvent(QPaintEvent *event)
     int top = qRound(blockBoundingGeometry(block).translated(contentOffset()).top());
     int bottom = top + qRound(blockBoundingRect(block).height());
 
+    const int currentBlock = textCursor().blockNumber();
     while (block.isValid() && top <= event->rect().bottom()) {
         if (block.isVisible() && bottom >= event->rect().top()) {
-            painter.drawText(0, top, m_lineNumberArea->width() - 6, fontMetrics().height(),
-                             Qt::AlignRight, QString::number(blockNumber + 1));
+            // The active line's number steps up to the chrome text color
+            // (WindowText) so the gutter tracks the caret at a glance.
+            if (blockNumber == currentBlock) {
+                painter.setPen(palette().color(QPalette::WindowText));
+                painter.drawText(0, top, m_lineNumberArea->width() - 6, fontMetrics().height(),
+                                 Qt::AlignRight, QString::number(blockNumber + 1));
+                painter.setPen(palette().color(QPalette::PlaceholderText));
+            } else {
+                painter.drawText(0, top, m_lineNumberArea->width() - 6, fontMetrics().height(),
+                                 Qt::AlignRight, QString::number(blockNumber + 1));
+            }
         }
         block = block.next();
         top = bottom;
