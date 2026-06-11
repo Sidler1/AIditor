@@ -1,12 +1,72 @@
 #include "CommandPalette.h"
 
 #include <QAction>
+#include <QApplication>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPainter>
+#include <QStyledItemDelegate>
 #include <QVBoxLayout>
 
 namespace {
+
+// Item data role holding the command's shortcut string (rendered as a muted,
+// right-aligned hint by CommandDelegate). Qt::UserRole holds the QAction*.
+constexpr int ShortcutRole = Qt::UserRole + 1;
+
+// Paints each row as "name" left-aligned in the normal foreground and the
+// shortcut right-aligned in the muted comment color, honouring the Dracula
+// selection highlight. Keeps the QAction* (Qt::UserRole) untouched.
+class CommandDelegate : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option,
+               const QModelIndex &index) const override
+    {
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
+
+        // Let the style draw the background (hover / selection) but not the
+        // text — we paint the two columns ourselves.
+        const QString name = opt.text;
+        opt.text.clear();
+        const QWidget *widget = opt.widget;
+        QStyle *style = widget ? widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, widget);
+
+        const bool selected = opt.state & QStyle::State_Selected;
+        QRect text = style->subElementRect(QStyle::SE_ItemViewItemText, &opt, widget);
+        text.adjust(4, 0, -4, 0);
+
+        const QString shortcut = index.data(ShortcutRole).toString();
+
+        painter->save();
+        painter->setFont(opt.font);
+
+        // Shortcut: right-aligned, muted; reserve its width on the right.
+        QRect nameRect = text;
+        if (!shortcut.isEmpty()) {
+            const int sw = opt.fontMetrics.horizontalAdvance(shortcut);
+            const QRect scRect(text.right() - sw, text.top(), sw, text.height());
+            painter->setPen(QColor(selected ? 0x6272a4 : 0x545771));
+            painter->drawText(scRect, Qt::AlignRight | Qt::AlignVCenter, shortcut);
+            nameRect.setRight(scRect.left() - 12);
+        }
+
+        // Command name: normal foreground, elided if needed.
+        const QColor fg = selected ? opt.palette.color(QPalette::HighlightedText)
+                                   : opt.palette.color(QPalette::Text);
+        painter->setPen(fg);
+        const QString elided =
+            opt.fontMetrics.elidedText(name, Qt::ElideRight, nameRect.width());
+        painter->drawText(nameRect, Qt::AlignLeft | Qt::AlignVCenter, elided);
+
+        painter->restore();
+    }
+};
 
 // Clean an action's text for display: drop '&' mnemonics and trailing '…'.
 QString cleanLabel(const QAction *action)
@@ -47,6 +107,7 @@ CommandPalette::CommandPalette(QWidget *parent)
     m_input->setPlaceholderText(tr("Type a command…"));
     m_list->setObjectName(QStringLiteral("commandPaletteList"));
     m_list->setUniformItemSizes(true);
+    m_list->setItemDelegate(new CommandDelegate(m_list));
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -89,12 +150,10 @@ void CommandPalette::refilter(const QString &query)
     std::stable_sort(scored.begin(), scored.end(),
                      [](const auto &a, const auto &b) { return a.first < b.first; });
     for (const auto &[score, action] : scored) {
-        QString label = cleanLabel(action);
-        const QString shortcut = action->shortcut().toString(QKeySequence::NativeText);
-        if (!shortcut.isEmpty())
-            label += QStringLiteral("\t") + shortcut;
-        auto *item = new QListWidgetItem(label, m_list);
+        auto *item = new QListWidgetItem(cleanLabel(action), m_list);
         item->setData(Qt::UserRole, QVariant::fromValue(static_cast<QObject *>(action)));
+        item->setData(ShortcutRole,
+                      action->shortcut().toString(QKeySequence::NativeText));
     }
     if (m_list->count() > 0)
         m_list->setCurrentRow(0);

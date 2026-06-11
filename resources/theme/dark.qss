@@ -903,3 +903,57 @@ QLabel#mutedCaption {
 QFrame#settingsFooter {
     border-top: 1px solid #191a21;
 }
+
+/* ---------- Command palette ---------- */
+
+/* Elevated, centered dropdown (VSCode-style). A panel surface with a subtle
+ * 1px border; the input reads as a prominent search field, the list as roomy
+ * rows with the standard hover/selection. */
+QWidget#commandPalette {
+    background: #21222c;
+    border: 1px solid #3a3c50;
+    border-radius: 8px;
+}
+
+QWidget#commandPalette QLineEdit {
+    background: #1a1b23;
+    color: #f8f8f2;
+    border: none;
+    border-bottom: 1px solid #191a21;
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    padding: 10px 14px;
+    font-size: 14px;
+    selection-background-color: #44475a;
+    selection-color: #f8f8f2;
+}
+
+QWidget#commandPalette QLineEdit:focus {
+    border: none;
+    border-bottom: 1px solid #bd93f9;
+}
+
+QListWidget#commandPaletteList {
+    background: #21222c;
+    border: none;
+    border-bottom-left-radius: 8px;
+    border-bottom-right-radius: 8px;
+    outline: 0;
+    padding: 6px;
+}
+
+QListWidget#commandPaletteList::item {
+    padding: 7px 10px;
+    border-radius: 5px;
+}
+
+QListWidget#commandPaletteList::item:hover {
+    background: #2b2d3a;
+}
+
+QListWidget#commandPaletteList::item:selected {
+    background: #44475a;
+    color: #f8f8f2;
+}
