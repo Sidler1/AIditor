@@ -1,5 +1,6 @@
 #include "FileTreeDock.h"
 
+#include "DockTitleBar.h"
 #include "GitFileSystemModel.h"
 #include "GitStatus.h"
 
@@ -10,7 +11,9 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
+#include <QSize>
 #include <QTreeView>
+#include <QVBoxLayout>
 
 FileTreeDock::FileTreeDock(QWidget *parent)
     : QDockWidget(tr("Explorer"), parent)
@@ -19,12 +22,29 @@ FileTreeDock::FileTreeDock(QWidget *parent)
     , m_view(new QTreeView(this))
 {
     setObjectName(QStringLiteral("FileTreeDock"));
+    setFeatures(features() & ~QDockWidget::DockWidgetFloatable);
+    // The tabified Explorer|Search switcher above is the panel header; the
+    // title row carries the project name (set in setRootPath) + hide chevron.
+    m_titleBar = new DockTitleBar(this, QString(), QStringLiteral("chevron-left"));
+    setTitleBarWidget(m_titleBar);
 
     m_view->setModel(m_model);
     m_view->setHeaderHidden(true);
+    m_view->setIconSize(QSize(16, 16));
+    // Middle elision + full-path tooltips keep names usable at any width.
+    m_view->setTextElideMode(Qt::ElideMiddle);
     for (int col = 1; col < m_model->columnCount(); ++col)
         m_view->hideColumn(col);
-    setWidget(m_view);
+    // The island wrapper paints the rounded panel surface; the tree itself is
+    // transparent so the bottom corners stay rounded.
+    auto *island = new QWidget(this);
+    island->setObjectName(QStringLiteral("dockIsland"));
+    island->setAttribute(Qt::WA_StyledBackground, true);
+    auto *islandLayout = new QVBoxLayout(island);
+    islandLayout->setContentsMargins(0, 0, 0, 4);
+    islandLayout->setSpacing(0);
+    islandLayout->addWidget(m_view);
+    setWidget(island);
 
     connect(m_git, &GitStatus::updated, this,
             [this](const QString &branch, const QHash<QString, int> &states) {
@@ -48,7 +68,9 @@ void FileTreeDock::setRootPath(const QString &path)
 {
     m_model->setRootPath(path);
     m_view->setRootIndex(m_model->index(path));
-    setWindowTitle(QFileInfo(path).fileName());
+    // The switcher tab keeps saying "Explorer"; the title row shows which
+    // project is open (so the name never appears twice).
+    m_titleBar->setText(QFileInfo(path).fileName());
     m_git->refresh(path);
 }
 
@@ -84,8 +106,8 @@ void FileTreeDock::showContextMenu(const QPoint &pos)
     const QString dir = targetDir(index);
 
     QMenu menu(this);
-    menu.addAction(tr("New File…"), this, [this, dir] { createFile(dir); });
-    menu.addAction(tr("New Folder…"), this, [this, dir] { createFolder(dir); });
+    menu.addAction(tr("New file…"), this, [this, dir] { createFile(dir); });
+    menu.addAction(tr("New folder…"), this, [this, dir] { createFolder(dir); });
     if (index.isValid()) {
         menu.addSeparator();
         menu.addAction(tr("Rename…"), this, [this, index] { renameEntry(index); });
@@ -98,18 +120,18 @@ void FileTreeDock::createFile(const QString &dir)
 {
     bool ok = false;
     const QString name =
-        QInputDialog::getText(this, tr("New File"), tr("File name:"), QLineEdit::Normal,
+        QInputDialog::getText(this, tr("New file"), tr("File name:"), QLineEdit::Normal,
                               QString(), &ok);
     if (!ok || name.isEmpty())
         return;
     const QString path = QDir(dir).filePath(name);
     if (QFileInfo::exists(path)) {
-        QMessageBox::warning(this, tr("New File"), tr("\"%1\" already exists.").arg(name));
+        QMessageBox::warning(this, tr("New file"), tr("\"%1\" already exists.").arg(name));
         return;
     }
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
-        QMessageBox::warning(this, tr("New File"), tr("Could not create \"%1\".").arg(name));
+        QMessageBox::warning(this, tr("New file"), tr("Could not create \"%1\".").arg(name));
         return;
     }
     file.close();
@@ -120,12 +142,12 @@ void FileTreeDock::createFolder(const QString &dir)
 {
     bool ok = false;
     const QString name =
-        QInputDialog::getText(this, tr("New Folder"), tr("Folder name:"), QLineEdit::Normal,
+        QInputDialog::getText(this, tr("New folder"), tr("Folder name:"), QLineEdit::Normal,
                               QString(), &ok);
     if (!ok || name.isEmpty())
         return;
     if (!QDir(dir).mkdir(name)) {
-        QMessageBox::warning(this, tr("New Folder"),
+        QMessageBox::warning(this, tr("New folder"),
                              tr("Could not create \"%1\" (it may already exist).").arg(name));
     }
 }

@@ -1,14 +1,18 @@
 #include "FindInFilesDock.h"
 
+#include "DockTitleBar.h"
+
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QIcon>
 #include <QLabel>
 #include <QLineEdit>
 #include <QStringConverter>
 #include <QThread>
+#include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -81,17 +85,26 @@ FindInFilesDock::FindInFilesDock(QWidget *parent)
     , m_caseButton(new QToolButton(this))
     , m_summary(new QLabel(this))
     , m_results(new QTreeWidget(this))
+    , m_debounce(new QTimer(this))
     , m_thread(new QThread(this))
     , m_worker(new SearchWorker)
 {
     setObjectName(QStringLiteral("FindInFilesDock"));
+    setFeatures(features() & ~QDockWidget::DockWidgetFloatable);
+    // The Explorer|Search switcher above is the header; the title row only
+    // carries the hide chevron (a "Search" label would repeat the tab).
+    setTitleBarWidget(new DockTitleBar(this, QString(), QStringLiteral("chevron-left")));
     qRegisterMetaType<FileMatch>();
     qRegisterMetaType<QList<FileMatch>>();
 
     m_query->setPlaceholderText(tr("Search across files"));
     m_query->setClearButtonEnabled(true);
     m_caseButton->setObjectName(QStringLiteral("findToggle"));
-    m_caseButton->setText(QStringLiteral("Aa"));
+    QIcon caseIcon(QStringLiteral(":/theme/icons/match-case.svg"));
+    caseIcon.addFile(QStringLiteral(":/theme/icons/match-case-on.svg"), QSize(), QIcon::Normal,
+                     QIcon::On);
+    m_caseButton->setIcon(caseIcon);
+    m_caseButton->setIconSize(QSize(16, 16));
     m_caseButton->setCheckable(true);
     m_caseButton->setToolTip(tr("Match case"));
 
@@ -106,9 +119,13 @@ FindInFilesDock::FindInFilesDock(QWidget *parent)
     queryRow->addWidget(m_query, 1);
     queryRow->addWidget(m_caseButton);
 
+    // The island wrapper paints the rounded panel surface; the results tree is
+    // transparent so the bottom corners stay rounded.
     auto *body = new QWidget(this);
+    body->setObjectName(QStringLiteral("dockIsland"));
+    body->setAttribute(Qt::WA_StyledBackground, true);
     auto *layout = new QVBoxLayout(body);
-    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setContentsMargins(0, 0, 0, 4);
     layout->setSpacing(4);
     layout->addLayout(queryRow);
     auto *summaryRow = new QHBoxLayout;
@@ -124,10 +141,20 @@ FindInFilesDock::FindInFilesDock(QWidget *parent)
     connect(m_worker, &SearchWorker::fileMatched, this, &FindInFilesDock::onFileMatched);
     connect(m_worker, &SearchWorker::finished, this, &FindInFilesDock::onFinished);
 
-    // Debounce typing; Enter searches immediately.
-    connect(m_query, &QLineEdit::textChanged, this, &FindInFilesDock::startSearch);
-    connect(m_query, &QLineEdit::returnPressed, this, &FindInFilesDock::startSearch);
-    connect(m_caseButton, &QToolButton::toggled, this, &FindInFilesDock::startSearch);
+    // Debounce typing so a full project scan isn't launched on every keystroke;
+    // Enter and the case toggle search immediately.
+    m_debounce->setSingleShot(true);
+    m_debounce->setInterval(250);
+    connect(m_debounce, &QTimer::timeout, this, &FindInFilesDock::startSearch);
+    connect(m_query, &QLineEdit::textChanged, this, [this] { m_debounce->start(); });
+    connect(m_query, &QLineEdit::returnPressed, this, [this] {
+        m_debounce->stop();
+        startSearch();
+    });
+    connect(m_caseButton, &QToolButton::toggled, this, [this] {
+        m_debounce->stop();
+        startSearch();
+    });
 
     connect(m_results, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem *item) {
         if (!item || item->data(0, Qt::UserRole).toString().isEmpty())

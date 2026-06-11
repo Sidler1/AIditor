@@ -2,6 +2,7 @@
 
 #include <QDockWidget>
 
+class DockTitleBar;
 class GitFileSystemModel;
 class GitStatus;
 class QModelIndex;
@@ -37,4 +38,5 @@ private:
     GitFileSystemModel *m_model;
     GitStatus *m_git;
     QTreeView *m_view;
+    DockTitleBar *m_titleBar = nullptr;
 };

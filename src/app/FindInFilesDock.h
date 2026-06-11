@@ -9,6 +9,7 @@
 class QLineEdit;
 class QLabel;
 class QThread;
+class QTimer;
 class QToolButton;
 class QTreeWidget;
 class QTreeWidgetItem;
@@ -65,6 +66,7 @@ private:
 
     QString m_root;
     quint64 m_generation = 0;
+    QTimer *m_debounce;
     QLineEdit *m_query;
     QToolButton *m_caseButton;
     QLabel *m_summary;
