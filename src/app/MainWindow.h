@@ -12,6 +12,7 @@ class QStackedWidget;
 class QTabWidget;
 class QToolButton;
 class AssistantDock;
+class CommandPalette;
 class EditorWidget;
 class FileTreeDock;
 class FindBar;
@@ -119,6 +120,7 @@ private:
     QComboBox *m_languageBox;
     FileTreeDock *m_fileTree;
     FindInFilesDock *m_findInFiles = nullptr;
+    CommandPalette *m_commandPalette = nullptr;
     PluginHost *m_pluginHost;
     AssistantDock *m_assistant;
     QMenu *m_pluginsMenu = nullptr;

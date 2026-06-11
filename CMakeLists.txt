@@ -12,6 +12,8 @@ qt_standard_project_setup()
 qt_add_library(aiditor_lib STATIC
     src/app/AssistantDock.cpp
     src/app/AssistantDock.h
+    src/app/CommandPalette.cpp
+    src/app/CommandPalette.h
     src/app/FileTreeDock.cpp
     src/app/FileTreeDock.h
     src/app/FindBar.cpp

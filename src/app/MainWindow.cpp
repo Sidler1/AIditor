@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include "AssistantDock.h"
+#include "CommandPalette.h"
 #include "FileTreeDock.h"
 #include "FindBar.h"
 #include "FindInFilesDock.h"
@@ -35,6 +36,8 @@
 #include <QTabWidget>
 #include <QToolBar>
 #include <QToolButton>
+
+#include <functional>
 
 namespace {
 
@@ -374,6 +377,29 @@ MainWindow::MainWindow(QWidget *parent)
     focusRight->setShortcut(QKeySequence(QStringLiteral("Ctrl+2")));
     connect(focusRight, &QAction::triggered, this, [focusGroup] { focusGroup(1); });
     addAction(focusRight);
+
+    m_commandPalette = new CommandPalette(this);
+    auto *actionCommandPalette = new QAction(tr("Command &Palette…"), this);
+    actionCommandPalette->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+P")));
+    connect(actionCommandPalette, &QAction::triggered, this, [this] {
+        // Every leaf command from the menu bar (recursively), minus the palette
+        // itself, so users can run any action by name.
+        QList<QAction *> commands;
+        std::function<void(QMenu *)> collect = [&](QMenu *menu) {
+            for (QAction *action : menu->actions()) {
+                if (action->menu())
+                    collect(action->menu());
+                else if (!action->isSeparator() && !action->text().isEmpty())
+                    commands.append(action);
+            }
+        };
+        for (QAction *top : menuBar()->actions()) {
+            if (top->menu())
+                collect(top->menu());
+        }
+        m_commandPalette->showWithCommands(commands);
+    });
+    addAction(actionCommandPalette);
 
     m_pluginsMenu = menuBar()->addMenu(tr("&Plugins"));
     connect(m_pluginHost, &PluginHost::pluginStarted, this, [this](PluginProcess *plugin) {
