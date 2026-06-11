@@ -5,7 +5,8 @@
 
 // QFileSystemModel that tints entries by their git state (modified / added /
 // untracked). The colors live in GitFileSystemModel.cpp so the ui-designer
-// owns them in one place.
+// owns them in one place. Decoration icons come from FileIconProvider (the
+// same provider that feeds the editor tab icons).
 class GitFileSystemModel : public QFileSystemModel
 {
     Q_OBJECT

@@ -27,8 +27,15 @@ void GitStatus::start()
     if (m_root.isEmpty())
         return;
     m_process->setProgram(QStringLiteral("git"));
-    m_process->setArguments({QStringLiteral("-C"), m_root, QStringLiteral("status"),
-                             QStringLiteral("--porcelain"), QStringLiteral("--branch")});
+    // Neutralize repo-controlled config that lets `git status` execute arbitrary
+    // commands from an untrusted .git/config: core.fsmonitor and any hooks. The
+    // -c flags override repo-local config, so a hostile project opened in the
+    // editor cannot achieve code execution via the host git invocation.
+    m_process->setArguments({QStringLiteral("-c"), QStringLiteral("core.fsmonitor="),
+                             QStringLiteral("-c"), QStringLiteral("core.hooksPath=/dev/null"),
+                             QStringLiteral("--no-optional-locks"), QStringLiteral("-C"), m_root,
+                             QStringLiteral("status"), QStringLiteral("--porcelain"),
+                             QStringLiteral("--branch")});
     m_process->start();
 }
 
