@@ -2,13 +2,16 @@
 
 #include <QHash>
 #include <QMainWindow>
+#include <QPointer>
 
 #include "plugins/HostServices.h"
 
+class QAction;
 class QComboBox;
 class QLabel;
 class QSplitter;
 class QStackedWidget;
+class QTabBar;
 class QTabWidget;
 class QToolButton;
 class AssistantDock;
@@ -36,6 +39,15 @@ public:
     // Opens the find bar in replace mode with a prefilled term; used by
     // --screenshot so UI review shots include it with match highlights.
     void openFindForScreenshot(const QString &term);
+    // The window's plugin host; used by --screenshot to populate the Settings
+    // dialog's Plugins page the same way openSettings() does.
+    PluginHost *pluginHost() const
+    {
+        return m_pluginHost;
+    }
+    // Every leaf command from the menu bar; public so --screenshot can fill
+    // the Settings dialog's Keyboard page the same way openSettings() does.
+    QList<QAction *> menuCommands() const;
     // Re-applies the persisted editor font / tab width to all open editors.
     void applyEditorSettings();
     // Reopens last session's folder and tabs; called on launch without files.
@@ -54,6 +66,8 @@ public slots:
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dropEvent(QDropEvent *event) override;
@@ -77,11 +91,11 @@ private slots:
     void updateEolButton();
     void updateEncodingLabel();
     void updateReadOnlyLabel();
+    void updatePathLabel();
 
 private:
     QString tabTitle(const EditorWidget *editor) const;
     void refreshTabTitles();
-    QList<QAction *> menuCommands() const; // every leaf command from the menu bar
 
     EditorWidget *currentEditor() const;
     EditorWidget *addEditorTab(const QString &path = {});
@@ -90,10 +104,27 @@ private:
     void saveSession();
     void recordRecent(const QString &key, const QString &path);
     void rebuildRecentMenus();
+    // Queued, coalesced rebuildRecentMenus(): safe to call from inside a
+    // recent action's own triggered() (a synchronous rebuild would delete the
+    // emitting action while its emission is still on the stack).
+    void scheduleRebuildRecentMenus();
+    // (Re-)registers every leaf menu command on the window so the shortcut
+    // accelerators fire with the menu bar hidden; drops (and deletes) the
+    // previous generation a menu rebuild stranded.
+    void registerWindowCommands();
     void openDroppedUrls(const QList<QUrl> &urls);
     void openFolderPath(const QString &path); // shared folder-open logic
     void updateCentralView();                 // welcome page vs tab stack
     void applyZoom();                         // push m_zoom to every open editor
+    void applyDefaultDockSizes();             // Explorer/Search 260px, Assistant 340px
+    void positionFindBar();                   // anchor the bar below the active tab bar
+    void updateProjectButton();               // toolbar project widget text/tooltip
+    // Overlays the hide chevron on the right edge of the Explorer|Search
+    // switcher row, so the tabified left island keeps a single header.
+    void positionDockSwitcherHide();
+    // Per-tab close buttons double as the modified indicator (dot when dirty,
+    // close glyph on the active/hovered tab); creates missing buttons lazily.
+    void updateTabIndicators(QTabWidget *group);
 
     // Editor groups (side-by-side split). m_tabs is the *active* group; m_groups
     // holds all (1 or 2). Most code uses currentEditor() → m_tabs and is split-
@@ -117,7 +148,11 @@ private:
     QLabel *m_readOnlyLabel = nullptr;
     QLabel *m_branchLabel = nullptr;
     QLabel *m_encodingLabel = nullptr;
+    QLabel *m_pathLabel = nullptr;
     QToolButton *m_eolButton = nullptr;
+    QToolButton *m_projectButton = nullptr; // toolbar project/folder widget
+    QToolButton *m_dockSwitcherHide = nullptr; // hide chevron on the dock switcher row
+    QTabBar *m_leftDockTabBar = nullptr;       // observed Explorer|Search switcher
     QComboBox *m_languageBox;
     FileTreeDock *m_fileTree;
     FindInFilesDock *m_findInFiles = nullptr;
@@ -129,6 +164,9 @@ private:
     QMenu *m_recentFoldersMenu = nullptr;
     QAction *m_actionInstallPlugin = nullptr;
     QHash<QString, QAction *> m_pluginActions;
+    // Commands currently registered on the window (see registerWindowCommands).
+    QList<QPointer<QAction>> m_windowCommands;
+    bool m_recentRebuildQueued = false; // a queued recent-menus rebuild is pending
     QString m_projectRoot;
     int m_zoom = 0;            // window-wide font-size delta
     int m_untitledCounter = 0; // numbers Untitled-1, Untitled-2, …
@@ -139,4 +177,6 @@ private:
     bool m_sessionTracking = false;
     // Reopening last session's tabs must not reshuffle the Recent Files order.
     bool m_restoringSession = false;
+    // Default dock sizes requested before the window was shown (see showEvent).
+    bool m_applyDockSizesOnShow = false;
 };

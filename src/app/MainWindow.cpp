@@ -2,6 +2,8 @@
 
 #include "AssistantDock.h"
 #include "CommandPalette.h"
+#include "DockTitleBar.h"
+#include "FileIconProvider.h"
 #include "FileTreeDock.h"
 #include "FindBar.h"
 #include "FindInFilesDock.h"
@@ -15,8 +17,10 @@
 
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QCursor>
 #include <QDir>
 #include <QDragEnterEvent>
+#include <QEnterEvent>
 #include <QDropEvent>
 #include <QMimeData>
 #include <QInputDialog>
@@ -34,6 +38,7 @@
 #include <QStyle>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
 
@@ -60,6 +65,62 @@ bool copyRecursively(const QString &source, const QString &destination)
     return true;
 }
 
+// Tab close button that doubles as the modified indicator (IntelliJ style):
+// a dot while the document is dirty, the close glyph on hover or on the
+// active tab, and nothing at all on clean unselected tabs.
+class TabCloseButton : public QToolButton {
+public:
+    explicit TabCloseButton(QWidget *parent)
+        : QToolButton(parent)
+    {
+        setObjectName(QStringLiteral("tabCloseButton"));
+        setAutoRaise(true);
+        setFocusPolicy(Qt::NoFocus);
+        setFixedSize(18, 18);
+        setIconSize(QSize(12, 12));
+        setToolTip(QObject::tr("Close tab"));
+    }
+
+    void setState(bool modified, bool selected)
+    {
+        m_modified = modified;
+        m_selected = selected;
+        updateIcon();
+    }
+
+protected:
+    void enterEvent(QEnterEvent *event) override
+    {
+        m_hover = true;
+        updateIcon();
+        QToolButton::enterEvent(event);
+    }
+
+    void leaveEvent(QEvent *event) override
+    {
+        m_hover = false;
+        updateIcon();
+        QToolButton::leaveEvent(event);
+    }
+
+private:
+    void updateIcon()
+    {
+        if (m_hover)
+            setIcon(QIcon(QStringLiteral(":/theme/icons/close.svg")));
+        else if (m_modified)
+            setIcon(QIcon(QStringLiteral(":/theme/icons/dot.svg")));
+        else if (m_selected)
+            setIcon(QIcon(QStringLiteral(":/theme/icons/close-dim.svg")));
+        else
+            setIcon(QIcon()); // calm: no glyph on clean unselected tabs
+    }
+
+    bool m_modified = false;
+    bool m_selected = false;
+    bool m_hover = false;
+};
+
 } // namespace
 
 MainWindow::MainWindow(QWidget *parent)
@@ -74,12 +135,24 @@ MainWindow::MainWindow(QWidget *parent)
     configureGroup(m_tabs); // m_tabs is the first (and active) editor group
     m_groups.append(m_tabs);
 
+    // Island layout: the window background is the (lighter) canvas plane and
+    // every panel floats on it. The 4px outer gutter is invisible on the
+    // chrome bars (they share the canvas color) but lets the islands breathe.
+    setContentsMargins(4, 4, 4, 4);
+    // Explorer|Search switcher on top of the left panel (JetBrains header).
+    setTabPosition(Qt::LeftDockWidgetArea, QTabWidget::North);
+
+    // The find bar overlays the top of the active editor group, below its tab
+    // bar (VSCode/IntelliJ placement); positionFindBar() keeps it anchored.
     m_findBar = new FindBar(this);
     m_findBar->hide();
 
     // The central area swaps between the welcome page (no tabs open) and the
-    // editor splitter (one or two side-by-side groups). The find bar sits above.
+    // editor splitter (one or two side-by-side groups).
     m_welcome = new WelcomeWidget(this);
+    // Ignored: the (usually hidden) welcome page must not inflate the central
+    // stack's minimum width — that pins the docks at their minimum sizes.
+    m_welcome->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     connect(m_welcome, &WelcomeWidget::newFileRequested, this, &MainWindow::newFile);
     connect(m_welcome, &WelcomeWidget::openFileRequested, this, &MainWindow::open);
     connect(m_welcome, &WelcomeWidget::openFolderRequested, this, &MainWindow::openFolder);
@@ -96,18 +169,23 @@ MainWindow::MainWindow(QWidget *parent)
     m_centralStack->addWidget(m_welcome);        // index 0
     m_centralStack->addWidget(m_editorSplitter); // index 1
 
-    auto *central = new QWidget(this);
-    auto *centralLayout = new QVBoxLayout(central);
-    centralLayout->setContentsMargins(0, 0, 0, 0);
-    centralLayout->setSpacing(0);
-    centralLayout->addWidget(m_findBar);
-    centralLayout->addWidget(m_centralStack, 1);
-    setCentralWidget(central);
+    setCentralWidget(m_centralStack);
 
     connect(m_findBar, &FindBar::searchChanged, this,
             [this](const QString &term, bool caseSensitive, bool wholeWord, bool regex) {
-                if (auto *editor = currentEditor())
+                if (auto *editor = currentEditor()) {
                     editor->setSearchTerm(term, caseSensitive, wholeWord, regex);
+                    // Select the first match right away so the count reads
+                    // "1/N" from the first keystroke. Re-anchor at the current
+                    // selection start so extending the term keeps the same
+                    // match instead of skipping past it.
+                    QTextCursor cursor = editor->textCursor();
+                    if (cursor.hasSelection()) {
+                        cursor.setPosition(cursor.selectionStart());
+                        editor->setTextCursor(cursor);
+                    }
+                    editor->findNextMatch(false);
+                }
             });
     connect(m_findBar, &FindBar::findRequested, this, [this](bool backward) {
         if (auto *editor = currentEditor())
@@ -141,21 +219,73 @@ MainWindow::MainWindow(QWidget *parent)
     addAction(prevTab);
 
     addDockWidget(Qt::LeftDockWidgetArea, m_fileTree);
+    m_fileTree->setMinimumWidth(200);
     m_fileTree->hide();
     connect(m_fileTree, &FileTreeDock::fileActivated, this, &MainWindow::openFile);
 
     m_findInFiles = new FindInFilesDock(this);
     addDockWidget(Qt::LeftDockWidgetArea, m_findInFiles);
+    m_findInFiles->setMinimumWidth(200);
     m_findInFiles->hide();
+    // Explorer and Search share the left edge as switchable tabs (JetBrains
+    // tool-window behavior) instead of stacking and squashing each other.
+    tabifyDockWidget(m_fileTree, m_findInFiles);
     connect(m_findInFiles, &FindInFilesDock::openLocation, this,
             [this](const QString &path, int line, int) {
                 openFile(path);
                 if (auto *editor = currentEditor())
                     editor->gotoLine(line);
             });
+    // Hide chevron for the tabified left island: while the Explorer|Search
+    // switcher is the island's (single) header, the docks' own title bars
+    // collapse and this button takes over on the switcher row's right edge.
+    m_dockSwitcherHide = new QToolButton(this);
+    m_dockSwitcherHide->setObjectName(QStringLiteral("dockHideButton"));
+    m_dockSwitcherHide->setAutoRaise(true);
+    m_dockSwitcherHide->setFocusPolicy(Qt::NoFocus);
+    m_dockSwitcherHide->setIcon(QIcon(QStringLiteral(":/theme/icons/chevron-left.svg")));
+    m_dockSwitcherHide->setIconSize(QSize(16, 16));
+    m_dockSwitcherHide->setFixedSize(24, 24);
+    m_dockSwitcherHide->setToolTip(tr("Hide"));
+    m_dockSwitcherHide->hide();
+    connect(m_dockSwitcherHide, &QToolButton::clicked, this, [this] {
+        m_fileTree->hide();
+        m_findInFiles->hide();
+    });
+
+    // When only one of Explorer/Search is shown there is no switcher tab bar
+    // above it, so the title row becomes the island's rounded top (the
+    // stylesheet keys on the property). While both are shown, the switcher is
+    // the island's only header: the title rows collapse to 0px (a dock title
+    // widget cannot be removed) and the hide chevron overlays the switcher.
+    const auto updateDockCorners = [this] {
+        const bool tabbed = !m_fileTree->isHidden() && !m_findInFiles->isHidden();
+        const QList<QDockWidget *> leftDocks = {m_fileTree, m_findInFiles};
+        for (QDockWidget *dock : leftDocks) {
+            QWidget *bar = dock->titleBarWidget();
+            if (auto *title = qobject_cast<DockTitleBar *>(bar))
+                title->setCompact(tabbed);
+            if (bar && bar->property("roundedTop").toBool() == tabbed) {
+                bar->setProperty("roundedTop", !tabbed);
+                bar->style()->unpolish(bar);
+                bar->style()->polish(bar);
+            }
+        }
+        // After the dock layout settles (the switcher tab bar is created and
+        // placed lazily by QMainWindow).
+        QTimer::singleShot(0, this, &MainWindow::positionDockSwitcherHide);
+    };
+    connect(m_fileTree, &QDockWidget::visibilityChanged, this, updateDockCorners);
+    connect(m_findInFiles, &QDockWidget::visibilityChanged, this, updateDockCorners);
+    updateDockCorners();
     connect(m_fileTree, &FileTreeDock::branchChanged, this, [this](const QString &branch) {
-        m_branchLabel->setText(branch.isEmpty() ? QString()
-                                                : QStringLiteral("⎇ ") + branch);
+        // Rich text so the themed 12px branch icon precedes the name.
+        m_branchLabel->setText(
+            branch.isEmpty()
+                ? QString()
+                : QStringLiteral(
+                      "<img src=':/theme/icons/branch.svg' width='12' height='12'/> %1")
+                      .arg(branch.toHtmlEscaped()));
         m_branchLabel->setVisible(!branch.isEmpty());
     });
 
@@ -174,7 +304,7 @@ MainWindow::MainWindow(QWidget *parent)
     actionOpen->setShortcut(QKeySequence::Open);
     connect(actionOpen, &QAction::triggered, this, &MainWindow::open);
 
-    auto *actionOpenFolder = new QAction(themeIcon("folder-open"), tr("Open &Folder…"), this);
+    auto *actionOpenFolder = new QAction(themeIcon("folder-open"), tr("Open &folder…"), this);
     // VSCode's Open Folder chord; Ctrl+Shift+O is reserved for Go to Symbol.
     actionOpenFolder->setShortcut(QKeySequence(QStringLiteral("Ctrl+K, Ctrl+O")));
     connect(actionOpenFolder, &QAction::triggered, this, &MainWindow::openFolder);
@@ -183,23 +313,23 @@ MainWindow::MainWindow(QWidget *parent)
     actionSave->setShortcut(QKeySequence::Save);
     connect(actionSave, &QAction::triggered, this, &MainWindow::save);
 
-    auto *actionSaveAs = new QAction(tr("Save &As…"), this);
+    auto *actionSaveAs = new QAction(tr("Save &as…"), this);
     actionSaveAs->setShortcut(QKeySequence::SaveAs);
     connect(actionSaveAs, &QAction::triggered, this, &MainWindow::saveAs);
 
-    auto *actionSaveAll = new QAction(tr("Save A&ll"), this);
+    auto *actionSaveAll = new QAction(tr("Save a&ll"), this);
     // QKeySequence::SaveAs already claims Ctrl+Shift+S on Linux.
     actionSaveAll->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+S")));
     connect(actionSaveAll, &QAction::triggered, this, &MainWindow::saveAll);
 
-    auto *actionCloseTab = new QAction(tr("&Close Tab"), this);
+    auto *actionCloseTab = new QAction(tr("&Close tab"), this);
     // Plural: QKeySequence::Close is {Ctrl+F4, Ctrl+W} on Linux but
     // setShortcut would bind only the first — Ctrl+W is the expected one.
     actionCloseTab->setShortcuts(QKeySequence::Close);
     connect(actionCloseTab, &QAction::triggered, this,
             [this] { closeTab(m_tabs->currentIndex()); });
 
-    auto *actionReopenTab = new QAction(tr("Reopen Closed Tab"), this);
+    auto *actionReopenTab = new QAction(tr("Reopen closed tab"), this);
     actionReopenTab->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+T")));
     connect(actionReopenTab, &QAction::triggered, this, &MainWindow::reopenClosedTab);
     addAction(actionReopenTab);
@@ -215,13 +345,13 @@ MainWindow::MainWindow(QWidget *parent)
         {QKeySequence(QStringLiteral("Ctrl+Q")), QKeySequence(QKeySequence::Quit)});
     connect(actionQuit, &QAction::triggered, this, &QWidget::close);
 
-    m_actionInstallPlugin = new QAction(themeIcon("install"), tr("&Install Plugin…"), this);
+    m_actionInstallPlugin = new QAction(themeIcon("install"), tr("&Install plugin…"), this);
     connect(m_actionInstallPlugin, &QAction::triggered, this, &MainWindow::installPlugin);
 
     auto *fileMenu = menuBar()->addMenu(tr("&File"));
     fileMenu->addActions({actionNew, actionOpen, actionOpenFolder});
-    m_recentFilesMenu = fileMenu->addMenu(tr("Recent F&iles"));
-    m_recentFoldersMenu = fileMenu->addMenu(tr("Recent Fo&lders"));
+    m_recentFilesMenu = fileMenu->addMenu(tr("Recent f&iles"));
+    m_recentFoldersMenu = fileMenu->addMenu(tr("Recent fo&lders"));
     fileMenu->addActions({actionSave, actionSaveAs, actionSaveAll});
     fileMenu->addSeparator();
     fileMenu->addAction(actionCloseTab);
@@ -251,7 +381,7 @@ MainWindow::MainWindow(QWidget *parent)
     auto *actionCopy = editorAction(tr("&Copy"), &QPlainTextEdit::copy, QKeySequence::Copy);
     auto *actionPaste = editorAction(tr("&Paste"), &QPlainTextEdit::paste, QKeySequence::Paste);
     auto *actionSelectAll =
-        editorAction(tr("Select &All"), &QPlainTextEdit::selectAll, QKeySequence::SelectAll);
+        editorAction(tr("Select &all"), &QPlainTextEdit::selectAll, QKeySequence::SelectAll);
 
     auto *actionFind = new QAction(tr("&Find…"), this);
     actionFind->setShortcut(QKeySequence::Find);
@@ -269,13 +399,13 @@ MainWindow::MainWindow(QWidget *parent)
                               m_findBar->wholeWord(), m_findBar->regex());
         editor->findNextMatch(backward);
     };
-    auto *actionFindNext = new QAction(tr("Find &Next"), this);
+    auto *actionFindNext = new QAction(tr("Find &next"), this);
     actionFindNext->setShortcut(QKeySequence::FindNext);
     connect(actionFindNext, &QAction::triggered, this, [findAgain] { findAgain(false); });
-    auto *actionFindPrevious = new QAction(tr("Find &Previous"), this);
+    auto *actionFindPrevious = new QAction(tr("Find &previous"), this);
     actionFindPrevious->setShortcut(QKeySequence::FindPrevious);
     connect(actionFindPrevious, &QAction::triggered, this, [findAgain] { findAgain(true); });
-    auto *actionFindInFiles = new QAction(tr("Find in &Files…"), this);
+    auto *actionFindInFiles = new QAction(tr("Find in &files…"), this);
     actionFindInFiles->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+F")));
     connect(actionFindInFiles, &QAction::triggered, this, [this] {
         m_findInFiles->show();
@@ -283,7 +413,7 @@ MainWindow::MainWindow(QWidget *parent)
         m_findInFiles->focusInput();
     });
 
-    auto *actionGotoLine = new QAction(tr("&Go to Line…"), this);
+    auto *actionGotoLine = new QAction(tr("&Go to line…"), this);
     actionGotoLine->setShortcut(QKeySequence(QStringLiteral("Ctrl+G")));
     connect(actionGotoLine, &QAction::triggered, this, &MainWindow::gotoLine);
 
@@ -300,14 +430,26 @@ MainWindow::MainWindow(QWidget *parent)
     m_pluginHost->discoverPlugins();
     m_assistant = new AssistantDock(m_pluginHost, this);
     addDockWidget(Qt::RightDockWidgetArea, m_assistant);
+    m_assistant->setMinimumWidth(280);
     m_assistant->hide();
+    // Empty-state "Enable an assistant plugin" link opens the Plugins menu.
+    connect(m_assistant, &AssistantDock::pluginsMenuRequested, this,
+            [this] { m_pluginsMenu->popup(QCursor::pos()); });
 
+    // Dock toggles carry a brighter QIcon::On variant: checked state reads as
+    // a lit icon + accent underline (styled by objectName), not a filled pill.
     QAction *explorerToggle = m_fileTree->toggleViewAction();
-    explorerToggle->setIcon(themeIcon("files"));
+    QIcon explorerIcon = themeIcon("files");
+    explorerIcon.addFile(QStringLiteral(":/theme/icons/files-on.svg"), QSize(), QIcon::Normal,
+                         QIcon::On);
+    explorerToggle->setIcon(explorerIcon);
     QAction *assistantToggle = m_assistant->toggleViewAction();
-    assistantToggle->setIcon(themeIcon("chat"));
+    QIcon assistantIcon = themeIcon("chat");
+    assistantIcon.addFile(QStringLiteral(":/theme/icons/chat-on.svg"), QSize(), QIcon::Normal,
+                          QIcon::On);
+    assistantToggle->setIcon(assistantIcon);
 
-    auto *actionRevealActive = new QAction(tr("Reveal Active File in Explorer"), this);
+    auto *actionRevealActive = new QAction(tr("Reveal active file in Explorer"), this);
     connect(actionRevealActive, &QAction::triggered, this, [this] {
         const QString path = activeFilePath();
         if (path.isEmpty())
@@ -323,7 +465,7 @@ MainWindow::MainWindow(QWidget *parent)
     viewMenu->addSeparator();
     viewMenu->addAction(actionRevealActive);
     viewMenu->addSeparator();
-    auto *actionWordWrap = new QAction(tr("&Word Wrap"), this);
+    auto *actionWordWrap = new QAction(tr("&Word wrap"), this);
     actionWordWrap->setShortcut(QKeySequence(QStringLiteral("Alt+Z")));
     actionWordWrap->setCheckable(true);
     actionWordWrap->setChecked(
@@ -341,14 +483,14 @@ MainWindow::MainWindow(QWidget *parent)
         m_zoom = qMax(1 - SettingsDialog::editorFont().pointSize(), m_zoom + delta);
         applyZoom();
     };
-    auto *actionZoomIn = new QAction(tr("Zoom &In"), this);
+    auto *actionZoomIn = new QAction(tr("Zoom &in"), this);
     actionZoomIn->setShortcuts(
         {QKeySequence(QKeySequence::ZoomIn), QKeySequence(QStringLiteral("Ctrl+="))});
     connect(actionZoomIn, &QAction::triggered, this, [zoomBy] { zoomBy(1); });
-    auto *actionZoomOut = new QAction(tr("Zoom &Out"), this);
+    auto *actionZoomOut = new QAction(tr("Zoom &out"), this);
     actionZoomOut->setShortcut(QKeySequence::ZoomOut);
     connect(actionZoomOut, &QAction::triggered, this, [zoomBy] { zoomBy(-1); });
-    auto *actionZoomReset = new QAction(tr("&Reset Zoom"), this);
+    auto *actionZoomReset = new QAction(tr("&Reset zoom"), this);
     actionZoomReset->setShortcut(QKeySequence(QStringLiteral("Ctrl+0")));
     connect(actionZoomReset, &QAction::triggered, this, [this] {
         m_zoom = 0;
@@ -357,7 +499,7 @@ MainWindow::MainWindow(QWidget *parent)
     viewMenu->addActions({actionZoomIn, actionZoomOut, actionZoomReset});
     viewMenu->addSeparator();
 
-    auto *actionSplit = new QAction(tr("Split Editor &Right"), this);
+    auto *actionSplit = new QAction(tr("Split editor &right"), this);
     actionSplit->setShortcut(QKeySequence(QStringLiteral("Ctrl+\\")));
     connect(actionSplit, &QAction::triggered, this, &MainWindow::splitEditorRight);
     viewMenu->addAction(actionSplit);
@@ -379,7 +521,7 @@ MainWindow::MainWindow(QWidget *parent)
     addAction(focusRight);
 
     m_commandPalette = new CommandPalette(this);
-    auto *actionCommandPalette = new QAction(tr("Command &Palette…"), this);
+    auto *actionCommandPalette = new QAction(tr("Command &palette…"), this);
     actionCommandPalette->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+P")));
     connect(actionCommandPalette, &QAction::triggered, this,
             [this] { m_commandPalette->showWithCommands(menuCommands()); });
@@ -405,14 +547,74 @@ MainWindow::MainWindow(QWidget *parent)
     toolbar->setObjectName(QStringLiteral("MainToolbar"));
     toolbar->setMovable(false);
     toolbar->setIconSize(QSize(16, 16));
-    toolbar->addActions({actionNew, actionOpen, actionOpenFolder, actionSave});
-    toolbar->addSeparator();
+    // One top chrome row: the menu bar is hidden behind a hamburger button at
+    // the toolbar's far left, opening the same File/Edit/View/Plugins menus.
+    auto *menuButton = new QToolButton(toolbar);
+    menuButton->setObjectName(QStringLiteral("toolbarMenuButton"));
+    menuButton->setIcon(themeIcon("menu"));
+    menuButton->setPopupMode(QToolButton::InstantPopup);
+    menuButton->setToolTip(tr("Menu"));
+    auto *hamburgerMenu = new QMenu(menuButton);
+    hamburgerMenu->addMenu(fileMenu);
+    hamburgerMenu->addMenu(editMenu);
+    hamburgerMenu->addMenu(viewMenu);
+    hamburgerMenu->addMenu(m_pluginsMenu);
+    menuButton->setMenu(hamburgerMenu);
+    toolbar->addWidget(menuButton);
+    menuBar()->hide();
+    // Shortcuts on actions inside a hidden menu bar no longer fire — add every
+    // leaf command to the window so the accelerators keep working.
+    registerWindowCommands();
+    // Project widget left (file actions live in the File menu, JetBrains
+    // style): the open folder's name opening a menu of Open Folder + recents.
+    m_projectButton = new QToolButton(toolbar);
+    m_projectButton->setObjectName(QStringLiteral("toolbarProjectButton"));
+    m_projectButton->setPopupMode(QToolButton::InstantPopup);
+    m_projectButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    auto *projectMenu = new QMenu(m_projectButton);
+    projectMenu->addAction(actionOpenFolder);
+    projectMenu->addMenu(m_recentFoldersMenu);
+    m_projectButton->setMenu(projectMenu);
+    toolbar->addWidget(m_projectButton);
+    updateProjectButton();
+    // Command palette + panel toggles + settings right.
+    auto *toolbarSpacer = new QWidget(toolbar);
+    toolbarSpacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    toolbar->addWidget(toolbarSpacer);
+    // QPushButton, not QToolButton: the pill is wider than its text and only
+    // push buttons support text-align:left in the stylesheet.
+    auto *searchButton = new QPushButton(toolbar);
+    searchButton->setObjectName(QStringLiteral("toolbarSearchButton"));
+    searchButton->setText(tr("Search…"));
+    searchButton->setIcon(themeIcon("search"));
+    searchButton->setFixedWidth(160);
+    searchButton->setFocusPolicy(Qt::NoFocus);
+    searchButton->setToolTip(tr("Command palette (Ctrl+Shift+P)"));
+    // Right-aligned shortcut hint inside the pill (Fleet/VSCode search box).
+    auto *searchHint = new QLabel(QStringLiteral("Ctrl+Shift+P"), searchButton);
+    searchHint->setObjectName(QStringLiteral("toolbarSearchHint"));
+    searchHint->setAttribute(Qt::WA_TransparentForMouseEvents);
+    auto *searchHintLayout = new QHBoxLayout(searchButton);
+    searchHintLayout->setContentsMargins(0, 0, 10, 0);
+    searchHintLayout->addStretch(1);
+    searchHintLayout->addWidget(searchHint);
+    connect(searchButton, &QPushButton::clicked, this,
+            [this] { m_commandPalette->showWithCommands(menuCommands()); });
+    toolbar->addWidget(searchButton);
     toolbar->addAction(explorerToggle);
     toolbar->addAction(assistantToggle);
+    // Dedicated objectName: checked dock toggles get the quiet lit-icon +
+    // underline style without touching other checkable tool buttons.
+    for (QAction *toggle : {explorerToggle, assistantToggle}) {
+        if (QWidget *button = toolbar->widgetForAction(toggle))
+            button->setObjectName(QStringLiteral("toolbarDockToggle"));
+    }
     toolbar->addSeparator();
-    toolbar->addAction(m_actionInstallPlugin);
     toolbar->addAction(actionSettings);
 
+    // Size to the current language name so the hover pill hugs the text
+    // (the chevron is suppressed in the stylesheet).
+    m_languageBox->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     for (const Language &lang : LanguageRegistry::instance().all())
         m_languageBox->addItem(lang.name, lang.id);
     connect(m_languageBox, &QComboBox::activated, this, [this](int index) {
@@ -446,11 +648,16 @@ MainWindow::MainWindow(QWidget *parent)
     m_eolButton->setMenu(eolMenu);
 
     m_encodingLabel = new QLabel(QStringLiteral("UTF-8"), this);
+    m_encodingLabel->setObjectName(QStringLiteral("statusEncodingLabel"));
     m_encodingLabel->setToolTip(tr("File encoding"));
+
+    // Active file's project-relative path, on the left like JetBrains IDEs.
+    m_pathLabel = new QLabel(this);
+    m_pathLabel->setObjectName(QStringLiteral("statusPathLabel"));
 
     m_readOnlyLabel = new QLabel(tr("Read-only"), this);
     m_readOnlyLabel->setObjectName(QStringLiteral("statusReadOnlyLabel"));
-    m_readOnlyLabel->setToolTip(tr("The file is write-protected; use Save As to save a copy."));
+    m_readOnlyLabel->setToolTip(tr("The file is write-protected; use Save as to save a copy."));
     m_readOnlyLabel->hide();
 
     m_branchLabel = new QLabel(this);
@@ -461,10 +668,11 @@ MainWindow::MainWindow(QWidget *parent)
     // Clicking the cursor position opens Go to Line (VSCode/Zed convention).
     m_cursorButton->setObjectName(QStringLiteral("statusCursorButton"));
     m_cursorButton->setAutoRaise(true);
-    m_cursorButton->setToolTip(tr("Go to Line…"));
+    m_cursorButton->setToolTip(tr("Go to line…"));
     connect(m_cursorButton, &QToolButton::clicked, this, &MainWindow::gotoLine);
 
     statusBar()->setSizeGripEnabled(false);
+    statusBar()->addWidget(m_pathLabel);
     statusBar()->addPermanentWidget(m_branchLabel);
     statusBar()->addPermanentWidget(m_readOnlyLabel);
     statusBar()->addPermanentWidget(m_cursorButton);
@@ -480,14 +688,18 @@ MainWindow::MainWindow(QWidget *parent)
         const QSettings settings;
         if (!restoreGeometry(settings.value(QStringLiteral("session/geometry")).toByteArray()))
             resize(1200, 800);
-        restoreState(settings.value(QStringLiteral("session/windowState")).toByteArray());
+        if (!restoreState(settings.value(QStringLiteral("session/windowState")).toByteArray()))
+            applyDefaultDockSizes();
+        // A state saved before Explorer/Search were tabified restores them
+        // stacked — re-tabify so the left edge is always one switchable panel.
+        if (!tabifiedDockWidgets(m_fileTree).contains(m_findInFiles))
+            tabifyDockWidget(m_fileTree, m_findInFiles);
         // The state may re-show the Explorer; without a root it would list
         // the whole filesystem. restoreSession() re-shows it with one.
         m_fileTree->hide();
     }
-    updateWindowTitle();
-    updateLanguageBox();
-    updateCentralView(); // welcome page until a tab is opened/restored
+    syncToCurrentEditor(); // hides the file-state status items (no editor yet)
+    updateCentralView();   // welcome page until a tab is opened/restored
 
     // Apply persisted keyboard-shortcut overrides now that all actions exist.
     SettingsDialog::applyShortcutOverrides(menuCommands());
@@ -514,14 +726,37 @@ void MainWindow::showAllPanels(const QString &folder)
         m_projectRoot = folder;
         m_fileTree->setRootPath(folder);
         m_findInFiles->setProjectRoot(folder);
+        m_pluginHost->notifyProjectChanged(folder);
+        updateProjectButton();
     }
     m_fileTree->show();
+    m_fileTree->raise(); // Explorer tab in front of the tabified Search
     m_assistant->show();
+    applyDefaultDockSizes();
+    updatePathLabel();
+}
+
+void MainWindow::applyDefaultDockSizes()
+{
+    // Sane tool-window proportions: Explorer/Search ~260px, Assistant ~340px
+    // (the minimum widths set at construction clamp absurd saved sizes).
+    if (isVisible()) {
+        // The tabified Search panel shares (inherits) the Explorer slot width.
+        resizeDocks({m_fileTree}, {260}, Qt::Horizontal);
+        resizeDocks({m_assistant}, {340}, Qt::Horizontal);
+    } else {
+        // Before the window is shown the dock layout isn't realized yet (and a
+        // restored state would overwrite the sizes) — defer to showEvent().
+        m_applyDockSizesOnShow = true;
+    }
 }
 
 void MainWindow::openFindForScreenshot(const QString &term)
 {
+    if (m_findBar->parentWidget() != m_tabs)
+        m_findBar->setParent(m_tabs);
     m_findBar->open(true, term);
+    positionFindBar();
 }
 
 void MainWindow::rebuildPluginsMenu()
@@ -534,6 +769,7 @@ void MainWindow::rebuildPluginsMenu()
     const QList<PluginManifest> manifests = m_pluginHost->available();
     if (manifests.isEmpty()) {
         m_pluginsMenu->addAction(tr("No plugins found"))->setEnabled(false);
+        registerWindowCommands();
         return;
     }
     for (const PluginManifest &manifest : manifests) {
@@ -556,12 +792,33 @@ void MainWindow::rebuildPluginsMenu()
             }
         });
     }
+    registerWindowCommands();
+}
+
+void MainWindow::registerWindowCommands()
+{
+    // The menu bar is hidden, so the commands' shortcuts only fire while the
+    // actions are registered on the window. A menu rebuild (clear()) cannot
+    // delete its old menu-owned actions while they are still added here —
+    // unregister the previous generation first, then delete the ones nothing
+    // references anymore (the persistent window-owned actions live on in the
+    // new set; only the stranded menu-generation actions go).
+    const QList<QAction *> commands = menuCommands();
+    for (const QPointer<QAction> &stale : std::as_const(m_windowCommands)) {
+        if (!stale)
+            continue;
+        removeAction(stale);
+        if (!commands.contains(stale.get()) && stale->associatedObjects().isEmpty())
+            stale->deleteLater();
+    }
+    addActions(commands);
+    m_windowCommands = QList<QPointer<QAction>>(commands.cbegin(), commands.cend());
 }
 
 void MainWindow::installPlugin()
 {
     const QString source =
-        QFileDialog::getExistingDirectory(this, tr("Select Plugin Folder (contains plugin.json)"));
+        QFileDialog::getExistingDirectory(this, tr("Select plugin folder (contains plugin.json)"));
     if (source.isEmpty())
         return;
 
@@ -605,8 +862,20 @@ void MainWindow::openSettings()
 {
     SettingsDialog dialog(this);
     dialog.setCommands(menuCommands());
-    if (dialog.exec() == QDialog::Accepted)
-        applyEditorSettings();
+    // The Plugins page drives the same host the Plugins menu does (the menu
+    // stays in sync via the host's started/stopped signals).
+    dialog.setPluginHost(m_pluginHost);
+    connect(&dialog, &SettingsDialog::installPluginRequested, this, [this, &dialog] {
+        installPlugin();
+        dialog.refreshPluginRows();
+        // installPlugin() rebuilt the Plugins menu, deleting and recreating
+        // its actions — refresh the Keyboard page's snapshot so it never
+        // touches the dead generation.
+        dialog.setCommands(menuCommands());
+    });
+    // Apply (and OK) persist settings and push them to the open editors live.
+    connect(&dialog, &SettingsDialog::applied, this, &MainWindow::applyEditorSettings);
+    dialog.exec();
 }
 
 void MainWindow::applyEditorSettings()
@@ -687,14 +956,14 @@ void MainWindow::refreshTabTitles()
 
 void MainWindow::open()
 {
-    const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Open Files"));
+    const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Open files"));
     for (const QString &path : paths)
         openFile(path);
 }
 
 void MainWindow::openFolder()
 {
-    const QString path = QFileDialog::getExistingDirectory(this, tr("Open Folder"));
+    const QString path = QFileDialog::getExistingDirectory(this, tr("Open folder"));
     if (!path.isEmpty())
         openFolderPath(path);
 }
@@ -704,7 +973,11 @@ void MainWindow::openFolderPath(const QString &path)
     m_projectRoot = path;
     m_fileTree->setRootPath(path);
     m_fileTree->show();
+    m_fileTree->raise(); // in front of the tabified Search panel
     m_findInFiles->setProjectRoot(path);
+    m_pluginHost->notifyProjectChanged(path);
+    updateProjectButton();
+    updatePathLabel(); // paths may now be project-relative
     recordRecent(QStringLiteral("recent/folders"), path);
     m_sessionTracking = true; // opening a folder makes this the workspace
     saveSession();
@@ -721,7 +994,25 @@ void MainWindow::recordRecent(const QString &key, const QString &path)
     while (recent.size() > 10)
         recent.removeLast();
     settings.setValue(key, recent);
-    rebuildRecentMenus();
+    scheduleRebuildRecentMenus();
+}
+
+void MainWindow::scheduleRebuildRecentMenus()
+{
+    // recordRecent (and "Clear list") can run from inside a recent action's
+    // own triggered() — a synchronous rebuild's menu->clear() would delete
+    // the emitting action while its emission is still on the stack. Defer
+    // (coalesced) until control is back in the event loop.
+    if (m_recentRebuildQueued)
+        return;
+    m_recentRebuildQueued = true;
+    QMetaObject::invokeMethod(
+        this,
+        [this] {
+            m_recentRebuildQueued = false;
+            rebuildRecentMenus();
+        },
+        Qt::QueuedConnection);
 }
 
 void MainWindow::rebuildRecentMenus()
@@ -729,13 +1020,19 @@ void MainWindow::rebuildRecentMenus()
     const QSettings settings;
     const auto fill = [this, &settings](QMenu *menu, const QString &key, bool folders) {
         menu->clear();
+        // Transient entries (recent paths, their Clear action) are no targets
+        // for shortcut overrides — the Keyboard settings page skips them.
+        const auto transient = [](QAction *action) {
+            action->setProperty("transientCommand", true);
+            return action;
+        };
         const QStringList recent = settings.value(key).toStringList();
         if (recent.isEmpty()) {
-            menu->addAction(tr("None yet"))->setEnabled(false);
+            transient(menu->addAction(tr("None yet")))->setEnabled(false);
             return;
         }
         for (const QString &path : recent) {
-            QAction *action = menu->addAction(path);
+            QAction *action = transient(menu->addAction(path));
             connect(action, &QAction::triggered, this, [this, path, folders] {
                 if (folders)
                     openFolderPath(path);
@@ -744,14 +1041,15 @@ void MainWindow::rebuildRecentMenus()
             });
         }
         menu->addSeparator();
-        QAction *clear = menu->addAction(tr("Clear List"));
+        QAction *clear = transient(menu->addAction(tr("Clear list")));
         connect(clear, &QAction::triggered, this, [this, key] {
             QSettings().remove(key);
-            rebuildRecentMenus();
+            scheduleRebuildRecentMenus();
         });
     };
     fill(m_recentFilesMenu, QStringLiteral("recent/files"), false);
     fill(m_recentFoldersMenu, QStringLiteral("recent/folders"), true);
+    registerWindowCommands();
 }
 
 void MainWindow::saveSession()
@@ -782,7 +1080,10 @@ void MainWindow::restoreSession()
         m_projectRoot = root;
         m_fileTree->setRootPath(root);
         m_findInFiles->setProjectRoot(root);
+        m_pluginHost->notifyProjectChanged(root);
+        updateProjectButton();
         m_fileTree->show();
+        m_fileTree->raise(); // in front of the tabified Search panel
     }
     const QStringList files = settings.value(QStringLiteral("session/openFiles")).toStringList();
     m_restoringSession = true;
@@ -871,7 +1172,7 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
         setActiveGroup(groupOf(editor));
         m_tabs->setCurrentWidget(editor);
         const auto choice = QMessageBox::warning(
-            this, tr("File Changed on Disk"),
+            this, tr("File changed on disk"),
             tr("\"%1\" changed on disk but has unsaved changes in the editor.\n\n"
                "Reload from disk and lose your edits?")
                 .arg(editor->displayName()),
@@ -882,17 +1183,21 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
     connect(editor->document(), &QTextDocument::modificationChanged, this,
             [this, editor](bool modified) {
                 QTabWidget *g = groupOf(editor);
-                g->setTabText(g->indexOf(editor), tabTitle(editor));
+                updateTabIndicators(g); // dirty dot lives on the close button
                 updateWindowTitle();
                 if (!modified)
                     m_fileTree->refreshGit(); // a save (clean transition) changes git state
             });
     connect(editor, &EditorWidget::filePathChanged, this, [this, editor] {
         QTabWidget *g = groupOf(editor);
-        g->setTabText(g->indexOf(editor), tabTitle(editor));
+        const int i = g->indexOf(editor);
+        g->setTabText(i, tabTitle(editor));
+        g->setTabIcon(i, FileIconProvider::fileIcon(editor->filePath()));
         updateWindowTitle();
-        if (editor == currentEditor())
+        if (editor == currentEditor()) {
             updateReadOnlyLabel();
+            updatePathLabel();
+        }
     });
     connect(editor, &EditorWidget::languageChanged, this, [this, editor] {
         if (editor == currentEditor())
@@ -908,8 +1213,10 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
     });
     editor->setZoom(m_zoom); // new tab inherits the window zoom level
 
-    const int index = m_tabs->addTab(editor, tabTitle(editor));
+    const int index =
+        m_tabs->addTab(editor, FileIconProvider::fileIcon(editor->filePath()), tabTitle(editor));
     m_tabs->setCurrentIndex(index);
+    updateTabIndicators(m_tabs);
     updateCentralView(); // leave the welcome page now that a tab exists
     refreshTabTitles();  // a new same-named file disambiguates existing tabs
     if (editor->hasDecodeError()) {
@@ -965,7 +1272,7 @@ bool MainWindow::save()
                                "in place.")
                                 .arg(editor->displayName()),
                             QMessageBox::Cancel, this);
-            QPushButton *saveAsButton = box.addButton(tr("Save As…"), QMessageBox::AcceptRole);
+            QPushButton *saveAsButton = box.addButton(tr("Save as…"), QMessageBox::AcceptRole);
             box.exec();
             if (box.clickedButton() == saveAsButton)
                 return saveAs();
@@ -990,7 +1297,7 @@ bool MainWindow::saveAs()
                                  .arg(editor->displayName()));
         return false;
     }
-    const QString path = QFileDialog::getSaveFileName(this, tr("Save As"), editor->filePath());
+    const QString path = QFileDialog::getSaveFileName(this, tr("Save as"), editor->filePath());
     if (path.isEmpty())
         return false;
     if (!editor->saveFile(path)) {
@@ -1079,7 +1386,47 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
                 setActiveGroup(group);
         }
     }
+    // Keep the overlaid find bar anchored when its editor group resizes.
+    // (m_findBar may not exist yet: the first group is configured before it.)
+    if (event->type() == QEvent::Resize && m_findBar) {
+        if (auto *group = qobject_cast<QTabWidget *>(watched);
+            group && group == m_findBar->parentWidget())
+            positionFindBar();
+    }
+    // Keep the overlaid hide chevron glued to the dock switcher row.
+    if (watched == m_leftDockTabBar) {
+        switch (event->type()) {
+        case QEvent::Resize:
+        case QEvent::Move:
+        case QEvent::Show:
+            positionDockSwitcherHide();
+            break;
+        case QEvent::Hide:
+            m_dockSwitcherHide->hide();
+            break;
+        default:
+            break;
+        }
+    }
     return QMainWindow::eventFilter(watched, event);
+}
+
+void MainWindow::showEvent(QShowEvent *event)
+{
+    QMainWindow::showEvent(event);
+    if (m_applyDockSizesOnShow) {
+        m_applyDockSizesOnShow = false;
+        // Queued: the (possibly restored) dock layout is applied during the
+        // first layout activation; resizeDocks before that would be undone.
+        QTimer::singleShot(0, this, [this] { applyDefaultDockSizes(); });
+    }
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event)
+{
+    QMainWindow::resizeEvent(event);
+    if (m_dockSwitcherHide)
+        positionDockSwitcherHide();
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
@@ -1138,7 +1485,65 @@ void MainWindow::showFindBar(bool withReplace)
     QString selected = editor->textCursor().selectedText();
     if (selected.contains(QChar(0x2029))) // multi-line selection: don't prefill
         selected.clear();
+    if (m_findBar->parentWidget() != m_tabs)
+        m_findBar->setParent(m_tabs);
     m_findBar->open(withReplace, selected);
+    positionFindBar();
+}
+
+void MainWindow::positionFindBar()
+{
+    // Anchor the bar to the top of the active editor group, just below its tab
+    // bar — where IntelliJ/VSCode attach the search widget. isHidden(), not
+    // isVisible(): this also runs from resize events delivered while the
+    // window itself is still becoming visible.
+    if (m_findBar->isHidden())
+        return;
+    auto *group = qobject_cast<QTabWidget *>(m_findBar->parentWidget());
+    if (!group)
+        return;
+    const int top = group->tabBar()->isHidden() ? 0 : group->tabBar()->height();
+    m_findBar->setGeometry(0, top, group->width(), m_findBar->sizeHint().height());
+    m_findBar->raise();
+}
+
+void MainWindow::positionDockSwitcherHide()
+{
+    // The Explorer|Search switcher is QMainWindow's internal dock tab bar (a
+    // direct child); overlay the hide chevron on its right edge so the
+    // tabified island keeps a single header row. The bar only exists (and is
+    // only visible) while both docks are shown.
+    QTabBar *bar = nullptr;
+    const QList<QTabBar *> bars = findChildren<QTabBar *>(QString(), Qt::FindDirectChildrenOnly);
+    for (QTabBar *candidate : bars) {
+        if (candidate->isVisible()) {
+            bar = candidate;
+            break;
+        }
+    }
+    if (m_leftDockTabBar != bar) {
+        if (m_leftDockTabBar)
+            m_leftDockTabBar->removeEventFilter(this);
+        if (bar) {
+            bar->installEventFilter(this); // follow resizes/moves of the row
+            // QMainWindow deletes its dock tab bars when docks untabify —
+            // never hold (or later removeEventFilter on) a dangling pointer.
+            connect(bar, &QObject::destroyed, this, [this, bar] {
+                if (m_leftDockTabBar == bar)
+                    m_leftDockTabBar = nullptr;
+            });
+        }
+        m_leftDockTabBar = bar;
+    }
+    if (!bar) {
+        m_dockSwitcherHide->hide();
+        return;
+    }
+    const QRect row = bar->geometry();
+    const int size = m_dockSwitcherHide->width();
+    m_dockSwitcherHide->move(row.right() - size - 3, row.y() + (row.height() - size) / 2);
+    m_dockSwitcherHide->raise();
+    m_dockSwitcherHide->show();
 }
 
 void MainWindow::hideFindBar()
@@ -1156,7 +1561,7 @@ void MainWindow::gotoLine()
     if (!editor)
         return;
     bool ok = false;
-    const int line = QInputDialog::getInt(this, tr("Go to Line"), tr("Line:"),
+    const int line = QInputDialog::getInt(this, tr("Go to line"), tr("Line:"),
                                           editor->textCursor().blockNumber() + 1, 1,
                                           editor->document()->blockCount(), 1, &ok);
     if (ok)
@@ -1166,13 +1571,16 @@ void MainWindow::gotoLine()
 void MainWindow::updateCursorPosition()
 {
     auto *editor = currentEditor();
+    // File-state status items disappear (not just disable) without an editor:
+    // on the welcome page they would describe a file that doesn't exist.
+    m_cursorButton->setVisible(editor != nullptr);
     if (!editor) {
         m_cursorButton->setText(QString());
         return;
     }
     const QTextCursor cursor = editor->textCursor();
     QString text =
-        tr("Ln %1, Col %2").arg(cursor.blockNumber() + 1).arg(cursor.positionInBlock() + 1);
+        QStringLiteral("%1:%2").arg(cursor.blockNumber() + 1).arg(cursor.positionInBlock() + 1);
     if (cursor.hasSelection()) {
         const int selected = cursor.selectionEnd() - cursor.selectionStart();
         text += tr(" (%1 selected)").arg(selected);
@@ -1189,6 +1597,7 @@ void MainWindow::updateWindowTitle()
 void MainWindow::updateEolButton()
 {
     auto *editor = currentEditor();
+    m_eolButton->setVisible(editor != nullptr);
     m_eolButton->setEnabled(editor != nullptr);
     m_eolButton->setText(editor && editor->crlfLineEndings() ? QStringLiteral("CRLF")
                                                              : QStringLiteral("LF"));
@@ -1202,7 +1611,7 @@ void MainWindow::updateReadOnlyLabel()
         m_readOnlyLabel->setToolTip(tr("Read-only: the file is not valid UTF-8."));
         m_readOnlyLabel->setVisible(true);
     } else {
-        m_readOnlyLabel->setToolTip(tr("The file is write-protected; use Save As to save a copy."));
+        m_readOnlyLabel->setToolTip(tr("The file is write-protected; use Save as to save a copy."));
         m_readOnlyLabel->setVisible(editor && !editor->isFileWritable());
     }
 }
@@ -1210,6 +1619,7 @@ void MainWindow::updateReadOnlyLabel()
 void MainWindow::updateEncodingLabel()
 {
     const auto *editor = currentEditor();
+    m_encodingLabel->setVisible(editor != nullptr);
     const bool warning = editor && editor->hasDecodeError();
     if (warning) {
         m_encodingLabel->setText(tr("Invalid UTF-8"));
@@ -1227,9 +1637,29 @@ void MainWindow::updateEncodingLabel()
     }
 }
 
+void MainWindow::updatePathLabel()
+{
+    const auto *editor = currentEditor();
+    const QString path = editor ? editor->filePath() : QString();
+    m_pathLabel->setVisible(!path.isEmpty());
+    if (path.isEmpty()) {
+        m_pathLabel->clear();
+        m_pathLabel->setToolTip(QString());
+        return;
+    }
+    QString shown = path;
+    if (!m_projectRoot.isEmpty() && path.startsWith(m_projectRoot + QLatin1Char('/')))
+        shown = QDir(m_projectRoot).relativeFilePath(path);
+    // QLabel doesn't elide; do it here so a deep path can't push the
+    // permanent status items off the right edge.
+    m_pathLabel->setText(m_pathLabel->fontMetrics().elidedText(shown, Qt::ElideMiddle, 420));
+    m_pathLabel->setToolTip(path);
+}
+
 void MainWindow::updateLanguageBox()
 {
     auto *editor = currentEditor();
+    m_languageBox->setVisible(editor != nullptr);
     m_languageBox->setEnabled(editor != nullptr);
     if (!editor)
         return;
@@ -1252,8 +1682,6 @@ QString MainWindow::tabTitle(const EditorWidget *editor) const
             }
         }
     }
-    if (editor->document()->isModified())
-        title += QStringLiteral("  •");
     return title;
 }
 
@@ -1283,17 +1711,74 @@ QList<QAction *> MainWindow::menuCommands() const
 
 QTabWidget *MainWindow::configureGroup(QTabWidget *group)
 {
-    group->setTabsClosable(true);
+    group->installEventFilter(this); // resize keeps the find bar anchored
+    // No setTabsClosable: the close buttons are custom (they double as the
+    // modified-dot indicator) and are installed by updateTabIndicators().
     group->setMovable(true);
     group->setDocumentMode(true);
     group->setElideMode(Qt::ElideRight);
     group->tabBar()->setExpanding(false);
-    connect(group, &QTabWidget::tabCloseRequested, this,
-            [this, group](int index) { closeTabIn(group, index); });
+    // The group is an island: the stylesheet paints its rounded tab strip
+    // (a plain QTabWidget skips stylesheet backgrounds without the
+    // attribute), and the style's tab-base hairline would cut across it.
+    group->setAttribute(Qt::WA_StyledBackground, true);
+    group->tabBar()->setDrawBase(false);
+    // Split-editor affordance in the tab strip's right corner (the action
+    // itself lives in the View menu; this is just the visible handle).
+    auto *splitButton = new QToolButton(group);
+    splitButton->setObjectName(QStringLiteral("tabCornerButton"));
+    splitButton->setAutoRaise(true);
+    splitButton->setFocusPolicy(Qt::NoFocus);
+    splitButton->setIcon(QIcon(QStringLiteral(":/theme/icons/split.svg")));
+    splitButton->setIconSize(QSize(16, 16));
+    splitButton->setFixedSize(24, 24);
+    splitButton->setToolTip(tr("Split editor right (Ctrl+\\)"));
+    connect(splitButton, &QToolButton::clicked, this, &MainWindow::splitEditorRight);
+    auto *corner = new QWidget(group);
+    auto *cornerLayout = new QHBoxLayout(corner);
+    cornerLayout->setContentsMargins(4, 0, 4, 0);
+    cornerLayout->setSpacing(0);
+    cornerLayout->addWidget(splitButton);
+    group->setCornerWidget(corner, Qt::TopRightCorner);
     connect(group, &QTabWidget::currentChanged, this, [this, group] {
         setActiveGroup(group);
+        updateTabIndicators(group);
     });
     return group;
+}
+
+void MainWindow::updateTabIndicators(QTabWidget *group)
+{
+    QTabBar *bar = group->tabBar();
+    for (int i = 0; i < bar->count(); ++i) {
+        auto *button = static_cast<TabCloseButton *>(bar->tabButton(i, QTabBar::RightSide));
+        if (!button) {
+            button = new TabCloseButton(bar);
+            // The button resolves its tab at click time — indices shift as
+            // tabs are moved/closed, the button follows its tab.
+            connect(button, &QToolButton::clicked, this, [this, group, button] {
+                QTabBar *b = group->tabBar();
+                for (int j = 0; j < b->count(); ++j) {
+                    if (b->tabButton(j, QTabBar::RightSide) == button) {
+                        closeTabIn(group, j);
+                        return;
+                    }
+                }
+            });
+            bar->setTabButton(i, QTabBar::RightSide, button);
+        }
+        const auto *editor = qobject_cast<EditorWidget *>(group->widget(i));
+        button->setState(editor && editor->document()->isModified(),
+                         i == group->currentIndex());
+    }
+}
+
+void MainWindow::updateProjectButton()
+{
+    m_projectButton->setText(m_projectRoot.isEmpty() ? tr("Open folder")
+                                                     : QFileInfo(m_projectRoot).fileName());
+    m_projectButton->setToolTip(m_projectRoot.isEmpty() ? tr("Open a project folder")
+                                                        : m_projectRoot);
 }
 
 void MainWindow::setActiveGroup(QTabWidget *group)
@@ -1301,6 +1786,12 @@ void MainWindow::setActiveGroup(QTabWidget *group)
     if (!group)
         return;
     m_tabs = group; // m_tabs is the active group
+    // An open find bar follows the active group (it searches that editor).
+    if (m_findBar && m_findBar->isVisible() && m_findBar->parentWidget() != m_tabs) {
+        m_findBar->setParent(m_tabs);
+        m_findBar->show(); // setParent hides the widget
+        positionFindBar();
+    }
     syncToCurrentEditor();
 }
 
@@ -1312,6 +1803,7 @@ void MainWindow::syncToCurrentEditor()
     updateEolButton();
     updateEncodingLabel();
     updateReadOnlyLabel();
+    updatePathLabel();
     // Carry an open search over to the newly focused editor.
     if (auto *editor = currentEditor()) {
         editor->setSearchTerm(m_findBar->isVisible() ? m_findBar->searchTerm() : QString(),
@@ -1357,8 +1849,10 @@ void MainWindow::splitEditorRight()
 
     const QString title = m_tabs->tabText(m_tabs->indexOf(editor));
     m_tabs->removeTab(m_tabs->indexOf(editor)); // reparents out
-    const int index = right->addTab(editor, title);
+    const int index =
+        right->addTab(editor, FileIconProvider::fileIcon(editor->filePath()), title);
     right->setCurrentIndex(index);
+    updateTabIndicators(right);
     setActiveGroup(right);
     editor->setFocus();
 }
@@ -1369,6 +1863,14 @@ void MainWindow::collapseIfEmpty(QTabWidget *group)
     if (group->count() > 0 || m_groups.size() < 2)
         return;
     m_groups.removeOne(group);
+    // The find bar must not die with the group it is overlaid on.
+    if (m_findBar->parentWidget() == group) {
+        const bool wasOpen = !m_findBar->isHidden();
+        m_findBar->setParent(m_groups.first()); // setParent hides the widget
+        if (wasOpen)
+            m_findBar->show();
+    }
     group->deleteLater();
     setActiveGroup(m_groups.first());
+    positionFindBar();
 }
