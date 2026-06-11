@@ -14,6 +14,10 @@ qt_add_library(aiditor_lib STATIC
     src/app/AssistantDock.h
     src/app/CommandPalette.cpp
     src/app/CommandPalette.h
+    src/app/DockTitleBar.cpp
+    src/app/DockTitleBar.h
+    src/app/FileIconProvider.cpp
+    src/app/FileIconProvider.h
     src/app/FileTreeDock.cpp
     src/app/FileTreeDock.h
     src/app/FindBar.cpp
@@ -34,6 +38,8 @@ qt_add_library(aiditor_lib STATIC
     src/editor/EditorWidget.h
     src/editor/Language.cpp
     src/editor/Language.h
+    src/editor/OverlayScrollBar.cpp
+    src/editor/OverlayScrollBar.h
     src/editor/SyntaxHighlighter.cpp
     src/editor/SyntaxHighlighter.h
     src/plugins/HostServices.h
@@ -61,20 +67,51 @@ qt_add_resources(AIditor "theme"
         resources/theme/dark.qss
         resources/theme/icons/arrow-down.svg
         resources/theme/icons/arrow-up.svg
+        resources/theme/icons/branch.svg
         resources/theme/icons/chat.svg
+        resources/theme/icons/chat-empty.svg
+        resources/theme/icons/chat-on.svg
+        resources/theme/icons/check.svg
+        resources/theme/icons/check-disabled.svg
         resources/theme/icons/chevron-down.svg
+        resources/theme/icons/chevron-left.svg
         resources/theme/icons/chevron-up.svg
         resources/theme/icons/chevron-right.svg
         resources/theme/icons/close.svg
         resources/theme/icons/close-dim.svg
+        resources/theme/icons/copy.svg
+        resources/theme/icons/copy-done.svg
+        resources/theme/icons/dot.svg
+        resources/theme/icons/file.svg
+        resources/theme/icons/file-cmake.svg
+        resources/theme/icons/file-code.svg
+        resources/theme/icons/file-cpp.svg
+        resources/theme/icons/file-json.svg
+        resources/theme/icons/file-md.svg
+        resources/theme/icons/file-py.svg
         resources/theme/icons/files.svg
+        resources/theme/icons/files-on.svg
         resources/theme/icons/float-dim.svg
         resources/theme/icons/folder.svg
         resources/theme/icons/folder-open.svg
         resources/theme/icons/gear.svg
         resources/theme/icons/install.svg
+        resources/theme/icons/match-case.svg
+        resources/theme/icons/match-case-on.svg
+        resources/theme/icons/menu.svg
         resources/theme/icons/new-file.svg
+        resources/theme/icons/plugin.svg
+        resources/theme/icons/plus.svg
+        resources/theme/icons/radio-dot.svg
+        resources/theme/icons/radio-dot-disabled.svg
+        resources/theme/icons/regex.svg
+        resources/theme/icons/regex-on.svg
         resources/theme/icons/save.svg
+        resources/theme/icons/search.svg
+        resources/theme/icons/send.svg
+        resources/theme/icons/split.svg
+        resources/theme/icons/whole-word.svg
+        resources/theme/icons/whole-word-on.svg
 )
 
 enable_testing()
