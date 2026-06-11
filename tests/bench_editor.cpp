@@ -60,6 +60,20 @@ private slots:
         QVERIFY2(ms < 200, qPrintable(QStringLiteral("findNext took %1ms").arg(ms)));
     }
 
+    // Backward find used to iterate every match in the document to locate the
+    // one before the cursor (~30ms with 200k matches); it now scans block-by-
+    // block backwards from the cursor.
+    void findPreviousDenseMatches()
+    {
+        m_ed.setSearchTerm(QStringLiteral("value"), false);
+        QTextCursor c = m_ed.textCursor();
+        c.movePosition(QTextCursor::End);
+        m_ed.setTextCursor(c);
+        const qint64 ms = bestMs(5, [this] { m_ed.findNextMatch(true); });
+        qInfo() << "findPrevious (dense matches):" << ms << "ms";
+        QVERIFY2(ms < 50, qPrintable(QStringLiteral("findPrevious took %1ms").arg(ms)));
+    }
+
     // Typing while a (dense) search is active must only refresh the viewport,
     // not re-scan/re-highlight the whole document per keystroke.
     void typingWithActiveSearch()
