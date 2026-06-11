@@ -27,4 +27,5 @@ signals:
 private:
     QListWidget *m_recentFiles;
     QListWidget *m_recentFolders;
+    QWidget *m_recentColumn = nullptr; // hidden when there is no history yet
 };

@@ -23,7 +23,9 @@ QListWidget *recentList(QWidget *parent)
     return list;
 }
 
-void fillRecent(QListWidget *list, const QString &key)
+// Returns whether the list holds real history entries; `placeholder` fills
+// the empty list (the section keeps its place, layout stays stable).
+bool fillRecent(QListWidget *list, const QString &key, const QString &placeholder)
 {
     list->clear();
     const QStringList paths = QSettings().value(key).toStringList();
@@ -32,8 +34,9 @@ void fillRecent(QListWidget *list, const QString &key)
         item->setToolTip(path);
         item->setData(Qt::UserRole, path);
     }
-    if (list->count() == 0) {
-        auto *item = new QListWidgetItem(QObject::tr("Nothing yet"), list);
+    const bool any = list->count() > 0;
+    if (!any) {
+        auto *item = new QListWidgetItem(placeholder, list);
         item->setFlags(Qt::NoItemFlags);
     }
 
@@ -42,6 +45,7 @@ void fillRecent(QListWidget *list, const QString &key)
     const int rows = qBound(1, list->count(), 8);
     const int rowHeight = list->sizeHintForRow(0);
     list->setFixedHeight(rows * (rowHeight > 0 ? rowHeight : 28) + 4);
+    return any;
 }
 
 } // namespace
@@ -52,6 +56,9 @@ WelcomeWidget::WelcomeWidget(QWidget *parent)
     , m_recentFolders(recentList(this))
 {
     setObjectName(QStringLiteral("welcomePage"));
+    // Plain QWidget subclasses skip the stylesheet background otherwise — the
+    // welcome page is the editor island's empty state (rounded #282a36 plane).
+    setAttribute(Qt::WA_StyledBackground, true);
 
     auto *title = new QLabel(tr("AIditor"), this);
     title->setObjectName(QStringLiteral("welcomeTitle"));
@@ -84,9 +91,9 @@ WelcomeWidget::WelcomeWidget(QWidget *parent)
         }
         return button;
     };
-    auto *newButton = action(tr("New File"), QKeySequence::New);
-    auto *openButton = action(tr("Open File…"), QKeySequence::Open);
-    auto *folderButton = action(tr("Open Folder…"), QKeySequence(QStringLiteral("Ctrl+K, Ctrl+O")));
+    auto *newButton = action(tr("New file"), QKeySequence::New);
+    auto *openButton = action(tr("Open file…"), QKeySequence::Open);
+    auto *folderButton = action(tr("Open folder…"), QKeySequence(QStringLiteral("Ctrl+K, Ctrl+O")));
     connect(newButton, &QPushButton::clicked, this, &WelcomeWidget::newFileRequested);
     connect(openButton, &QPushButton::clicked, this, &WelcomeWidget::openFileRequested);
     connect(folderButton, &QPushButton::clicked, this, &WelcomeWidget::openFolderRequested);
@@ -111,7 +118,8 @@ WelcomeWidget::WelcomeWidget(QWidget *parent)
                 openRecent(i, &WelcomeWidget::recentFolderChosen, this);
             });
 
-    auto *startLabel = new QLabel(tr("START"), this);
+    // Sentence case: Qt QSS can't letter-space all-caps micro-labels.
+    auto *startLabel = new QLabel(tr("Start"), this);
     startLabel->setObjectName(QStringLiteral("welcomeSection"));
     auto *actions = new QVBoxLayout;
     actions->setSpacing(6);
@@ -121,11 +129,15 @@ WelcomeWidget::WelcomeWidget(QWidget *parent)
     actions->addWidget(folderButton);
     actions->addStretch(1);
 
-    auto *filesLabel = new QLabel(tr("RECENT FILES"), this);
+    // The RECENT column groups its two lists in one widget; it always shows
+    // (placeholders when empty) so the page layout never jumps.
+    m_recentColumn = new QWidget(this);
+    auto *filesLabel = new QLabel(tr("Recent files"), m_recentColumn);
     filesLabel->setObjectName(QStringLiteral("welcomeSection"));
-    auto *foldersLabel = new QLabel(tr("RECENT FOLDERS"), this);
+    auto *foldersLabel = new QLabel(tr("Recent folders"), m_recentColumn);
     foldersLabel->setObjectName(QStringLiteral("welcomeSection"));
-    auto *recent = new QVBoxLayout;
+    auto *recent = new QVBoxLayout(m_recentColumn);
+    recent->setContentsMargins(0, 0, 0, 0);
     recent->setSpacing(6);
     recent->addWidget(filesLabel);
     recent->addWidget(m_recentFiles);
@@ -139,19 +151,21 @@ WelcomeWidget::WelcomeWidget(QWidget *parent)
     auto *columns = new QHBoxLayout;
     columns->setSpacing(48);
     columns->addLayout(actions, 0);
-    columns->addLayout(recent, 1);
+    columns->addWidget(m_recentColumn, 1);
 
     auto *content = new QWidget(this);
     content->setObjectName(QStringLiteral("welcomeContent"));
     content->setMaximumWidth(720);
     auto *center = new QVBoxLayout(content);
     center->setContentsMargins(0, 0, 0, 0);
-    center->addStretch(1);
+    // 3:5 puts the block's optical center at ~44% of the page height
+    // (pixel-measured) — true centering reads too low with a tall title.
+    center->addStretch(3);
     center->addWidget(title);
     center->addWidget(subtitle);
     center->addSpacing(28);
     center->addLayout(columns);
-    center->addStretch(2);
+    center->addStretch(5);
 
     auto *outer = new QHBoxLayout(this);
     outer->addStretch(1);
@@ -161,6 +175,8 @@ WelcomeWidget::WelcomeWidget(QWidget *parent)
 
 void WelcomeWidget::refresh()
 {
-    fillRecent(m_recentFiles, QStringLiteral("recent/files"));
-    fillRecent(m_recentFolders, QStringLiteral("recent/folders"));
+    // The recent column always shows (muted placeholders on first launch):
+    // hiding it re-centered START and the whole page jumped around.
+    fillRecent(m_recentFiles, QStringLiteral("recent/files"), tr("No recent files"));
+    fillRecent(m_recentFolders, QStringLiteral("recent/folders"), tr("No recent folders"));
 }
