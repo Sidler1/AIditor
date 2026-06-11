@@ -42,7 +42,7 @@ Layout under `src/`:
 
 Specialist agents exist for the recurring kinds of work — delegate to them instead of doing it inline:
 - `ui-designer` — implements ALL visual work (theming, QSS, layout, icons); never hardcode colors in C++.
-- `modern-ui-researcher` — researches how VSCode/Zed/JetBrains solve a UI feature *before* designing it; produces a spec for ui-designer.
+- `modern-ui-researcher` — harsh UI critic; north star is **JetBrains-grade desktop IDE** design (IntelliJ/Fleet). Must research current references on the web before judging anything, and is allowed to challenge the whole existing look (theme, chrome, density, layout) — only Qt Widgets is fixed. Produces critiques/specs for ui-designer; writes no code.
 - `security-auditor` — reviews plugin/sandbox/host-API/privacy changes (report-only); run it before adding host API methods or loosening sandbox rules.
 - `performance-auditor` — reviews keystroke/paint/open/startup hot paths (report-only); run it on anything touching EditorWidget or the highlighter.
 - `bug-hunter` — adversarial correctness review of a diff or subsystem (report-only); run it after landing a feature series.
