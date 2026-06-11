@@ -2,7 +2,10 @@
 
 #include <QDialog>
 #include <QFont>
+#include <QHash>
+#include <QJsonObject>
 #include <QList>
+#include <QPointer>
 
 class QAction;
 class QCheckBox;
@@ -12,6 +15,8 @@ class QListWidget;
 class QPlainTextEdit;
 class QSpinBox;
 class QStackedWidget;
+class QVBoxLayout;
+class PluginHost;
 
 class SettingsDialog : public QDialog {
     Q_OBJECT
@@ -21,8 +26,26 @@ public:
 
     void accept() override;
 
+signals:
+    // Settings were persisted (Apply or OK); the window re-applies them to
+    // the open editors without waiting for the dialog to close.
+    void applied();
+    // "Install Plugin…" on the Plugins page; the window owns the install flow.
+    void installPluginRequested();
+
+public:
     // Lets the dialog show/edit the app's keyboard shortcuts.
     void setCommands(const QList<QAction *> &commands);
+
+    // Lets the Plugins page list installed plugins and enable/disable them
+    // (same PluginHost the Plugins menu drives). Optional: without a host the
+    // page only shows the sandbox/path sections.
+    void setPluginHost(PluginHost *host);
+    // Re-lists the installed plugins (e.g. after an install).
+    void refreshPluginRows();
+
+    // Selects a settings category (sidebar row / page index).
+    void setCurrentPage(int index);
 
     // Persisted editor settings (QSettings, with defaults); used by the
     // editor on construction and by MainWindow when settings change.
@@ -42,6 +65,7 @@ private:
     QWidget *createPluginsPage();
     void addPath();
     void removeSelectedPaths();
+    void applySettings(); // persists everything; shared by Apply and OK
     void saveShortcuts();
     void saveAdvancedJson();
 
@@ -54,7 +78,15 @@ private:
     QListWidget *m_paths;
 
     QList<QAction *> m_commands;
-    QList<QPair<QAction *, QKeySequenceEdit *>> m_shortcutEdits;
+    // QPointer: a menu rebuild (e.g. installing a plugin from this dialog)
+    // deletes menu-owned actions while the dialog is open; saveShortcuts()
+    // must see them as null, not dangling.
+    QList<QPair<QPointer<QAction>, QKeySequenceEdit *>> m_shortcutEdits;
     QWidget *m_keyboardPage = nullptr;
     QPlainTextEdit *m_jsonEdit = nullptr;
+    QJsonObject m_jsonOriginal; // editor/* snapshot shown in the JSON pane
+
+    PluginHost *m_pluginHost = nullptr;
+    QVBoxLayout *m_pluginRows = nullptr;        // one row widget per plugin
+    QHash<QString, QCheckBox *> m_pluginChecks; // plugin id -> enable checkbox
 };
