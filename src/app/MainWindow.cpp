@@ -381,24 +381,8 @@ MainWindow::MainWindow(QWidget *parent)
     m_commandPalette = new CommandPalette(this);
     auto *actionCommandPalette = new QAction(tr("Command &Palette…"), this);
     actionCommandPalette->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+P")));
-    connect(actionCommandPalette, &QAction::triggered, this, [this] {
-        // Every leaf command from the menu bar (recursively), minus the palette
-        // itself, so users can run any action by name.
-        QList<QAction *> commands;
-        std::function<void(QMenu *)> collect = [&](QMenu *menu) {
-            for (QAction *action : menu->actions()) {
-                if (action->menu())
-                    collect(action->menu());
-                else if (!action->isSeparator() && !action->text().isEmpty())
-                    commands.append(action);
-            }
-        };
-        for (QAction *top : menuBar()->actions()) {
-            if (top->menu())
-                collect(top->menu());
-        }
-        m_commandPalette->showWithCommands(commands);
-    });
+    connect(actionCommandPalette, &QAction::triggered, this,
+            [this] { m_commandPalette->showWithCommands(menuCommands()); });
     addAction(actionCommandPalette);
 
     m_pluginsMenu = menuBar()->addMenu(tr("&Plugins"));
@@ -504,6 +488,9 @@ MainWindow::MainWindow(QWidget *parent)
     updateWindowTitle();
     updateLanguageBox();
     updateCentralView(); // welcome page until a tab is opened/restored
+
+    // Apply persisted keyboard-shortcut overrides now that all actions exist.
+    SettingsDialog::applyShortcutOverrides(menuCommands());
 
     // Restore plugins the user had enabled last session.
     m_pluginHost->startEnabledPlugins(this);
@@ -617,6 +604,7 @@ void MainWindow::installPlugin()
 void MainWindow::openSettings()
 {
     SettingsDialog dialog(this);
+    dialog.setCommands(menuCommands());
     if (dialog.exec() == QDialog::Accepted)
         applyEditorSettings();
 }
@@ -1272,6 +1260,25 @@ QString MainWindow::tabTitle(const EditorWidget *editor) const
 EditorWidget *MainWindow::currentEditor() const
 {
     return qobject_cast<EditorWidget *>(m_tabs->currentWidget());
+}
+
+QList<QAction *> MainWindow::menuCommands() const
+{
+    // Every leaf command from the menu bar (recursively).
+    QList<QAction *> commands;
+    std::function<void(QMenu *)> collect = [&](QMenu *menu) {
+        for (QAction *action : menu->actions()) {
+            if (action->menu())
+                collect(action->menu());
+            else if (!action->isSeparator() && !action->text().isEmpty())
+                commands.append(action);
+        }
+    };
+    for (QAction *top : menuBar()->actions()) {
+        if (top->menu())
+            collect(top->menu());
+    }
+    return commands;
 }
 
 QTabWidget *MainWindow::configureGroup(QTabWidget *group)

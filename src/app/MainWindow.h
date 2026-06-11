@@ -81,6 +81,7 @@ private slots:
 private:
     QString tabTitle(const EditorWidget *editor) const;
     void refreshTabTitles();
+    QList<QAction *> menuCommands() const; // every leaf command from the menu bar
 
     EditorWidget *currentEditor() const;
     EditorWidget *addEditorTab(const QString &path = {});

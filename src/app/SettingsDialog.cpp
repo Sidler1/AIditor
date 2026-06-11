@@ -2,9 +2,15 @@
 
 #include "plugins/PluginSandbox.h"
 
+#include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QKeySequenceEdit>
+#include <QPlainTextEdit>
+#include <QScrollArea>
 #include <QFileDialog>
 #include <QFontComboBox>
 #include <QFontDatabase>
@@ -91,9 +97,13 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     m_categories->setFrameShape(QFrame::NoFrame);
     m_categories->setFixedWidth(160);
     m_categories->addItem(tr("Appearance"));
+    m_categories->addItem(tr("Keyboard"));
+    m_categories->addItem(tr("Advanced"));
     m_categories->addItem(tr("Plugins"));
 
     m_pages->addWidget(createAppearancePage());
+    m_pages->addWidget(createKeyboardPage());
+    m_pages->addWidget(createAdvancedPage());
     m_pages->addWidget(createPluginsPage());
     connect(m_categories, &QListWidget::currentRowChanged, m_pages,
             &QStackedWidget::setCurrentIndex);
@@ -172,6 +182,119 @@ QWidget *SettingsDialog::createAppearancePage()
     return page;
 }
 
+QString SettingsDialog::commandKey(const QAction *action)
+{
+    QString text = action->text();
+    text.remove(QLatin1Char('&'));
+    text.remove(QChar(0x2026)); // '…' (not a Latin-1 char)
+    return text.trimmed();
+}
+
+void SettingsDialog::applyShortcutOverrides(const QList<QAction *> &commands)
+{
+    const QSettings settings;
+    for (QAction *action : commands) {
+        const QString key = QStringLiteral("shortcuts/") + commandKey(action);
+        if (settings.contains(key))
+            action->setShortcut(QKeySequence(settings.value(key).toString()));
+    }
+}
+
+void SettingsDialog::setCommands(const QList<QAction *> &commands)
+{
+    m_commands = commands;
+    auto *form = qobject_cast<QFormLayout *>(
+        m_keyboardPage->findChild<QWidget *>(QStringLiteral("keyboardRows"))->layout());
+    if (!form)
+        return;
+    while (form->rowCount() > 0)
+        form->removeRow(0);
+    m_shortcutEdits.clear();
+    for (QAction *action : m_commands) {
+        if (action->text().isEmpty())
+            continue;
+        auto *edit = new QKeySequenceEdit(action->shortcut(), this);
+        edit->setMaximumSequenceLength(1);
+        form->addRow(commandKey(action), edit);
+        m_shortcutEdits.append({action, edit});
+    }
+}
+
+QWidget *SettingsDialog::createKeyboardPage()
+{
+    m_keyboardPage = new QWidget(this);
+    auto *layout = new QVBoxLayout(m_keyboardPage);
+    layout->setContentsMargins(24, 20, 24, 20);
+    layout->setSpacing(12);
+    layout->addWidget(pageTitle(tr("Keyboard Shortcuts"), m_keyboardPage));
+    layout->addWidget(mutedCaption(
+        tr("Click a field and press the new key combination. Empty clears the binding."),
+        m_keyboardPage));
+
+    auto *scroll = new QScrollArea(m_keyboardPage);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    auto *rows = new QWidget(scroll);
+    rows->setObjectName(QStringLiteral("keyboardRows"));
+    auto *form = new QFormLayout(rows);
+    form->setHorizontalSpacing(16);
+    form->setVerticalSpacing(8);
+    scroll->setWidget(rows);
+    layout->addWidget(scroll, 1);
+    return m_keyboardPage;
+}
+
+QWidget *SettingsDialog::createAdvancedPage()
+{
+    auto *page = new QWidget(this);
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(24, 20, 24, 20);
+    layout->setSpacing(12);
+    layout->addWidget(pageTitle(tr("Advanced"), page));
+    layout->addWidget(
+        mutedCaption(tr("Editor settings as JSON. Edited values apply on OK."), page));
+
+    // Show the editor/* settings as a JSON object.
+    QSettings settings;
+    QJsonObject obj;
+    settings.beginGroup(QStringLiteral("editor"));
+    for (const QString &key : settings.childKeys())
+        obj.insert(key, QJsonValue::fromVariant(settings.value(key)));
+    settings.endGroup();
+
+    m_jsonEdit = new QPlainTextEdit(page);
+    m_jsonEdit->setObjectName(QStringLiteral("advancedJson"));
+    m_jsonEdit->setPlainText(
+        QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Indented)));
+    layout->addWidget(m_jsonEdit, 1);
+    return page;
+}
+
+void SettingsDialog::saveShortcuts()
+{
+    QSettings settings;
+    for (const auto &[action, edit] : std::as_const(m_shortcutEdits)) {
+        const QKeySequence seq = edit->keySequence();
+        action->setShortcut(seq);
+        settings.setValue(QStringLiteral("shortcuts/") + commandKey(action), seq.toString());
+    }
+}
+
+void SettingsDialog::saveAdvancedJson()
+{
+    if (!m_jsonEdit)
+        return;
+    const QJsonDocument doc = QJsonDocument::fromJson(m_jsonEdit->toPlainText().toUtf8());
+    if (!doc.isObject())
+        return; // invalid JSON: leave settings untouched
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("editor"));
+    const QJsonObject obj = doc.object();
+    for (auto it = obj.constBegin(); it != obj.constEnd(); ++it)
+        settings.setValue(it.key(), it.value().toVariant());
+    settings.endGroup();
+}
+
 QWidget *SettingsDialog::createPluginsPage()
 {
     auto *page = new QWidget(this);
@@ -239,6 +362,8 @@ void SettingsDialog::accept()
     settings.setValue(QStringLiteral("editor/tabWidth"), m_tabWidth->value());
     settings.setValue(QStringLiteral("editor/trimTrailingWhitespace"),
                       m_trimTrailingWs->isChecked());
+    saveAdvancedJson(); // may override the editor/* keys just written above
+    saveShortcuts();
 
     QDialog::accept();
 }
