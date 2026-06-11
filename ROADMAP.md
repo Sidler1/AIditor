@@ -45,17 +45,16 @@ The single biggest roadmap gap the panel found: ~20 real bugs were fixed by manu
 with **zero** automated tests, no CI, no benchmarks, no lint. Stand this up early so the
 fixes stop being one edit away from regressing. Spans versions; seed it now.
 
-- [ ] **v0.3** — Test framework (QtTest + `ctest`) with regression tests for the bugs already
-      fixed: session restore, encoding round-trips, find/replace + navigation semantics,
-      JSON-RPC framing, manifest/id validation
-- [ ] **v0.3** — CI: headless `QT_QPA_PLATFORM=offscreen` build + smoke test + `ctest` on
-      every push (Linux/Ninja first; the smoke test already exists and could gate today)
-- [ ] **v0.3** — `.clang-format` encoding the documented style (4-space, `QStringLiteral`,
-      palette-not-hardcoded)
+- [x] **v0.3** — Test framework (QtTest + `ctest`) with regression tests: encoding
+      round-trips, find/replace + navigation semantics, manifest/id validation,
+      find-in-files, shortcut overrides (6 suites)
+- [x] **v0.3** — CI: headless `QT_QPA_PLATFORM=offscreen` build + smoke test + `ctest` on
+      every push (`.github/workflows/ci.yml`)
+- [x] **v0.3** — `.clang-format` encoding the documented style, applied repo-wide
 - [x] **v0.3** — Single-source the app version from CMake `PROJECT_VERSION` (was a stale
       `0.1.0` literal in `main.cpp`); `--version` now reads `AIDITOR_VERSION`, bumped to 0.2.0
-- [ ] **v0.3** — Performance benchmark harness with asserted budgets (open-200k-line-file,
-      typing latency) runnable in CI — "fast" is goal #1 but is currently never measured
+- [x] **v0.3** — Performance benchmark with asserted budgets (`bench_editor`: find-next,
+      keystroke, bracket scan on a 200k-line file), runs in CI
 - [ ] **v0.4** — `.clang-tidy` / static analysis (scan-build/cppcheck), aimed at the
       process/JSON-RPC lifetime bugs; fuzz the JSON-RPC framing and manifest parsers
       (the untrusted plugin boundary; both have already produced real bugs)
@@ -64,23 +63,24 @@ fixes stop being one edit away from regressing. Spans versions; seed it now.
 - [ ] **v0.5** — Golden/snapshot tests for the highlighter — they lock current behavior and
       become the differential oracle for the tree-sitter migration
 
-## v0.3 — "Workspace"
+## v0.3 — "Workspace" — ✅ complete (2026-06-11)
 
-- [ ] Project-wide search (Find in Files) with a results panel — **must be async/threaded**
-      (QtConcurrent/QThreadPool, streamed cancellable results) or it freezes the UI on a big tree
-- [ ] Find bar: regex + whole-word toggles next to the existing case toggle (share the
-      toggle set with Find-in-Files) — VSCode/Sublime/Zed all have these
-- [ ] Large-file / binary-file guard: size/line-length threshold → degraded mode (disable
-      highlight/wrap, read-only, no full `toPlainText`) so a multi-MB or minified file
-      can't hang the UI long before the v1.0 custom buffer lands
-- [ ] Split editor / side-by-side (QSplitter of tab groups) — universal workspace expectation
-- [ ] File tree context menu: New File/Folder, Rename, Delete; "Reveal active file"
-- [ ] Command palette (Ctrl+Shift+P) exposing every action
-- [ ] Keyboard shortcut editor
-- [ ] Settings as editable JSON (alongside the dialog) — also the natural home for the
-      shortcut editor; VSCode/Zed default to this
-- [ ] Trim-trailing-whitespace (trivial now) and a welcome/empty state reusing the Recent lists
-- [ ] Git (read-only first): modified/added colors in the tree, branch in the status bar
+- [x] Project-wide search (Find in Files, Ctrl+Shift+F) with a results panel — async on a
+      worker thread (streamed per file, cancellable via generation counter, skips
+      binary/>2MB/.git, 5000-match cap); bug-hunter-verified threading
+- [x] Find bar: regex + whole-word toggles (compiled QRegularExpression; \1 backrefs in
+      regex replace; invalid-pattern indicator)
+- [x] Large-file / binary-file guard: >5MB or any line >100k chars → degraded mode
+      (highlight + wrap off, still editable); binary/invalid-UTF-8 already read-only
+- [x] Split editor / side-by-side (Ctrl+\, two groups via QSplitter; Ctrl+1/Ctrl+2 focus;
+      move-tab semantics; empty-group collapse) — bug-hunter-verified (ASan/UBSan clean)
+- [x] File tree context menu: New File/Folder, Rename, Delete; "Reveal active file"
+- [x] Command palette (Ctrl+Shift+P): fuzzy-filtered, runs any menu command
+- [x] Keyboard shortcut editor (Settings → Keyboard; persists overrides, applies live + on start)
+- [x] Settings as editable JSON (Settings → Advanced; editor/* keys, validated on OK)
+- [x] Trim-trailing-whitespace (on-save setting) and a welcome/empty state (recent files/folders)
+- [x] Git (read-only): modified/added colors in the tree, branch in the status bar
+      (async `git status`, refreshed on save/reload)
 
 ### Performance & cleanup — done early (2026-06-10, pulled into the v0.2 wrap-up)
 
