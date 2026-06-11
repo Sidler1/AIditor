@@ -1,8 +1,8 @@
 {
   "id": "codeclaude",
   "name": "CodeClaude",
-  "version": "0.1.0",
-  "description": "Chat with Claude Code (the claude CLI) about your code. The active file is included as context.",
+  "version": "0.2.0",
+  "description": "Chat with Claude Code (the claude CLI) about your code. Includes the active file as context, keeps the conversation going across prompts, offers a model picker (Opus/Sonnet/Haiku) and reports cost and context usage.",
   "command": ["python3", "main.py"],
   "capabilities": ["assistant"],
   "permissions": ["editor.read"],
