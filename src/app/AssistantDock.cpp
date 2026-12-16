@@ -401,8 +401,7 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     , m_costLabel(new QLabel(this))
     , m_busyTimer(new QTimer(this))
 {
-    m_busyTimer->setInterval(350);
-    connect(m_busyTimer, &QTimer::timeout, this, &AssistantDock::advanceBusyIndicator);
+    setupBusyTimer();
     // 1 = canned conversation; 2 = pretend a plugin is running but keep the
     // transcript empty (reviews the empty state + prompt chip).
     const int fakeMode = qEnvironmentVariableIntValue("AIDITOR_FAKE_TRANSCRIPT");
@@ -410,11 +409,39 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
 
     setObjectName(QStringLiteral("AssistantDock"));
     setFeatures(features() & ~QDockWidget::DockWidgetFloatable);
+    DockTitleBar *titleBar = createTitleBar();
+    setupButtons();
+    setupTranscript();
+    fillTitleBar(titleBar);
+    setupEmptyState();
+    setupInput();
+    setupStatusStrip();
+    setupNotices();
+    createLayout();
+    connectSignals();
+
+    refreshPlugins();
+    if (fakeMode == 1)
+        populateFakeTranscript();
+}
+
+void AssistantDock::setupBusyTimer()
+{
+    m_busyTimer->setInterval(350);
+    connect(m_busyTimer, &QTimer::timeout, this, &AssistantDock::advanceBusyIndicator);
+}
+
+DockTitleBar *AssistantDock::createTitleBar()
+{
     // One header row: "Assistant" left, plugin selector + hide chevron right.
     auto *titleBar = new DockTitleBar(this, tr("Assistant"),
                                       QStringLiteral("chevron-right"));
     setTitleBarWidget(titleBar);
+    return titleBar;
+}
 
+void AssistantDock::setupButtons()
+{
     // Accent-colored icon-only send button (styled by the central stylesheet).
     m_sendButton->setObjectName(QStringLiteral("accentButton"));
     m_sendButton->setIcon(QIcon(QStringLiteral(":/theme/icons/send.svg")));
@@ -430,7 +457,10 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     m_stopButton->setToolTip(tr("Stop"));
     m_stopButton->setFocusPolicy(Qt::NoFocus);
     m_stopButton->setEnabled(false);
+}
 
+void AssistantDock::setupTranscript()
+{
     // Per-message transcript inside a scroll area; the trailing stretch keeps
     // a short conversation top-aligned.
     m_scroll->setObjectName(QStringLiteral("assistantScroll"));
@@ -457,7 +487,10 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
 
     m_transcriptStack->addWidget(m_emptyState);
     m_transcriptStack->addWidget(m_scroll);
+}
 
+void AssistantDock::fillTitleBar(DockTitleBar *titleBar)
+{
     // Quiet "New conversation" action in the title bar, left of the plugin
     // combo (the #dockHideButton hover treatment, shared in the stylesheet).
     m_newButton->setObjectName(QStringLiteral("assistantNewButton"));
@@ -487,7 +520,10 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
             resetStatus();
         updateMemoryLink();
     });
+}
 
+void AssistantDock::setupEmptyState()
+{
     // Until the first message, the transcript area shows a centered hint —
     // muted icon above a title and a one-line body. With a plugin running a
     // sample-prompt chip pre-fills the input; without one a link-styled
@@ -530,7 +566,10 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     emptyLayout->addWidget(m_promptChip, 0, Qt::AlignHCenter);
     emptyLayout->addWidget(m_emptyAction, 0, Qt::AlignHCenter);
     emptyLayout->addStretch(1);
+}
 
+void AssistantDock::setupInput()
+{
     // Auto-growing input: one line at rest, up to six before it scrolls.
     m_input->setObjectName(QStringLiteral("assistantInput"));
     m_input->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
@@ -549,7 +588,10 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
             m_input->document()->availableUndoSteps() < m_preparedUndoSteps)
             m_prepared.reset();
     });
+}
 
+void AssistantDock::setupStatusStrip()
+{
     // Status strip between transcript and input: model picker left, context /
     // cost readouts right. Transparent on the island; hidden until the first
     // valid assistant.status arrives (no dead chrome).
@@ -578,7 +620,10 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     statusLayout->addWidget(m_contextLabel);
     statusLayout->addWidget(m_costLabel);
     m_statusBar->hide();
+}
 
+void AssistantDock::setupNotices()
+{
     m_notice->setObjectName(QStringLiteral("assistantNotice"));
     m_notice->setTextFormat(Qt::PlainText);
     m_notice->setWordWrap(true);
@@ -589,7 +634,10 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     m_memoryLink->setFocusPolicy(Qt::TabFocus);
     m_memoryLink->hide();
     connect(m_memoryLink, &QPushButton::clicked, this, &AssistantDock::memoryRequested);
+}
 
+void AssistantDock::createLayout()
+{
     // The island wrapper paints the rounded panel surface.
     auto *body = new QWidget(this);
     body->setObjectName(QStringLiteral("dockIsland"));
@@ -614,16 +662,15 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     bottom->addLayout(inputRow);
     layout->addLayout(bottom);
     setWidget(body);
+}
 
+void AssistantDock::connectSignals()
+{
     connect(m_sendButton, &QPushButton::clicked, this, &AssistantDock::sendPrompt);
     connect(m_stopButton, &QPushButton::clicked, this, &AssistantDock::cancelPrompt);
     connect(m_host, &PluginHost::pluginStarted, this, &AssistantDock::onPluginStarted);
     connect(m_host, &PluginHost::pluginStopped, this,
             [this](PluginProcess *) { refreshPlugins(); });
-
-    refreshPlugins();
-    if (fakeMode == 1)
-        populateFakeTranscript();
 }
 
 bool AssistantDock::eventFilter(QObject *watched, QEvent *event)
