@@ -10,6 +10,14 @@ qt_standard_project_setup()
 # Everything except main() lives in a static lib so the test targets can link
 # the same code the app runs (no recompiling sources per test).
 qt_add_library(aiditor_lib STATIC
+    src/ai/Action.cpp
+    src/ai/Action.h
+    src/ai/ActionRegistry.cpp
+    src/ai/ActionRegistry.h
+    src/ai/TemplateRenderer.cpp
+    src/ai/TemplateRenderer.h
+    src/ai/TemplateStore.cpp
+    src/ai/TemplateStore.h
     src/app/AssistantDock.cpp
     src/app/AssistantDock.h
     src/app/CommandPalette.cpp
@@ -96,6 +104,14 @@ target_link_libraries(aiditor_lib PUBLIC Qt6::Widgets)
 # Single source of truth for the app version: --version reads this, not a literal.
 target_compile_definitions(aiditor_lib PUBLIC AIDITOR_VERSION="${PROJECT_VERSION}")
 include(cmake/TreeSitter.cmake)
+
+# Part of the library, so that the tests check the same default actions.
+qt_add_resources(aiditor_lib "ai"
+    PREFIX "/"
+    BASE "resources"
+    FILES
+        resources/ai/actions.json
+)
 
 qt_add_executable(AIditor src/main.cpp)
 target_link_libraries(AIditor PRIVATE aiditor_lib)

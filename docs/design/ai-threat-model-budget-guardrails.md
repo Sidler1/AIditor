@@ -292,7 +292,7 @@ repeats before the decision; do not widen the margin.
 **When to repeat:** a new model behind an alias invalidates a decision. Then run the 40 pilot cases with the current
 values; if "solved" falls by more than 10 points, go back to the start budget for this model and run the full procedure.
 
-**Harness:** a command-line program `aiditor_eval` that links `aiditor_lib` and uses the real `ActionCatalog`,
+**Harness:** a command-line program `aiditor_eval` that links `aiditor_lib` and uses the real `ActionRegistry`,
 `RunPackage`, `ProjectTools` and `ChangeSet` ([DES] §6.1). Otherwise the eval would measure a copy of the package. It
 starts a real plugin, stops at the cost limit and stores per run: case, variant, repeat, model id, CLI version, the four
 token numbers, cost, time, checks and the raw answer. Summaries and decision files are committed, raw answers are not.
@@ -362,7 +362,7 @@ with an expired cache. Dropping `--resume` would have to pass §3.4 like any oth
 
 Rules for the code:
 
-1. `src/editor/` never includes `src/plugins/` or `src/assistant/`. This is true today and stays so.
+1. `src/editor/` never includes `src/plugins/` or `src/ai/`. This is true today and stays so.
 2. Actions and memory are read when first needed, not at start. No AI file is read on the typing or saving path.
 3. AI code adds no library to the core. The network proxy is a separate program (§4.4).
 4. If `unsandboxed` applies, it becomes part of the approval signature in `ensurePermissions`.
@@ -518,7 +518,7 @@ count for a host list. A host added by the user is stored in the settings and ne
   dialog says that the host list and the read-only project are **not enforced**.
 - If `bwrap` is installed but the kernel refuses namespaces, the plugin does not start. `PluginSandbox::available()` only
   looks for the program (`PluginSandbox.cpp:14-17`), so a real test start is needed to show a clear message.
-- Everything specific to a system stays in `src/plugins/PluginSandbox.*` and the two network programs. `src/assistant/`
+- Everything specific to a system stays in `src/plugins/PluginSandbox.*` and the two network programs. `src/ai/`
   only asks for properties: `filesystemIsolated`, `networkPerHost`. It contains no checks for an operating system.
 - Paths in formats use `/` and are relative to the project, so files do not depend on the system.
 
