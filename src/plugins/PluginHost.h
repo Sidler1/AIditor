@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
 
 #include "AssistantTools.h"
 #include "PluginManifest.h"
@@ -79,6 +80,17 @@ public:
         m_memoryHandler = std::move(handler);
     }
 
+    // For the receiver of editProposed, during the signal: takes over the answer
+    // to the tool call, so that it can compare the change with the file first.
+    // The call stays open until the returned function is called, in the UI
+    // thread; after the end of the run that does nothing. If nobody takes it,
+    // the plugin is told at once that the change was suggested.
+    using EditAnswer = std::function<void(const ToolResult &result)>;
+    EditAnswer takeEditAnswer()
+    {
+        return std::exchange(m_editAnswer, {});
+    }
+
 signals:
     // An assistant suggests a change. The host never applies it: the receiver
     // shows the review and writes only what the user accepts. While nobody is
@@ -107,7 +119,10 @@ private:
     void handleRequest(PluginProcess *plugin, const QJsonObject &message);
     void handleToolCall(PluginProcess *plugin, const QJsonValue &id, const QJsonObject &params);
     void finishToolCall(const QString &runId, const QString &callId, const ToolOutcome &outcome);
-    ToolResult deliverEdit(const QString &runId, EditProposal proposal);
+    void answerToolCall(const QString &runId, const QString &callId, const ToolResult &result);
+    // Nothing if the receiver has taken over the answer.
+    std::optional<ToolResult> deliverEdit(const QString &runId, const QString &callId,
+                                          EditProposal proposal);
     ToolResult deliverMemory(const QString &runId, MemoryProposal proposal);
     void endRunsOf(const QString &pluginId);
     // The manifest's rights if the user confirmed all of them, now or earlier.
@@ -124,6 +139,7 @@ private:
     QHash<const PluginProcess *, QStringList> m_confirmed;
     QHash<QString, Run> m_runs;
     MemoryHandler m_memoryHandler;
+    EditAnswer m_editAnswer; // only set while editProposed is emitted
     // One thread, so that calls are handled in the order they arrive.
     QThreadPool m_toolPool;
 };

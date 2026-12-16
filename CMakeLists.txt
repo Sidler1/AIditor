@@ -44,7 +44,11 @@ qt_add_library(aiditor_lib STATIC
     src/editor/SyntaxHighlighter.h
     src/plugins/AssistantTools.cpp
     src/plugins/AssistantTools.h
+    src/plugins/EditApproval.cpp
+    src/plugins/EditApproval.h
     src/plugins/HostServices.h
+    src/plugins/LineDiff.cpp
+    src/plugins/LineDiff.h
     src/plugins/PathConfinement.cpp
     src/plugins/PathConfinement.h
     src/plugins/PermissionDialog.cpp

@@ -20,6 +20,7 @@ aiditor_test(tst_pathconfinement)
 aiditor_test(tst_pluginhost)
 target_compile_definitions(tst_pluginhost PRIVATE
     AIDITOR_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+aiditor_test(tst_editapproval)
 aiditor_test(bench_editor)
 
 # Tests that need a Python 3 interpreter: the app itself builds without one.

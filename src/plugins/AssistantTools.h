@@ -5,6 +5,7 @@
 #include <QString>
 
 #include <atomic>
+#include <expected>
 #include <optional>
 
 // Answer to one tool call, see docs/design/ai-actions-and-memory.md §4.5. The
@@ -21,6 +22,12 @@ struct ToolResult {
     static ToolResult error(const QString &code, const QString &text)
     {
         return {false, code, text};
+    }
+    static ToolResult suggested(const QString &path)
+    {
+        return success(
+            QStringLiteral("suggested"),
+            QStringLiteral("Suggested. The user will review the change to %1.").arg(path));
     }
 };
 
@@ -69,6 +76,13 @@ struct ToolOutcome {
     std::optional<MemoryProposal> memory;
 };
 
+// A project file, decoded by the rules of the editor.
+struct ProjectText {
+    bool exists = false; // false: the file is missing and the rest is empty
+    QByteArray bytes;
+    QString text; // "\n" at line ends, without a byte order mark
+};
+
 // The tools of assistant.toolCall. No UI, no shared state and no writes; reads
 // files, so call run() outside the UI thread.
 class AssistantTools {
@@ -80,4 +94,14 @@ public:
     // early; the outcome is meaningless then.
     static ToolOutcome run(const QString &projectRoot, const QString &tool,
                            const QJsonObject &arguments, const std::atomic_bool &cancelled);
+
+    // The file of an EditProposal. Resolves path again and refuses it unless it
+    // still leads to absolutePath. The text is for the user, not for a plugin:
+    // unlike read_file this also reads files that may contain secrets.
+    static std::expected<ProjectText, ToolResult> readForReview(const QString &projectRoot,
+                                                                const QString &path,
+                                                                const QString &absolutePath);
+
+    // Files read_file refuses, such as .env (path relative to the project).
+    static bool mayContainSecrets(const QString &path);
 };
