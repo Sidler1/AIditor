@@ -47,7 +47,10 @@ QStringList PluginSandbox::wrap(const PluginManifest &manifest, const QString &p
 {
     QStringList args{QStringLiteral("bwrap"), QStringLiteral("--die-with-parent"),
                      QStringLiteral("--unshare-all")};
-    if (manifest.network)
+    // TODO: a host list needs the proxy of ai-threat-model-budget-guardrails.md
+    // §4.4. Until then bwrap can only open the whole network, and
+    // PermissionDialog tells the user so before they allow it.
+    if (manifest.usesNetwork())
         args << QStringLiteral("--share-net");
 
     args << QStringLiteral("--proc") << QStringLiteral("/proc") << QStringLiteral("--dev")

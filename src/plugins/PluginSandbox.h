@@ -8,7 +8,8 @@ struct PluginManifest;
 // system dirs read-only, a private /tmp, an empty home, the plugin directory
 // read-only, and the open project folder read/write. Anything else must come
 // from the manifest's "paths" (":ro" suffix = read-only) or the user's
-// additional paths in settings; network only with "network": true.
+// additional paths in settings; network only if the manifest asks for it
+// (a host list does not limit the connection yet).
 class PluginSandbox {
 public:
     static bool available();

@@ -47,6 +47,8 @@ qt_add_library(aiditor_lib STATIC
     src/plugins/HostServices.h
     src/plugins/PathConfinement.cpp
     src/plugins/PathConfinement.h
+    src/plugins/PermissionDialog.cpp
+    src/plugins/PermissionDialog.h
     src/plugins/PluginHost.cpp
     src/plugins/PluginHost.h
     src/plugins/PluginManifest.cpp

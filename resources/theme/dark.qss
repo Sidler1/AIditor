@@ -1427,6 +1427,35 @@ QFrame#settingsFooter {
     border-top: 1px solid #2f3142; /* unified section hairline */
 }
 
+/* ---------- Plugin rights dialog ---------- */
+
+/* The requested rights are a panel island on the dialog's canvas; the scroll
+ * area inside is transparent so the rounded corners survive. */
+QWidget#permissionIsland {
+    background: #1e1f29;
+    border-radius: 8px;
+}
+
+QScrollArea#permissionScroll,
+QWidget#permissionRows {
+    background: transparent;
+    border: none;
+}
+
+QLabel#permissionRow {
+    color: #e8e8e2;
+    font-size: 13px;
+}
+
+QLabel#permissionNote {
+    color: #9a9db2;
+    font-size: 12px;
+}
+
+QLabel#permissionNote[warning="true"] {
+    color: #ffb86c;
+}
+
 /* ---------- Command palette ---------- */
 
 /* Elevated, centered dropdown (VSCode-style). A panel surface with a subtle

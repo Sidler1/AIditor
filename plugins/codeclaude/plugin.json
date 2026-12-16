@@ -6,7 +6,7 @@
   "command": ["python3", "main.py"],
   "capabilities": ["assistant"],
   "permissions": ["editor.read"],
-  "network": true,
+  "network": { "hosts": ["api.anthropic.com"] },
   "paths": [
     "~/.claude",
     "~/.claude.json",
