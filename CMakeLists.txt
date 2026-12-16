@@ -61,6 +61,12 @@ qt_add_library(aiditor_lib STATIC
     src/plugins/PluginProcess.h
     src/plugins/PluginSandbox.cpp
     src/plugins/PluginSandbox.h
+    src/syntax/Grammar.cpp
+    src/syntax/Grammar.h
+    src/syntax/SyntaxService.cpp
+    src/syntax/SyntaxService.h
+    src/syntax/SyntaxTree.cpp
+    src/syntax/SyntaxTree.h
     src/ui/DiffPreview.cpp
     src/ui/DiffPreview.h
 )
