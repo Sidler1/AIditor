@@ -16,9 +16,16 @@ aiditor_test(tst_findinfiles)
 aiditor_test(tst_settings)
 aiditor_test(bench_editor)
 
-# Python unit tests for the CodeClaude plugin (stdlib unittest, fake claude).
+# Tests that need a Python 3 interpreter: the app itself builds without one.
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
+    aiditor_test(tst_pluginprocess)
+    target_compile_definitions(tst_pluginprocess PRIVATE
+        PYTHON3_EXECUTABLE="${Python3_EXECUTABLE}"
+        FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+
     add_test(NAME tst_codeclaude
-             COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/test_codeclaude.py)
+        COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/test_codeclaude.py -v)
+else()
+    message(WARNING "Python 3 not found: tst_pluginprocess and tst_codeclaude are not registered")
 endif()
