@@ -87,6 +87,7 @@ private slots:
     void responseSplitAcrossReads();
     void serverRequestGetsAnswer();
     void diagnosticsOfCurrentText();
+    void keepsDiagnosticsOfCurrentText();
 
     void requestWithoutServerFails();
     void serverEndFailsPendingRequests_data();
@@ -449,6 +450,30 @@ void TstLspClient::diagnosticsOfCurrentText()
     client.hover(m_file, {0, 0}, hovers.handler());
     QTRY_COMPARE(hovers.list.size(), 1);
     QCOMPARE(published.size(), 2);
+}
+
+void TstLspClient::keepsDiagnosticsOfCurrentText()
+{
+    LspClient client(config());
+    start(client);
+    QSignalSpy published(&client, &LspClient::diagnosticsPublished);
+    client.openDocument(m_file, QStringLiteral("cpp"), QStringLiteral("error"));
+    QVERIFY(!client.diagnostics(m_file));
+    QTRY_COMPARE(published.size(), 1);
+    QVERIFY(client.diagnostics(m_file));
+    QCOMPARE(client.diagnostics(m_file)->size(), 1);
+    QCOMPARE(client.diagnostics(m_file)->at(0).range, range(0, 0, 5));
+
+    // Unknown until the server has checked the new text, then known to be fine.
+    client.changeDocument(m_file, QStringLiteral("ok"));
+    QVERIFY(!client.diagnostics(m_file));
+    QTRY_COMPARE(published.size(), 2);
+    QVERIFY(client.diagnostics(m_file));
+    QVERIFY(client.diagnostics(m_file)->isEmpty());
+
+    client.stop();
+    QTRY_COMPARE(client.state(), State::Stopped);
+    QVERIFY(!client.diagnostics(m_file));
 }
 
 // --- Failures ----------------------------------------------------------------

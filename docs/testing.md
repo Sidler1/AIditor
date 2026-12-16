@@ -39,13 +39,16 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 | `tst_lspclient` | `tests/tst_lspclient.cpp` | The [client for language servers](features/language-servers.md): message framing, requests, diagnostics, sandbox arguments and servers that fail |
 | `tst_codemarks` | `tests/tst_codemarks.cpp` | [Language features](features/language-servers.md) without a server: UTF-16 positions, problems that move with the text, tooltips, and the choice of a server |
 | `tst_languagefeatures` | `tests/tst_languagefeatures.cpp` | [Language features](features/language-servers.md) in the main window: problems, hover, definition, references, late answers, and the editor without a server or with a failed one |
+| `tst_structuredcontext` | `tests/tst_structuredcontext.cpp` | The [structured context](features/structured-context.md): all parts together, and what is left without a server or a grammar |
 | `tst_codeclaude` | `tests/test_codeclaude.py` | Prompt, model alias and usage helpers, cancel and session handling of the codeclaude plugin |
 
-`tst_pluginprocess`, `tst_lspclient`, `tst_languagefeatures` and `tst_codeclaude` need Python 3. If CMake finds no
+`tst_pluginprocess`, `tst_lspclient`, `tst_languagefeatures`, `tst_structuredcontext` and
+`tst_codeclaude` need Python 3. If CMake finds no
 interpreter, it prints a warning and does not register them. `tst_pluginhost`
 is always registered, but skips itself if there is no `python3` in the `PATH`.
 Without tree-sitter grammars, `tst_treesitter` only checks that the syntax layer
-returns nothing, and `tst_editorsyntax` that the regex rules stay in use.
+returns nothing, `tst_editorsyntax` that the regex rules stay in use, and
+`tst_structuredcontext` that the parts from the server are still there.
 
 - `tst_pluginprocess` starts `tests/fixtures/echo_plugin.py` as a real child
   process. It checks that responses reach the right request, that notifications
@@ -56,6 +59,7 @@ returns nothing, and `tst_editorsyntax` that the regex rules stay in use.
   without `bwrap`. The sandbox test only checks the arguments for `bwrap`.
 - `tst_languagefeatures` uses the same server with the real main window. It never
   starts an installed server such as clangd.
+- `tst_structuredcontext` uses the same server without any window.
 - `tst_pluginhost` starts the plugins in `tests/fixtures/hostapi*`, which relay
   tool calls to the host. It checks reading and listing, refused escapes, that
   edits are only proposed, that memory suggestions reach the core, and the
