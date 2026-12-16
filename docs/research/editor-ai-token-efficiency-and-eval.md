@@ -30,7 +30,8 @@
   the repository structure against at most 70.3 % with embeddings [P2].
 - **Prompt caching** changes price, not answers. Reads cost 0.1× of input, writes 1.25× or 2× [B:S8].
 - **Eval method (§5):** fixed cases per action, deterministic checks first, repeated runs, paired comparison against
-  the old behaviour, and a quality margin fixed before the run. Zed and Cline already run evals of this kind [Z3][L4].
+  the old behaviour, and a quality margin fixed before the run. Zed and Cline keep evals of this kind in their
+  repositories [Z3][L4].
 - **Dropping `--resume` (§6)** loses every follow-up question. It saves tokens only in the history: about **one extra
   turn's input over a five-turn conversation** while the cache is warm, but about 12 turns' input if every turn comes
   after the cache has expired. Re-reading even a small file eats the warm saving. **Recommendation: keep `--resume`**,
@@ -45,7 +46,7 @@
   `--model` if chosen, plus `--resume <id>` if a session id is stored (`plugins/codeclaude/main.py:146-155`) [C]. The
   id is copied under the lock at `:144` [C].
 - **Context:** `build_prompt` writes the **whole text** of the active file, the selection if there is one, then the
-  prompt (`:92-105`) [C]. The host passes the full editor text (`src/plugins/PluginHost.cpp:247-250`) [C]. There is no
+  prompt (`:92-105`) [C]. The host passes the full editor text (`src/plugins/PluginHost.cpp:247-252`) [C]. There is no
   size limit and no outline. The CLI adds its own system prompt, tools and project instructions.
 - **Usage:** the plugin reads `total_cost_usd` and sums the four token fields of `usage` into one number (`:112-126`)
   [C]. The split between fresh, cached and output tokens is lost there.
@@ -135,7 +136,8 @@ which all edits were well formed.
 | gemini-exp-1206 (edit, 133 tasks) | 69.2 % / 84.2 % | **80.5 %** / 100 % | [A5] |
 | Llama 3.1 405B (edit, 133 tasks) | 63.9 % / 92.5 % | **66.2 %** / 100 % | [A5] |
 
-Two more pairs (o1-mini, GPT-4 Turbo) were left out because one run of each covers only 33 or 36 of the 133 tasks.
+The o1-mini pair was left out because its diff run covers only 36 of the 133 tasks. GPT-4 Turbo (April 2024) has no
+whole-file run in the data, and its diff run covers only 33 tasks [A5].
 Each row is one run per format on different days, so small gaps such as the Llama row may be noise.
 
 **Across all models** on the polyglot list, the median share of valid answers is 94.2 % for `diff` (47 entries, lowest
@@ -144,9 +146,10 @@ well: GPT-4.1 reaches 98.2 % valid and 52.4 % solved, against 23.1 % solved for 
 says it trained GPT-4.1 extensively on a diff format [O1].
 
 **Large files and "lazy" answers.** On 89 refactoring tasks in large files, GPT-4 Turbo scored 20 % with
-search/replace blocks and 61 % with unified diffs; answers with placeholder comments fell from 12 tasks to 4 [A1]. A
-later GPT-4 Turbo showed the same direction with smaller numbers (21.4 % and 34.1 %) [A8]. Whole-file output was not
-part of that test.
+search/replace blocks and 61 % with unified diffs; answers with placeholder comments fell from 12 tasks to 4 [A1].
+Aider's later results file lists 50.6 % for the same model (`gpt-4-1106-preview`) with unified diffs, so the 61 % was
+not reproduced there [A8]. A later GPT-4 Turbo showed the same direction with smaller numbers (21.4 % and 34.1 %)
+[A8]. Whole-file output was not part of that test.
 
 **What makes diffs work:**
 
@@ -189,9 +192,10 @@ This section is a **proposal**. It uses published practice where a source is giv
 - **Zed** runs its edit evals as Rust tests against real models, 50 to 200 runs per case, and fails below a pass rate
   set per case, from 0.5 to 1.0. They are ignored in normal test runs [Z3]. Checks compare with several accepted
   diffs.
-- **Cline** has three layers: unit tests without a model, 5 smoke scenarios with 3 trials each, and 12 real bug fixes
-  run nightly. It computes pass@k and pass^k and keeps baselines for regressions. Its README says the smoke tests are
-  partly disabled at the moment [L4].
+- **Cline** describes three layers: contract tests without a model, 5 smoke scenarios with 3 trials each, and 12 real
+  bug fixes. It computes pass@k and pass^k and has a folder for regression baselines. **Little of it runs
+  automatically today:** according to the README only the contract tests guard pull requests, the smoke tests are
+  switched off in CI, and the nightly run of the 12 bug fixes is "not yet implemented" [L4].
 - **Aider** reports solved tasks and valid edit format side by side [A5][A6].
 
 ### 5.2 Cases
@@ -227,8 +231,13 @@ swapped and count a win only if both agree [P4]. Check the judge against 30 to 5
 small **fake host** can answer from a case file, send `assistant.prompt` and collect the result. That tests the real
 `build_prompt` and the real flags without changing the plugin.
 
-- Model runs cost money: start them by hand or nightly, **outside `ctest`**. Today `tests/CMakeLists.txt` registers
-  only C++ tests [C]. The checks themselves can be unit tested with a fake `claude` executable.
+- **State today:** the project's test command is `ctest`. It runs the six programs registered in
+  `tests/CMakeLists.txt:12-17` (`tst_manifest`, `tst_encoding`, `tst_search`, `tst_findinfiles`, `tst_settings`,
+  `bench_editor`), all C++ [C]. No test covers `plugins/codeclaude/main.py`, and no eval exists.
+- **Proposal, tests:** unit tests for the checks and the fake host, with a fake `claude` executable, should be
+  registered with `add_test`, so that `ctest` runs them like every other test.
+- **Proposal, eval runs:** runs against a real model cost money and their results vary. They are a measurement, not a
+  test: a script started by hand, whose results are compared as in §5.5.
 - Store per run: case, repeat, exact model id, CLI version, prompt version, all metrics, raw answer. The plugin passes
   aliases such as `sonnet` (`main.py:26-31`) [C], and what an alias points to changes over time.
 - Run edit cases in a throwaway copy of the fixture, because the CLI can change files.
@@ -290,12 +299,14 @@ Both variants pay for `P`, `F` and `u` in turn `n`. `--resume` additionally pays
 
 | Cache state | Extra cost of `--resume` in turn `n` ≥ 2 | Sum over turns 2-5 |
 |---|---|---|
-| Warm (next prompt before the cache expires) | `r·(n−1)·H + (w−r)·a` | **1.0·H + 4.6·a** |
+| Warm (next prompt before the cache expires), 5-minute cache | `r·(n−1)·H + (w−r)·a` | **1.0·H + 4.6·a** |
+| Warm, 1-hour cache | `r·(n−1)·H + (w−r)·a` | **1.0·H + 7.6·a** |
 | Expired before every turn, 5-minute cache | `w·(n−1)·H` | **12.5·H** |
 | Expired before every turn, 1-hour cache | `w·(n−1)·H` | **20·H** |
 
-With 0.05 as read factor (Opus 5.5, Sonnet 5.5) the warm sum is `0.5·H + 4.8·a`. If a prompt leads to several model
-requests, because tools are used, each further request reads the history once more at `r`.
+The sums follow from `(n−1)` adding up to 1 + 2 + 3 + 4 = 10 over turns 2 to 5, and `(w−r)·a` occurring four times.
+With 0.05 as read factor (Opus 5.5, Sonnet 5.5) the warm sums are `0.5·H + 4.8·a` and `0.5·H + 7.8·a`. If a prompt
+leads to several model requests, because tools are used, each further request reads the history once more at `r`.
 
 ### 6.3 Tokens: what a fresh run pays instead
 
@@ -307,9 +318,10 @@ requests, because tools are used, each further request reads the history once mo
    checked**.
 3. **The user's work.** Pasted earlier answers are new input at full price.
 
-**Example with assumed sizes:** turn 3, `H` = 8,000, `a` = 500, warm cache. `--resume` costs
+**Example with assumed sizes:** turn 3, `H` = 8,000, `a` = 500, warm 5-minute cache. `--resume` costs
 `0.1 × 2 × 8,000 + 1.15 × 500` = 2,175 token units extra. A fresh run that has to re-read 1,740 tokens of other files
-(`× 1.25`) has already lost that saving.
+(`× 1.25`) has already lost that saving. With the 1-hour cache the extra is `1,600 + 1.9 × 500` = 2,550 units, which
+re-reading 1,275 tokens (`× 2`) uses up.
 
 **Result (inference):** with a warm cache dropping `--resume` saves little and is often more expensive. With an
 expired cache and a large file it saves a lot. The problem is therefore long gaps and repeated files, not `--resume`
@@ -366,7 +378,7 @@ Read on 2026-12-16. GitHub files are from the default branch at the commit given
 - A8 `_data/refactor_leaderboard.yml`
 - A9 `_posts/2024-09-26-architect.md` and `_data/architect.yml`
 
-**Zed** (`zed-industries/zed` @ `94963a0`)
+**Zed** (`zed-industries/zed` @ `94963a084a8d`)
 
 - Z1 `crates/agent/src/outline.rs:8-10`, `:35-66`
 - Z2 `crates/agent/src/tools/edit_file_tool.rs:61-64`
