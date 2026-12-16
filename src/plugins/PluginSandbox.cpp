@@ -1,26 +1,60 @@
 #include "PluginSandbox.h"
 
 #include "PluginManifest.h"
+#include "ai/MemoryStore.h"
+#include "ai/TemplateStore.h"
 
 #include <QDir>
 #include <QFileInfo>
 #include <QSettings>
 #include <QStandardPaths>
 
+#include <algorithm>
+
 namespace {
 const QString kExtraPathsKey = QStringLiteral("sandbox/extraPaths");
+
+QString canonical(const QString &path)
+{
+    const QString resolved = QFileInfo(path).canonicalFilePath();
+    return resolved.isEmpty() ? QDir::cleanPath(path) : resolved;
+}
 
 // Whether path is the folder or lies in it.
 bool isWithin(const QString &path, const QString &folder)
 {
-    const auto canonical = [](const QString &name) {
-        const QString resolved = QFileInfo(name).canonicalFilePath();
-        return resolved.isEmpty() ? QDir::cleanPath(name) : resolved;
-    };
     const QString inner = canonical(path);
     const QString outer = canonical(folder);
     return inner == outer || outer == QLatin1String("/") ||
            inner.startsWith(outer + QLatin1Char('/'));
+}
+
+// The folders with the memory, and with the settings: modes, confirmed rights and
+// AI actions. No plugin may reach them.
+QStringList appFolders()
+{
+    return {MemoryStore::defaultDataDir(), TemplateStore::defaultConfigDir()};
+}
+
+// Every path in the sandbox at which an app folder would show up with these mounts.
+QStringList placesOfAppFolders(const QStringList &mounted)
+{
+    QStringList places;
+    for (const QString &folder : appFolders()) {
+        const QString real = canonical(folder);
+        places << QDir::cleanPath(folder) << real;
+        // A mounted link shows its target under its own name.
+        for (const QString &path : mounted) {
+            const QString target = canonical(path);
+            if (isWithin(target, real))
+                places << QDir::cleanPath(path);
+            else if (isWithin(real, target))
+                places << QDir::cleanPath(path + QLatin1Char('/') +
+                                          QDir(target).relativeFilePath(real));
+        }
+    }
+    places.removeDuplicates();
+    return places;
 }
 } // namespace
 
@@ -71,6 +105,23 @@ QStringList PluginSandbox::userExtraPaths()
 void PluginSandbox::setUserExtraPaths(const QStringList &paths)
 {
     QSettings().setValue(kExtraPathsKey, paths);
+}
+
+void PluginSandbox::createAppFolders()
+{
+    for (const QString &folder : appFolders()) {
+        if (!QFileInfo::exists(folder) && QDir().mkpath(folder)) {
+            QFile::setPermissions(folder, QFileDevice::ReadOwner | QFileDevice::WriteOwner |
+                                              QFileDevice::ExeOwner);
+        }
+    }
+}
+
+bool PluginSandbox::containsAppFolders(const QString &path)
+{
+    const QStringList folders = appFolders();
+    return std::any_of(folders.cbegin(), folders.cend(),
+                       [&path](const QString &folder) { return isWithin(folder, path); });
 }
 
 QStringList PluginSandbox::wrap(const PluginManifest &manifest, const QString &projectRoot,
@@ -129,6 +180,7 @@ QStringList PluginSandbox::wrap(const PluginManifest &manifest, const QString &p
     const bool limited = manifest.assistant && !projectRoot.isEmpty();
     const bool readsProject = manifest.assistant && manifest.assistant->readsProject;
     QStringList granted;
+    QStringList mounted;
     for (const QString &entry : manifest.sandboxPaths + extraPaths) {
         bool readOnly = false;
         const QString path = expandPath(entry, &readOnly);
@@ -137,6 +189,7 @@ QStringList PluginSandbox::wrap(const PluginManifest &manifest, const QString &p
                 continue;
             readOnly = true;
         }
+        mounted << path;
         const QStringList mount{
             readOnly ? QStringLiteral("--ro-bind-try") : QStringLiteral("--bind-try"), path, path};
         if (limited && isWithin(projectRoot, path))
@@ -154,6 +207,20 @@ QStringList PluginSandbox::wrap(const PluginManifest &manifest, const QString &p
              << projectRoot;
     args << QStringLiteral("--ro-bind") << manifest.directory << manifest.directory;
     args << granted;
+
+    // After all other mounts, since the last one wins.
+    if (!projectRoot.isEmpty())
+        mounted << projectRoot;
+    const QStringList hidden = placesOfAppFolders(mounted);
+    for (const QString &place : hidden)
+        args << QStringLiteral("--tmpfs") << place;
+    // Installed plugins lie in the folder of the settings.
+    const bool pluginIsHidden =
+        std::any_of(hidden.cbegin(), hidden.cend(), [&manifest](const QString &place) {
+            return isWithin(manifest.directory, place);
+        });
+    if (pluginIsHidden)
+        args << QStringLiteral("--ro-bind") << manifest.directory << manifest.directory;
 
     args << QStringLiteral("--chdir") << manifest.directory;
     args << manifest.command;

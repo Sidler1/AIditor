@@ -187,7 +187,7 @@ public:
 
     ToolResult call(const MemoryProposal &call, const MemoryRun &run)
     {
-        return wait<ToolResult>([&](const auto &done) { store.assistantCall(call, run, done); });
+        return wait<ToolResult>([&](const auto &done) { store.assistantCall(call, [&run] { return run; }, done); });
     }
     Result add(const QString &text, MemoryScope scope = MemoryScope::User, bool warningSeen = false)
     {

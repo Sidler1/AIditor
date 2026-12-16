@@ -66,6 +66,12 @@ public:
     // What a running plugin can do in a run: its manifest, limited to what the
     // user confirmed.
     RunRights runRights(const QString &pluginId) const;
+    // Whether the plugin runs in the sandbox, so that it cannot reach the files of
+    // the app. False if it is not running.
+    bool isSandboxed(const QString &pluginId) const
+    {
+        return m_sandboxed.contains(m_running.value(pluginId));
+    }
 
     // Sends a package as "assistant.run" and offers its tools until the plugin
     // answers, stops or the run is cancelled. Returns the id of the request, which
@@ -90,10 +96,13 @@ public:
                   const std::optional<QString> &editFile = std::nullopt);
     void endRun(const QString &runId);
 
-    // Decides about memory suggestions and returns the answer for the model.
-    // Called in the UI thread; the run does not wait for the user, so it must
-    // return at once. Without a handler every suggestion gets "memory_off".
-    using MemoryHandler = std::function<ToolResult(const MemoryProposal &proposal)>;
+    // Decides about memory suggestions. Called in the UI thread, and answers for the
+    // model in the UI thread, now or later; after the end of the run the answer does
+    // nothing. The run does not wait for the user, so the answer must not either.
+    // Without a handler every suggestion gets "memory_off".
+    using MemoryAnswer = std::function<void(const ToolResult &result)>;
+    using MemoryHandler =
+        std::function<void(const MemoryProposal &proposal, const MemoryAnswer &answer)>;
     void setMemoryHandler(MemoryHandler handler)
     {
         m_memoryHandler = std::move(handler);
@@ -115,6 +124,9 @@ signals:
     // shows the review and writes only what the user accepts. While nobody is
     // connected, the plugin is told that the change was not suggested.
     void editProposed(const EditProposal &proposal);
+    // outsideContentSeen: the plugin has reported content from outside the project,
+    // such as a web page, with a call or with its answer.
+    void runEnded(const QString &runId, bool outsideContentSeen);
     void pluginStarted(PluginProcess *plugin);
     void pluginStopped(PluginProcess *plugin);
 
@@ -143,7 +155,7 @@ private:
     // Nothing if the receiver has taken over the answer.
     std::optional<ToolResult> deliverEdit(const QString &runId, const QString &callId,
                                           EditProposal proposal);
-    ToolResult deliverMemory(const QString &runId, MemoryProposal proposal);
+    void deliverMemory(const QString &runId, const QString &callId, MemoryProposal proposal);
     void endRunsOf(const QString &pluginId);
     // The manifest's rights if the user confirmed all of them, now or earlier.
     static std::optional<QStringList> confirmedRights(const PluginManifest &manifest,
@@ -157,6 +169,7 @@ private:
     // What the user confirmed when the plugin started. Requests are checked
     // against this and never against the manifest.
     QHash<const PluginProcess *, QStringList> m_confirmed;
+    QSet<const PluginProcess *> m_sandboxed;
     QHash<QString, Run> m_runs;
     MemoryHandler m_memoryHandler;
     EditAnswer m_editAnswer; // only set while editProposed is emitted

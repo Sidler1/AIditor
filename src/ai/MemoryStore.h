@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 
+#include "MemoryLog.h"
 #include "MemoryPolicy.h"
 
 // One file as it was last read.
@@ -62,9 +63,11 @@ public:
         return m_snapshot;
     }
 
-    // A memory tool call. The answer is for the model.
+    // A memory tool call. The answer is for the model. run is called in the worker
+    // thread right before the decision, so that it sees the modes of that moment.
     using Answer = std::function<void(const ToolResult &result)>;
-    void assistantCall(const MemoryProposal &call, const MemoryRun &run, const Answer &answer);
+    using RunSource = std::function<MemoryRun()>;
+    void assistantCall(const MemoryProposal &call, const RunSource &run, const Answer &answer);
     // Forgets the counts of the run and logs its refused calls.
     void finishRun(const QString &runId);
 
@@ -101,6 +104,10 @@ public:
     void rejectSuggestion(const QString &id, const Done &done);
     // Uses the saved notes for the folder that is at this place now.
     void confirmProject(const Done &done);
+
+    // The latest lines of the change log, newest first.
+    void readLog(qsizetype limit,
+                 const std::function<void(const QList<MemoryLogLine> &lines)> &done);
 
 signals:
     // The files have been read again.

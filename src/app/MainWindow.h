@@ -28,6 +28,7 @@ class FindBar;
 class FindInFilesDock;
 class LanguageFeatures;
 class LocationsPanel;
+class MemoryService;
 class PluginHost;
 class PluginProcess;
 class WelcomeWidget;
@@ -90,6 +91,8 @@ private slots:
     void reopenClosedTab();
     void installPlugin();
     void openSettings();
+    void openMemory(); // the settings on the page "AI memory"
+    void showSettings(bool memory);
     void showFindBar(bool withReplace);
     void hideFindBar();
     void gotoLine();
@@ -187,6 +190,7 @@ private:
     CommandPalette *m_commandPalette = nullptr;
     PluginHost *m_pluginHost;
     ActionCommands *m_actionCommands;
+    MemoryService *m_memory;
     AssistantDock *m_assistant;
     EditApproval *m_editApproval; // suggested changes waiting for the user
     DiffPreview *m_diffPreview = nullptr;

@@ -689,10 +689,12 @@ void TstPluginHost::memoryReachesCore()
     QFETCH(int, operation);
     const QStringList before = projectFiles();
     QList<MemoryProposal> proposals;
-    m_host->setMemoryHandler([&proposals](const MemoryProposal &proposal) {
-        proposals.append(proposal);
-        return ToolResult::error(QStringLiteral("version_conflict"), QStringLiteral("By the core"));
-    });
+    m_host->setMemoryHandler(
+        [&proposals](const MemoryProposal &proposal, const PluginHost::MemoryAnswer &answer) {
+            proposals.append(proposal);
+            answer(ToolResult::error(QStringLiteral("version_conflict"),
+                                     QStringLiteral("By the core")));
+        });
 
     const QJsonObject reply = call(tool, arguments);
     // The answer is the core's, whatever it is.
@@ -727,10 +729,11 @@ void TstPluginHost::memoryIsOffWithoutHandler()
 void TstPluginHost::outsideContentSticksToRun()
 {
     QList<bool> seen;
-    m_host->setMemoryHandler([&seen](const MemoryProposal &proposal) {
-        seen.append(proposal.outsideContentSeen);
-        return ToolResult::success(QStringLiteral("suggested"), {});
-    });
+    m_host->setMemoryHandler(
+        [&seen](const MemoryProposal &proposal, const PluginHost::MemoryAnswer &answer) {
+            seen.append(proposal.outsideContentSeen);
+            answer(ToolResult::success(QStringLiteral("suggested"), {}));
+        });
     const QJsonObject note{{"text", "A note"}, {"scope", "user"}, {"reason", ""}};
 
     wait(sendParams(callParams(QStringLiteral("memory_add"), note)));
@@ -818,10 +821,11 @@ void TstPluginHost::refusesArguments()
     QFETCH(QJsonObject, arguments);
     QFETCH(QString, code);
     int memoryCalls = 0;
-    m_host->setMemoryHandler([&memoryCalls](const MemoryProposal &) {
-        ++memoryCalls;
-        return ToolResult::success(QStringLiteral("suggested"), {});
-    });
+    m_host->setMemoryHandler(
+        [&memoryCalls](const MemoryProposal &, const PluginHost::MemoryAnswer &answer) {
+            ++memoryCalls;
+            answer(ToolResult::success(QStringLiteral("suggested"), {}));
+        });
 
     const QJsonObject reply = call(tool, arguments);
     QVERIFY(!okOf(reply));
@@ -939,9 +943,9 @@ void TstPluginHost::projectChangeEndsRun()
 
 void TstPluginHost::handlerMayEndRun()
 {
-    m_host->setMemoryHandler([this](const MemoryProposal &) {
+    m_host->setMemoryHandler([this](const MemoryProposal &, const PluginHost::MemoryAnswer &answer) {
         m_host->endRun(kRun);
-        return ToolResult::success(QStringLiteral("suggested"), {});
+        answer(ToolResult::success(QStringLiteral("suggested"), {}));
     });
     const QJsonObject reply =
         call(QStringLiteral("memory_add"), {{"text", "A note"}, {"scope", "user"}, {"reason", ""}});

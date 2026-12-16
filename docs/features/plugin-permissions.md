@@ -22,7 +22,7 @@ object (`workspace`). All others can read and write it, see [Plugins](plugins.md
 | `ui` | Show messages in the status bar | `ui.message` |
 | `assistant.context` | Receive the prompt with its context, read project files in a run | `assistant.run`; `assistant.toolCall`: `read_file`, `list_files` |
 | `assistant.edit` | Suggest changes, which the user reviews | `assistant.toolCall`: `propose_edit` |
-| `assistant.memory` | Suggest notes for the memory | `assistant.toolCall`: `memory_add`, `memory_update`, `memory_archive` |
+| `assistant.memory` | Get notes of the [memory](ai-memory.md) and suggest some, if the user switches it on | `assistant.toolCall`: `memory_add`, `memory_update`, `memory_archive` |
 
 A plugin with an `assistant` object may not ask for `editor.read` or
 `editor.write`.

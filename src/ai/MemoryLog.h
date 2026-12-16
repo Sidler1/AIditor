@@ -19,6 +19,7 @@ struct MemoryLogLine {
 
     bool isSameAs(const MemoryLogLine &other) const; // apart from time and count
     QByteArray toJson() const;
+    static std::optional<MemoryLogLine> fromJson(const QByteArray &line);
 };
 
 // The change log, docs/design/ai-actions-and-memory.md, section 3.9. Lines are
@@ -28,4 +29,7 @@ constexpr qint64 kMaxBytes = 1024 * 1024;
 
 // The caller holds the lock of the memory. Writes all lines or none.
 bool append(const QString &path, const QList<MemoryLogLine> &lines);
+
+// The latest lines, newest first. Leaves out what is no valid line.
+QList<MemoryLogLine> read(const QString &path, qsizetype limit);
 } // namespace MemoryLog

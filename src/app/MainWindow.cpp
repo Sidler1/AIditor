@@ -9,6 +9,7 @@
 #include "FindInFilesDock.h"
 #include "SettingsDialog.h"
 #include "WelcomeWidget.h"
+#include "ai/MemoryService.h"
 #include "editor/EditorWidget.h"
 #include "editor/Language.h"
 #include "editor/LanguageFeatures.h"
@@ -476,7 +477,10 @@ MainWindow::MainWindow(QWidget *parent)
     editMenu->addAction(actionRestartServers);
 
     m_pluginHost->discoverPlugins();
+    m_memory = new MemoryService(m_pluginHost, MemoryStore::defaultDataDir(), this);
     m_assistant = new AssistantDock(m_pluginHost, this);
+    m_assistant->setMemory(m_memory);
+    connect(m_assistant, &AssistantDock::memoryRequested, this, &MainWindow::openMemory);
     addDockWidget(Qt::RightDockWidgetArea, m_assistant);
     m_assistant->setMinimumWidth(280);
     m_assistant->hide();
@@ -1009,6 +1013,16 @@ void MainWindow::updateAiAvailability()
 
 void MainWindow::openSettings()
 {
+    showSettings(false);
+}
+
+void MainWindow::openMemory()
+{
+    showSettings(true);
+}
+
+void MainWindow::showSettings(bool memory)
+{
     // Last, when the dialog has written everything.
     const auto reloadActions = qScopeGuard([this] { m_actionCommands->reload(); });
     SettingsDialog dialog(this);
@@ -1017,6 +1031,9 @@ void MainWindow::openSettings()
     // stays in sync via the host's started/stopped signals).
     dialog.setPluginHost(m_pluginHost);
     dialog.setActionContext(templateContext());
+    dialog.setMemory(m_memory);
+    if (memory)
+        dialog.showMemory();
     connect(&dialog, &SettingsDialog::installPluginRequested, this, [this, &dialog] {
         installPlugin();
         dialog.refreshPluginRows();
@@ -1198,6 +1215,7 @@ void MainWindow::setProjectRoot(const QString &root)
     m_languageFeatures->setProjectRoot(root);
     m_locations->setProjectRoot(root);
     m_actionCommands->setProjectRoot(root);
+    m_memory->setProjectRoot(root);
     updateProjectButton();
 }
 

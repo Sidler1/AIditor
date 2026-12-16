@@ -1,19 +1,67 @@
 # AI memory
 
-Short notes that an assistant may use in later runs, such as "Percent values are limited in
-`clamp.cpp`". The classes in `src/ai/Memory*` store them and decide what an assistant may
-change. They have no user interface.
+Short notes that an assistant gets with its requests, such as "Percent values are limited in
+`clamp.cpp`". You write them, or an assistant suggests them. Notes inform an assistant. They
+do not enforce anything.
 
-**The app does not use them yet**, see [what is missing](#not-built-yet). The
-[design](../design/ai-actions-and-memory.md#3-b-memory) defines the format, all limits and
-the reasons.
+The memory is **off** for every assistant until you switch it on in
+Settings → AI memory. The [design](../design/ai-actions-and-memory.md#3-b-memory) defines the
+format, all limits and the reasons.
+
+## Modes
+
+Each assistant plugin has one mode for the notes of the open project and one for the notes of
+all projects.
+
+| Mode | The assistant gets the notes | Its changes |
+|---|---|---|
+| Off (default) | no | refused |
+| Ask | yes | wait as suggestions until you accept or reject them |
+| Auto | yes | saved without asking, up to 10 per run; then suggested |
+
+- **Auto is a deliberate choice.** The page asks first. For all projects you must also tick
+  that you have understood it. For a plugin with network access the question names the servers
+  that get the notes.
+- **No plugin can change a mode.** There is no host method for it, the sandbox hides the
+  settings, and the settings page is the only code that stores one.
+- A mode counts as Off if the plugin does not run in the sandbox (no `bwrap`), if its right
+  `assistant.memory` is not confirmed, and for project notes without a project.
+- Auto belongs to the code of the plugin. Once a file in its folder has changed, Auto acts
+  like Ask until you choose it again. A plugin with a link out of its folder cannot have Auto.
+- The mode is read again for each call. A lower one counts at once, a higher one from the next
+  run.
+- In Auto a change is still only suggested if the note is [locked](#who-may-do-what), another
+  assistant wrote it, its text has hidden characters, or text from outside the project was seen
+  in the conversation.
+
+They are stored in the settings of the app:
+
+| Key | Value |
+|---|---|
+| `plugins/<id>/memory/user/mode` | `off`, `ask` or `auto`; anything else is `off` |
+| `plugins/<id>/memory/projects/<key>/mode` | the same for one project |
+| `…/autoConfirmedAt`, `…/autoFingerprint` | beside the mode: when Auto was chosen, and a hash of all files of the plugin |
+
+## Settings page
+
+- The list shows notes, suggestions, changes that were saved without asking and that you have
+  not reviewed, or the archive. It shows the beginning of a note; the details show all of it.
+- Edited texts are saved with Save, OK or Apply. Everything else is done at once.
+- Delete removes a note with its history and first lists other notes that say the same.
+- The assistant panel has a link to this page while suggestions wait or a mode is Auto.
+
+## Classes
+
+All are in `src/ai/`, except for the page in `src/ui/MemoryPage.*`.
 
 | Class | Task |
 |---|---|
 | `MemoryDocument`, `MemoryEntry` | The content of one file. One bad entry makes the whole file invalid. |
-| `MemoryPolicy` | `decide()`: refuse, suggest or save a change by an assistant. No I/O, no state. |
+| `MemoryPolicy` | `decide()`: refuse, suggest or save a change by an assistant. `choose()`: the notes for a run. No I/O, no state. |
 | `MemoryLog` | The change log |
-| `MemoryStore` | Reads and changes the files. The only class the app needs. |
+| `MemoryStore` | Reads and changes the files |
+| `MemoryModes` | Stores the modes and says which one counts now |
+| `MemoryService` | Answers the memory calls of `PluginHost` under these modes and fills `PackageInput` |
 
 ## Files
 
@@ -25,6 +73,10 @@ the reasons.
 
 - Nothing is ever written into the project, so a cloned repository cannot bring notes and
   notes cannot be committed by accident. Only the user can read the files.
+- The sandbox shows every plugin an empty folder in the place of `~/.local/share/AIditor` and
+  `~/.config/AIditor`, also if a folder around them was allowed. A plugin whose own folder
+  contains one of them does not start.
+- The files are read when the first assistant starts or the settings are opened.
 - A damaged file, or one from a newer version, is ignored and never overwritten.
   `snapshot()` says why.
 - If the project folder was deleted and created again at the same place, its notes stay
@@ -50,6 +102,12 @@ the reasons.
 - A text that looks like a password is refused for an assistant. The user gets a warning
   first, also for hidden characters, which are removed when a text is saved.
 
+## Notes of a run
+
+Only active notes of a scope that is not Off are sent: all pinned ones, then up to 8 KiB in
+total, those of the project first and the latest first. The package says how many were left
+out. Damaged files and notes that wait for `confirmProject()` are not sent.
+
 ## Calls
 
 Every function of `MemoryStore` returns at once. One worker thread does all file work in the
@@ -73,12 +131,11 @@ started.
 
 ## Not built yet
 
-- **The sandbox does not hide the folder of the app's data yet.** A plugin that was given the
-  home folder could read and change the files. This has to come before the app uses the
-  memory, see [storage](../design/ai-actions-and-memory.md#32-storage-and-scopes).
-- The modes Off, Ask and Auto are passed in by the caller. Nothing stores them.
-- `PluginHost` answers a memory call at once, but the store answers later.
-- Choosing the notes for a run, the dialog for suggestions and the memory window.
+- A default mode for new projects. Each project starts with Off, because AIditor does not know
+  yet which projects you trust.
+- "Remember this…" in the editor and `/remember` in the panel.
+- Names of the outside sources. A suggestion only says that there were some.
 - Taking over the notes of a folder that was moved.
 
-`tst_memory` tests all of this, see [testing](../testing.md).
+`tst_memory` and `tst_memorymodes` test what is built, see [testing](../testing.md). The test
+with the real sandbox is skipped where `bwrap` may not create one.
