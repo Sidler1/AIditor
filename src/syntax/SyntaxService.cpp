@@ -10,7 +10,7 @@ constexpr int kDebounceMs = 25;
 SyntaxService::SyntaxService(QObject *parent)
     : QObject(parent)
 {
-    m_pool.setMaxThreadCount(1); // a canceled parse ends before the next one starts
+    m_pool.setMaxThreadCount(1); // one job at a time, because all of them use m_text
     m_debounce.setSingleShot(true);
     connect(&m_debounce, &QTimer::timeout, this, &SyntaxService::startParse);
 }
