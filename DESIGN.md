@@ -151,10 +151,10 @@ Anything else is over budget. Toggles use **fill + lit glyph**, never an underli
 
 | Hex | Meaning | Used for |
 |---|---|---|
-| `#ff5555` | danger | invalid-regex border, "no results" count |
-| `#ffb86c` | warning / current match | encoding warning pill; **find current match** (`EditorTheme::kCurrentMatch`, rendered as `rgba(255,184,108,0.35)` → flattened `#735c49` on the editor; deliberately outside the accent budget) |
+| `#ff5555` | danger | invalid-regex border, "no results" count, tint of removed diff rows, errors in the code (`EditorTheme::kError`) |
+| `#ffb86c` | warning / current match | encoding warning pill; **find current match** (`EditorTheme::kCurrentMatch`, rendered as `rgba(255,184,108,0.35)` → flattened `#735c49` on the editor; deliberately outside the accent budget); warnings in the code (`EditorTheme::kWarning`) |
 | `#8be9fd` | link | link-styled actions (underline on hover *only*), recent-file rows, `QPalette::Link` |
-| green (Dracula `#50fa7b` family) | VCS added | git-status coloring in the tree |
+| green (Dracula `#50fa7b` family) | VCS added | git-status coloring in the tree, tint of added diff rows |
 | orange (`#ffb86c` family) | VCS modified | git-status coloring in the tree |
 
 ### 3.6 QPalette roles (custom painting reads these — keep in sync)
@@ -332,6 +332,11 @@ that doubles as the **modified indicator** (dot when dirty, dim ✕ on the activ
 on clean unselected tabs, full ✕ on hover) — never a text suffix. Top-right corner widget:
 split-editor button. Editor: 8px right document margin; caret-row highlight from
 `AlternateBase`; selection color swaps to the match-orange only while `searchActive` is set.
+Problems from a language server: a wavy underline, plus a 3px bar at the left edge of the
+gutter in the line where they start, in the color of the worst one (error `#ff5555`, warning
+`#ffb86c`, information `QPalette::Link`, hint `PlaceholderText`). The gutter does not get wider.
+The text is in the tooltip and, for the keyboard, in the status bar (F2). With Ctrl held, a hand
+cursor shows that a click goes to the definition.
 
 ### 8.4 Find bar
 An overlay **inside the editor island, below the tab bar** (editor-surface background, 1px
@@ -415,7 +420,29 @@ selection.
 Popup chrome `#21222c` with 1px `#44475a` border. Menus: radius 6px, 4px padding, item
 radius 4px, selection `#44475a`, disabled `#5a5d72`, separators `#2f3142`. Command palette:
 radius 8px, prominent 14px input with accent bottom-border on focus, roomy 7px rows. Tooltips
-share the popup chrome, `padding: 4px 8px`.
+share the popup chrome, `padding: 4px 8px`. The code tooltip adds 12px Markdown with code in
+the editor font; problems come first, above a rule.
+
+### 8.13 Suggested changes (diff panel)
+A panel island in the bottom dock area, solo `DockTitleBar` with a 12px `#6272a4` summary
+("4 changes in 3 files") and the hide chevron. Visible only while something is undecided; it
+never takes the focus. Left: the file list (200px, §8.8 rows), hidden for a single file.
+Right: path (13px/600, elide-middle) · `+4 −6 by plugin` (12px muted) · Reject (neutral) ·
+Accept (accent). **Update** takes the place of Accept on a conflict. Notes go on one line
+below, `[warning="true"]` → `#ffb86c`.
+
+The diff sits in a code frame like §8.9 (`#1a1b23`, 1px `#2f3142`, radius 6px): editor font,
+no wrap, `OverlayScrollBar`, two line-number columns and a sign column. Row tints are
+`rgba(80,250,123,0.14)` for added and `rgba(255,85,85,0.16)` for removed, set in the QSS with
+`qproperty-`. The `+` / `−` signs are required: color alone is not enough. Only visible rows
+are painted.
+
+### 8.14 References
+A panel island in the bottom dock area, solo `DockTitleBar` with the searched name as title
+("References to “area”"), a 12px `#6272a4` summary ("3 places in 2 files") and the hide
+chevron. The tree is the one of the Search panel (`#searchResults`), with file icons. It opens
+only when the user asks for it and then takes the focus, so that the arrow keys and Enter work.
+Its View menu entry is disabled until there is something to show.
 
 ---
 

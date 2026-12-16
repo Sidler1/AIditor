@@ -34,15 +34,44 @@ qt_add_library(aiditor_lib STATIC
     src/app/SettingsDialog.h
     src/app/WelcomeWidget.cpp
     src/app/WelcomeWidget.h
+    src/context/StructuredContext.cpp
+    src/context/StructuredContext.h
+    src/editor/CodeTooltip.cpp
+    src/editor/CodeTooltip.h
+    src/editor/DiagnosticMarks.cpp
+    src/editor/DiagnosticMarks.h
     src/editor/EditorWidget.cpp
     src/editor/EditorWidget.h
     src/editor/Language.cpp
     src/editor/Language.h
+    src/editor/LanguageFeatures.cpp
+    src/editor/LanguageFeatures.h
+    src/editor/MarkdownHtml.cpp
+    src/editor/MarkdownHtml.h
     src/editor/OverlayScrollBar.cpp
     src/editor/OverlayScrollBar.h
     src/editor/SyntaxHighlighter.cpp
     src/editor/SyntaxHighlighter.h
+    src/editor/TextPositions.cpp
+    src/editor/TextPositions.h
+    src/lsp/LspClient.cpp
+    src/lsp/LspClient.h
+    src/lsp/LspFrameParser.cpp
+    src/lsp/LspFrameParser.h
+    src/lsp/LspServers.cpp
+    src/lsp/LspServers.h
+    src/lsp/LspTypes.h
+    src/plugins/AssistantTools.cpp
+    src/plugins/AssistantTools.h
+    src/plugins/EditApproval.cpp
+    src/plugins/EditApproval.h
     src/plugins/HostServices.h
+    src/plugins/LineDiff.cpp
+    src/plugins/LineDiff.h
+    src/plugins/PathConfinement.cpp
+    src/plugins/PathConfinement.h
+    src/plugins/PermissionDialog.cpp
+    src/plugins/PermissionDialog.h
     src/plugins/PluginHost.cpp
     src/plugins/PluginHost.h
     src/plugins/PluginManifest.cpp
@@ -51,11 +80,22 @@ qt_add_library(aiditor_lib STATIC
     src/plugins/PluginProcess.h
     src/plugins/PluginSandbox.cpp
     src/plugins/PluginSandbox.h
+    src/syntax/Grammar.cpp
+    src/syntax/Grammar.h
+    src/syntax/SyntaxService.cpp
+    src/syntax/SyntaxService.h
+    src/syntax/SyntaxTree.cpp
+    src/syntax/SyntaxTree.h
+    src/ui/DiffPreview.cpp
+    src/ui/DiffPreview.h
+    src/ui/LocationsPanel.cpp
+    src/ui/LocationsPanel.h
 )
 target_include_directories(aiditor_lib PUBLIC src)
 target_link_libraries(aiditor_lib PUBLIC Qt6::Widgets)
 # Single source of truth for the app version: --version reads this, not a literal.
 target_compile_definitions(aiditor_lib PUBLIC AIDITOR_VERSION="${PROJECT_VERSION}")
+include(cmake/TreeSitter.cmake)
 
 qt_add_executable(AIditor src/main.cpp)
 target_link_libraries(AIditor PRIVATE aiditor_lib)
@@ -110,6 +150,7 @@ qt_add_resources(AIditor "theme"
         resources/theme/icons/search.svg
         resources/theme/icons/send.svg
         resources/theme/icons/split.svg
+        resources/theme/icons/stop.svg
         resources/theme/icons/whole-word.svg
         resources/theme/icons/whole-word-on.svg
 )

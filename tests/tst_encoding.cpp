@@ -1,6 +1,6 @@
 // Regression tests for EditorWidget's encoding/line-ending handling: invalid
-// UTF-8 must open read-only (never silently corrupted), a BOM round-trips, and
-// CRLF / lone-CR endings are detected/normalized.
+// UTF-8 must open read-only (never silently corrupted), a BOM and no-break
+// spaces round-trip, and CRLF / lone-CR endings are detected/normalized.
 #include <QtTest>
 
 #include <QFile>
@@ -35,6 +35,8 @@ class TstEncoding : public QObject
 
 private slots:
     void plainUtf8RoundTrip();
+    void noBreakSpaceRoundTrip_data();
+    void noBreakSpaceRoundTrip();
     void bomStrippedAndRestored();
     void invalidUtf8OpensReadOnly();
     void loneCrNormalized();
@@ -57,6 +59,26 @@ void TstEncoding::plainUtf8RoundTrip()
     const QString out = m_dir.filePath(QStringLiteral("plain-out.txt"));
     QVERIFY(ed.saveFile(out));
     QCOMPARE(readFile(out), QByteArray("hello\nwörld\n"));
+}
+
+void TstEncoding::noBreakSpaceRoundTrip_data()
+{
+    QTest::addColumn<QByteArray>("bytes");
+    QTest::newRow("lf") << QByteArray("normal line\n1\xC2\xA0" "000\n");
+    QTest::newRow("crlf with bom")
+        << QByteArray("\xEF\xBB\xBF" "normal line\r\n1\xC2\xA0" "000\r\n");
+}
+
+void TstEncoding::noBreakSpaceRoundTrip()
+{
+    QFETCH(QByteArray, bytes);
+    const QString path = writeFile(bytes, QStringLiteral("nbsp.txt"));
+    EditorWidget ed;
+    QVERIFY(ed.loadFile(path));
+
+    const QString out = m_dir.filePath(QStringLiteral("nbsp-out.txt"));
+    QVERIFY(ed.saveFile(out));
+    QCOMPARE(readFile(out), bytes);
 }
 
 void TstEncoding::bomStrippedAndRestored()

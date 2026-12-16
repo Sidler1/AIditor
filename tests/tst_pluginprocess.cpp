@@ -1,199 +1,342 @@
-// Tests for PluginProcess against a real child process: tests/fixtures/echo_plugin.py
-// speaks the line-delimited JSON-RPC protocol over stdio. Skipped without python3.
+// Tests for PluginProcess: newline-delimited JSON-RPC with a real child
+// process, the scriptable plugin in fixtures/echo_plugin.py.
 #include <QtTest>
 
-#include <QFileInfo>
-#include <QJsonArray>
-#include <QJsonObject>
-#include <QStandardPaths>
-
-#include <memory>
+#include <QRegularExpression>
 
 #include "plugins/PluginProcess.h"
 
 namespace {
 
 struct Reply {
-    bool done = false;
+    QString request;
     QJsonValue result;
     QJsonObject error;
 };
 
-constexpr int kWaitMs = 10000;
+PluginManifest echoManifest()
+{
+    PluginManifest m;
+    m.id = QStringLiteral("echo");
+    m.name = QStringLiteral("Echo");
+    m.directory = QStringLiteral(FIXTURES_DIR);
+    m.command = {QStringLiteral(PYTHON3_EXECUTABLE), QStringLiteral("echo_plugin.py")};
+    return m;
+}
+
+// Logs every reply in arrival order under the name of the request it was given
+// to. The log must outlive the process: its destructor fails open requests.
+PluginProcess::ResponseHandler logTo(QList<Reply> &log, const QString &request)
+{
+    return [&log, request](const QJsonValue &result, const QJsonObject &error) {
+        log.append({request, result, error});
+    };
+}
+
+bool startAndWait(PluginProcess &plugin)
+{
+    QSignalSpy started(&plugin, &PluginProcess::started);
+    plugin.start();
+    return !started.isEmpty() || started.wait();
+}
 
 } // namespace
 
-class TstPluginProcess : public QObject
-{
+class TstPluginProcess : public QObject {
     Q_OBJECT
 
 private slots:
-    void initTestCase();
-    void init();
-    void cleanup();
-
-    void requestsMatchedById();
-    void notificationsFromPlugin();
-    void pendingRequestsFailWhenProcessExits();
-    void partialLinesAreBuffered();
-
-private:
-    PluginProcess::ResponseHandler record(Reply &reply)
-    {
-        return [&reply](const QJsonValue &result, const QJsonObject &error) {
-            reply.done = true;
-            reply.result = result;
-            reply.error = error;
-        };
-    }
-
-    QString m_python;
-    std::unique_ptr<PluginProcess> m_plugin;
-    std::unique_ptr<QSignalSpy> m_notifications;
+    void responsesMatchRequestsById();
+    void threeOpenRequestsThenMoreRequests();
+    void errorResponseReachesItsRequest();
+    void responseWithUnknownIdIsIgnored();
+    void notificationsBothWays();
+    void notificationArrivesBeforeTheResponse();
+    void pluginRequestIsNotANotification();
+    void pendingRequestsFailOnExit_data();
+    void pendingRequestsFailOnExit();
+    void requestThatEndsThePluginFailsToo();
+    void failedStartReportsStopped();
+    void partialLineIsBuffered();
+    void lineInManyPiecesKeepsTheStreamInSync();
 };
 
-void TstPluginProcess::initTestCase()
+void TstPluginProcess::responsesMatchRequestsById()
 {
-    m_python = QStandardPaths::findExecutable(QStringLiteral("python3"));
-    if (m_python.isEmpty())
-        QSKIP("python3 not found");
-    QVERIFY2(QFileInfo::exists(QStringLiteral(ECHO_PLUGIN_PATH)), ECHO_PLUGIN_PATH);
+    QList<Reply> log;
+    PluginProcess plugin(echoManifest());
+    QVERIFY(startAndWait(plugin));
+
+    const QJsonObject first{{QStringLiteral("value"), QStringLiteral("one")}};
+    const QJsonObject second{{QStringLiteral("value"), QStringLiteral("two")}};
+    const qint64 firstId =
+        plugin.sendRequest(QStringLiteral("defer"), first, logTo(log, QStringLiteral("first")));
+    const qint64 secondId =
+        plugin.sendRequest(QStringLiteral("defer"), second, logTo(log, QStringLiteral("second")));
+    QVERIFY(firstId != secondId);
+    plugin.sendNotification(QStringLiteral("flush"), {});
+
+    // The plugin answers in reverse order; each handler still gets its own result.
+    QTRY_COMPARE(log.size(), 2);
+    QCOMPARE(log.at(0).request, QStringLiteral("second"));
+    QCOMPARE(log.at(0).result.toObject(), second);
+    QVERIFY(log.at(0).error.isEmpty());
+    QCOMPARE(log.at(1).request, QStringLiteral("first"));
+    QCOMPARE(log.at(1).result.toObject(), first);
+    QVERIFY(log.at(1).error.isEmpty());
 }
 
-void TstPluginProcess::init()
+void TstPluginProcess::threeOpenRequestsThenMoreRequests()
 {
-    PluginManifest manifest;
-    manifest.id = QStringLiteral("echo");
-    manifest.name = QStringLiteral("Echo");
-    manifest.directory = QFileInfo(QStringLiteral(ECHO_PLUGIN_PATH)).absolutePath();
-    manifest.command = {m_python, QStringLiteral(ECHO_PLUGIN_PATH)};
+    QList<Reply> log;
+    PluginProcess plugin(echoManifest());
+    QVERIFY(startAndWait(plugin));
 
-    m_plugin = std::make_unique<PluginProcess>(manifest);
-    m_notifications = std::make_unique<QSignalSpy>(m_plugin.get(),
-                                                   &PluginProcess::notificationReceived);
-    m_plugin->start();
-    // The fixture announces itself with a "ready" notification once it reads stdin.
-    QTRY_COMPARE_WITH_TIMEOUT(m_notifications->count(), 1, kWaitMs);
-    QCOMPARE(m_notifications->takeFirst().at(0).toString(), QStringLiteral("ready"));
-}
-
-void TstPluginProcess::cleanup()
-{
-    m_notifications.reset();
-    m_plugin.reset();
-}
-
-void TstPluginProcess::requestsMatchedById()
-{
-    // The plugin holds "collect" requests until all three are pending and then
-    // answers them in reverse order, so responses only match by id, not by order.
-    Reply replies[3];
-    qint64 ids[3];
+    QSet<qint64> ids;
     for (int i = 0; i < 3; ++i) {
-        ids[i] = m_plugin->sendRequest(
-            QStringLiteral("collect"),
-            {{QStringLiteral("count"), 3}, {QStringLiteral("tag"), QStringLiteral("req%1").arg(i)}},
-            record(replies[i]));
+        const QString tag = QStringLiteral("req%1").arg(i);
+        ids.insert(plugin.sendRequest(QStringLiteral("defer"), {{QStringLiteral("tag"), tag}},
+                                      logTo(log, tag)));
     }
-    QVERIFY(ids[0] != ids[1] && ids[1] != ids[2] && ids[0] != ids[2]);
+    QCOMPARE(ids.size(), 3);
+    plugin.sendNotification(QStringLiteral("flush"), {});
 
-    QTRY_VERIFY_WITH_TIMEOUT(replies[0].done && replies[1].done && replies[2].done, kWaitMs);
-    for (int i = 0; i < 3; ++i) {
-        QVERIFY2(replies[i].error.isEmpty(), qPrintable(QString::fromUtf8(
-            QJsonDocument(replies[i].error).toJson(QJsonDocument::Compact))));
-        QCOMPARE(replies[i].result.toObject().value(QStringLiteral("tag")).toString(),
-                 QStringLiteral("req%1").arg(i));
+    QTRY_COMPARE(log.size(), 3);
+    for (const Reply &reply : std::as_const(log)) {
+        QVERIFY(reply.error.isEmpty());
+        QCOMPARE(reply.result.toObject().value(QStringLiteral("tag")).toString(), reply.request);
     }
+    log.clear();
 
-    // A plain echo afterwards still works and carries the params back.
-    Reply echo;
-    m_plugin->sendRequest(QStringLiteral("echo"), {{QStringLiteral("x"), 42}}, record(echo));
-    QTRY_VERIFY_WITH_TIMEOUT(echo.done, kWaitMs);
-    QVERIFY(echo.error.isEmpty());
-    QCOMPARE(echo.result.toObject()
-                 .value(QStringLiteral("echo"))
-                 .toObject()
-                 .value(QStringLiteral("x"))
-                 .toInt(),
-             42);
+    // A plain request afterwards still works and carries the params back.
+    const QJsonObject params{{QStringLiteral("x"), 42}};
+    plugin.sendRequest(QStringLiteral("echo"), params, logTo(log, QStringLiteral("echo")));
+    QTRY_COMPARE(log.size(), 1);
+    QVERIFY(log.at(0).error.isEmpty());
+    QCOMPARE(log.at(0).result.toObject(), params);
 
     // Unknown methods come back as an error object, not as a result.
-    Reply unknown;
-    m_plugin->sendRequest(QStringLiteral("nope"), {}, record(unknown));
-    QTRY_VERIFY_WITH_TIMEOUT(unknown.done, kWaitMs);
-    QCOMPARE(unknown.error.value(QStringLiteral("code")).toInt(), -32601);
+    plugin.sendRequest(QStringLiteral("nope"), {}, logTo(log, QStringLiteral("nope")));
+    QTRY_COMPARE(log.size(), 2);
+    QCOMPARE(log.at(1).request, QStringLiteral("nope"));
+    QCOMPARE(log.at(1).error.value(QStringLiteral("code")).toInt(), -32601);
 }
 
-void TstPluginProcess::notificationsFromPlugin()
+void TstPluginProcess::errorResponseReachesItsRequest()
 {
-    Reply reply;
-    m_plugin->sendRequest(QStringLiteral("notify"),
-                          {{QStringLiteral("method"), QStringLiteral("progress")},
-                           {QStringLiteral("params"),
-                            QJsonObject{{QStringLiteral("percent"), 50},
-                                        {QStringLiteral("label"), QStringLiteral("half")}}}},
-                          record(reply));
-    QTRY_VERIFY_WITH_TIMEOUT(reply.done, kWaitMs);
-    QCOMPARE(reply.result.toString(), QStringLiteral("ok"));
+    QList<Reply> log;
+    PluginProcess plugin(echoManifest());
+    QVERIFY(startAndWait(plugin));
 
-    // The notification is delivered as a notification (not as a request or a
-    // response) with its method and params, ahead of the response.
-    QCOMPARE(m_notifications->count(), 1);
-    const QList<QVariant> args = m_notifications->takeFirst();
-    QCOMPARE(args.at(0).toString(), QStringLiteral("progress"));
-    const QJsonObject params = args.at(1).toJsonObject();
-    QCOMPARE(params.value(QStringLiteral("percent")).toInt(), 50);
-    QCOMPARE(params.value(QStringLiteral("label")).toString(), QStringLiteral("half"));
+    plugin.sendRequest(QStringLiteral("fail"), {}, logTo(log, QStringLiteral("fail")));
+
+    QTRY_COMPARE(log.size(), 1);
+    QCOMPARE(log.at(0).error.value(QStringLiteral("code")).toInt(), -32001);
+    QCOMPARE(log.at(0).error.value(QStringLiteral("message")).toString(),
+             QStringLiteral("refused"));
 }
 
-void TstPluginProcess::pendingRequestsFailWhenProcessExits()
+void TstPluginProcess::responseWithUnknownIdIsIgnored()
 {
-    QSignalSpy stopped(m_plugin.get(), &PluginProcess::stopped);
+    QList<Reply> log;
+    PluginProcess plugin(echoManifest());
+    QVERIFY(startAndWait(plugin));
 
-    Reply hang1, hang2, die;
-    m_plugin->sendRequest(QStringLiteral("hang"), {}, record(hang1));
-    m_plugin->sendRequest(QStringLiteral("hang"), {}, record(hang2));
-    m_plugin->sendRequest(QStringLiteral("die"), {}, record(die));
-    QVERIFY(!hang1.done && !hang2.done && !die.done);
+    const QJsonObject params{{QStringLiteral("value"), 7}};
+    plugin.sendRequest(QStringLiteral("defer"), params, logTo(log, QStringLiteral("open")));
+    plugin.sendNotification(QStringLiteral("strayResponse"), {});
+    plugin.sendNotification(QStringLiteral("flush"), {});
 
-    QTRY_COMPARE_WITH_TIMEOUT(stopped.count(), 1, kWaitMs);
-    QVERIFY(!m_plugin->isRunning());
+    // The stray response arrives first and must not complete the open request.
+    QTRY_COMPARE(log.size(), 1);
+    QCOMPARE(log.at(0).result.toObject(), params);
+}
 
-    for (const Reply *r : {&hang1, &hang2, &die}) {
-        QVERIFY(r->done);
-        QVERIFY(r->result.isNull() || r->result.isUndefined());
-        QCOMPARE(r->error.value(QStringLiteral("code")).toInt(), -32099);
-        QVERIFY(!r->error.value(QStringLiteral("message")).toString().isEmpty());
+void TstPluginProcess::notificationsBothWays()
+{
+    PluginProcess plugin(echoManifest());
+    QSignalSpy notifications(&plugin, &PluginProcess::notificationReceived);
+    QSignalSpy requests(&plugin, &PluginProcess::requestReceived);
+    QVERIFY(startAndWait(plugin));
+
+    const QJsonObject params{{QStringLiteral("state"), QStringLiteral("idle")}};
+    plugin.sendNotification(QStringLiteral("announce"), params);
+
+    QTRY_COMPARE(notifications.size(), 1);
+    QCOMPARE(notifications.at(0).at(0).toString(), QStringLiteral("announced"));
+    QCOMPARE(notifications.at(0).at(1).toJsonObject(), params);
+    QCOMPARE(requests.size(), 0);
+}
+
+void TstPluginProcess::notificationArrivesBeforeTheResponse()
+{
+    QList<Reply> log;
+    PluginProcess plugin(echoManifest());
+    QSignalSpy notifications(&plugin, &PluginProcess::notificationReceived);
+    QVERIFY(startAndWait(plugin));
+
+    const QJsonObject params{{QStringLiteral("percent"), 50},
+                             {QStringLiteral("label"), QStringLiteral("half")}};
+    qsizetype notificationsAtReply = -1;
+    plugin.sendRequest(QStringLiteral("notify"),
+                       {{QStringLiteral("method"), QStringLiteral("progress")},
+                        {QStringLiteral("params"), params}},
+                       [&](const QJsonValue &result, const QJsonObject &error) {
+                           notificationsAtReply = notifications.size();
+                           log.append({QStringLiteral("notify"), result, error});
+                       });
+
+    QTRY_COMPARE(log.size(), 1);
+    QVERIFY(log.at(0).error.isEmpty());
+    QCOMPARE(log.at(0).result.toString(), QStringLiteral("ok"));
+    QCOMPARE(notificationsAtReply, 1);
+    QCOMPARE(notifications.size(), 1);
+    QCOMPARE(notifications.at(0).at(0).toString(), QStringLiteral("progress"));
+    QCOMPARE(notifications.at(0).at(1).toJsonObject(), params);
+}
+
+void TstPluginProcess::pluginRequestIsNotANotification()
+{
+    PluginProcess plugin(echoManifest());
+    QSignalSpy notifications(&plugin, &PluginProcess::notificationReceived);
+    QSignalSpy requests(&plugin, &PluginProcess::requestReceived);
+    QVERIFY(startAndWait(plugin));
+
+    plugin.sendNotification(QStringLiteral("askHost"), {});
+    QTRY_COMPARE(requests.size(), 1);
+    QCOMPARE(notifications.size(), 0);
+    const QJsonObject request = requests.at(0).at(0).toJsonObject();
+    QCOMPARE(request.value(QStringLiteral("method")).toString(), QStringLiteral("host.question"));
+
+    plugin.respond(request.value(QStringLiteral("id")), QStringLiteral("yes"));
+    QTRY_COMPARE(notifications.size(), 1);
+    QCOMPARE(notifications.at(0).at(0).toString(), QStringLiteral("answered"));
+    const QJsonObject answer = notifications.at(0).at(1).toJsonObject();
+    QCOMPARE(answer.value(QStringLiteral("id")).toString(), QStringLiteral("q-1"));
+    QCOMPARE(answer.value(QStringLiteral("result")).toString(), QStringLiteral("yes"));
+}
+
+void TstPluginProcess::pendingRequestsFailOnExit_data()
+{
+    QTest::addColumn<QString>("ending");
+
+    QTest::newRow("normal exit") << QStringLiteral("exit");
+    QTest::newRow("crash") << QStringLiteral("crash");
+}
+
+void TstPluginProcess::pendingRequestsFailOnExit()
+{
+    QFETCH(QString, ending);
+    QList<Reply> log;
+    PluginProcess plugin(echoManifest());
+    QSignalSpy stopped(&plugin, &PluginProcess::stopped);
+    QVERIFY(startAndWait(plugin));
+
+    plugin.sendRequest(QStringLiteral("echo"), {}, logTo(log, QStringLiteral("answered")));
+    QTRY_COMPARE(log.size(), 1);
+    log.clear();
+
+    plugin.sendRequest(QStringLiteral("defer"), {}, logTo(log, QStringLiteral("a")));
+    plugin.sendRequest(QStringLiteral("defer"), {}, logTo(log, QStringLiteral("b")));
+    plugin.sendNotification(ending, {});
+
+    QTRY_COMPARE(stopped.size(), 1);
+    QVERIFY(!plugin.isRunning());
+    // Both open requests fail exactly once; the answered one is not called again.
+    QCOMPARE(log.size(), 2);
+    QStringList failed;
+    for (const Reply &reply : std::as_const(log)) {
+        failed.append(reply.request);
+        QVERIFY(reply.result.isNull());
+        QCOMPARE(reply.error.value(QStringLiteral("code")).toInt(), -32099);
+        QVERIFY(!reply.error.value(QStringLiteral("message")).toString().isEmpty());
     }
-
-    // stopped() is emitted once, not once per failed request.
-    QCOMPARE(stopped.count(), 1);
+    failed.sort();
+    QCOMPARE(failed, QStringList({QStringLiteral("a"), QStringLiteral("b")}));
 }
 
-void TstPluginProcess::partialLinesAreBuffered()
+void TstPluginProcess::requestThatEndsThePluginFailsToo()
 {
-    // A plain-ASCII + multi-byte payload, written in 7 pieces that cut through
-    // the JSON text and through UTF-8 sequences; only the last piece has the '\n'.
-    QString text;
-    for (int i = 0; i < 6; ++i)
-        text += QStringLiteral("héllo wörld ✓ ");
+    QList<Reply> log;
+    PluginProcess plugin(echoManifest());
+    QSignalSpy stopped(&plugin, &PluginProcess::stopped);
+    QVERIFY(startAndWait(plugin));
 
+    plugin.sendRequest(QStringLiteral("defer"), {}, logTo(log, QStringLiteral("a")));
+    plugin.sendRequest(QStringLiteral("defer"), {}, logTo(log, QStringLiteral("b")));
+    plugin.sendRequest(QStringLiteral("exit"), {}, logTo(log, QStringLiteral("exit")));
+    QCOMPARE(log.size(), 0);
+
+    QTRY_COMPARE(stopped.size(), 1);
+    QVERIFY(!plugin.isRunning());
+    QCOMPARE(log.size(), 3);
+    for (const Reply &reply : std::as_const(log)) {
+        QVERIFY(reply.result.isNull());
+        QCOMPARE(reply.error.value(QStringLiteral("code")).toInt(), -32099);
+        QVERIFY(!reply.error.value(QStringLiteral("message")).toString().isEmpty());
+    }
+}
+
+void TstPluginProcess::failedStartReportsStopped()
+{
+    PluginManifest manifest = echoManifest();
+    manifest.command = {QStringLiteral(FIXTURES_DIR "/does-not-exist")};
+    PluginProcess plugin(manifest);
+    QSignalSpy stopped(&plugin, &PluginProcess::stopped);
+
+    plugin.start();
+
+    QTRY_COMPARE(stopped.size(), 1);
+    QVERIFY(!plugin.isRunning());
+}
+
+void TstPluginProcess::partialLineIsBuffered()
+{
+    QList<Reply> log;
+    PluginProcess plugin(echoManifest());
+    QSignalSpy notifications(&plugin, &PluginProcess::notificationReceived);
+    QVERIFY(startAndWait(plugin));
+
+    const QJsonObject params{{QStringLiteral("text"), QStringLiteral("grün")}};
+    plugin.sendRequest(QStringLiteral("defer"), params, logTo(log, QStringLiteral("split")));
+    plugin.sendNotification(QStringLiteral("splitStart"), {});
+
+    // The marker shares a write with the start of the response, so the
+    // fragment has been read by now and must wait for the rest of its line.
+    QTRY_COMPARE(notifications.size(), 1);
+    QCOMPARE(notifications.at(0).at(0).toString(), QStringLiteral("marker"));
+    QCOMPARE(log.size(), 0);
+
+    plugin.sendNotification(QStringLiteral("splitEnd"), {});
+    QTRY_COMPARE(log.size(), 1);
+    QCOMPARE(log.at(0).result.toObject(), params);
+    QVERIFY(log.at(0).error.isEmpty());
+}
+
+void TstPluginProcess::lineInManyPiecesKeepsTheStreamInSync()
+{
     // A torn line would be parsed as invalid JSON and logged as a warning.
     QTest::failOnWarning(QRegularExpression(QStringLiteral("invalid JSON-RPC line")));
 
-    Reply reply;
-    m_plugin->sendRequest(QStringLiteral("chunked"),
-                          {{QStringLiteral("text"), text}, {QStringLiteral("chunks"), 7}},
-                          record(reply));
-    QTRY_VERIFY_WITH_TIMEOUT(reply.done, kWaitMs);
-    QVERIFY(reply.error.isEmpty());
-    QCOMPARE(reply.result.toObject().value(QStringLiteral("text")).toString(), text);
+    QList<Reply> log;
+    PluginProcess plugin(echoManifest());
+    QVERIFY(startAndWait(plugin));
 
-    // The reassembled stream stays in sync: the next message is parsed normally.
-    Reply echo;
-    m_plugin->sendRequest(QStringLiteral("echo"), {{QStringLiteral("after"), true}}, record(echo));
-    QTRY_VERIFY_WITH_TIMEOUT(echo.done, kWaitMs);
-    QVERIFY(echo.error.isEmpty());
+    // Seven pieces cut through the JSON text and through multi-byte characters.
+    const QString text = QStringLiteral("héllo wörld ✓ ").repeated(6);
+    plugin.sendRequest(QStringLiteral("chunked"),
+                       {{QStringLiteral("text"), text}, {QStringLiteral("chunks"), 7}},
+                       logTo(log, QStringLiteral("chunked")));
+    QTRY_COMPARE(log.size(), 1);
+    QVERIFY(log.at(0).error.isEmpty());
+    QCOMPARE(log.at(0).result.toObject().value(QStringLiteral("text")).toString(), text);
+
+    // The next message is parsed normally.
+    const QJsonObject params{{QStringLiteral("after"), true}};
+    plugin.sendRequest(QStringLiteral("echo"), params, logTo(log, QStringLiteral("echo")));
+    QTRY_COMPARE(log.size(), 2);
+    QVERIFY(log.at(1).error.isEmpty());
+    QCOMPARE(log.at(1).result.toObject(), params);
 }
 
 QTEST_GUILESS_MAIN(TstPluginProcess)

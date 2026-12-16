@@ -4,7 +4,10 @@
 #include <QMainWindow>
 #include <QPointer>
 
+#include "plugins/EditApproval.h"
 #include "plugins/HostServices.h"
+
+struct LspLocation;
 
 class QAction;
 class QComboBox;
@@ -16,15 +19,18 @@ class QTabWidget;
 class QToolButton;
 class AssistantDock;
 class CommandPalette;
+class DiffPreview;
 class EditorWidget;
 class FileTreeDock;
 class FindBar;
 class FindInFilesDock;
+class LanguageFeatures;
+class LocationsPanel;
 class PluginHost;
 class PluginProcess;
 class WelcomeWidget;
 
-class MainWindow : public QMainWindow, public HostServices {
+class MainWindow : public QMainWindow, public HostServices, private EditBuffers {
     Q_OBJECT
 
 public:
@@ -94,13 +100,25 @@ private slots:
     void updatePathLabel();
 
 private:
+    // EditBuffers (changes the user has accepted)
+    std::optional<QString> bufferText(const QString &absolutePath) const override;
+    bool applyEdit(const AcceptedEdit &edit) override;
+    // The tab of a project file given by its canonical path, or nullptr.
+    EditorWidget *editorForFile(const QString &absolutePath) const;
+
     QString tabTitle(const EditorWidget *editor) const;
     void refreshTabTitles();
 
     EditorWidget *currentEditor() const;
     EditorWidget *addEditorTab(const QString &path = {});
+    void insertEditorTab(EditorWidget *editor); // wires it up and selects it
     bool maybeSave(EditorWidget *editor);
     void rebuildPluginsMenu();
+    // Hands the project folder to every part that works on it.
+    void setProjectRoot(const QString &root);
+    // Shows a place a language server has named, in its tab or a new one.
+    void openLocation(const LspLocation &location);
+    void updateCodeActions();
     void saveSession();
     void recordRecent(const QString &key, const QString &path);
     void rebuildRecentMenus();
@@ -159,6 +177,11 @@ private:
     CommandPalette *m_commandPalette = nullptr;
     PluginHost *m_pluginHost;
     AssistantDock *m_assistant;
+    EditApproval *m_editApproval; // suggested changes waiting for the user
+    DiffPreview *m_diffPreview = nullptr;
+    LanguageFeatures *m_languageFeatures;
+    LocationsPanel *m_locations = nullptr; // references
+    QList<QAction *> m_codeActions;        // need a language server
     QMenu *m_pluginsMenu = nullptr;
     QMenu *m_recentFilesMenu = nullptr;
     QMenu *m_recentFoldersMenu = nullptr;

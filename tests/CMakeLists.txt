@@ -10,25 +10,35 @@ function(aiditor_test name)
 endfunction()
 
 aiditor_test(tst_manifest)
+target_compile_definitions(tst_manifest PRIVATE
+    AIDITOR_PLUGINS="${CMAKE_CURRENT_SOURCE_DIR}/../plugins")
 aiditor_test(tst_encoding)
 aiditor_test(tst_search)
 aiditor_test(tst_findinfiles)
 aiditor_test(tst_settings)
+aiditor_test(tst_pathconfinement)
+aiditor_test(tst_pluginhost)
+target_compile_definitions(tst_pluginhost PRIVATE
+    AIDITOR_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+aiditor_test(tst_editapproval)
+aiditor_test(tst_diffpreview)
 aiditor_test(bench_editor)
+aiditor_test(tst_treesitter)
+aiditor_test(tst_editorsyntax)
+aiditor_test(tst_codemarks)
 
-# Spawns tests/fixtures/echo_plugin.py (python3); skips itself without python3.
-aiditor_test(tst_pluginprocess)
-target_compile_definitions(tst_pluginprocess PRIVATE
-    ECHO_PLUGIN_PATH="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/echo_plugin.py")
-
-# Python unittest for plugins/codeclaude/main.py; skipped (not registered)
-# when no Python 3 interpreter is available.
+# Tests that need a Python 3 interpreter: the app itself builds without one.
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
+    foreach(name tst_pluginprocess tst_lspclient tst_languagefeatures tst_structuredcontext)
+        aiditor_test(${name})
+        target_compile_definitions(${name} PRIVATE
+            PYTHON3_EXECUTABLE="${Python3_EXECUTABLE}"
+            FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+    endforeach()
+
     add_test(NAME tst_codeclaude
-        COMMAND ${Python3_EXECUTABLE} -m unittest discover
-                -s ${CMAKE_CURRENT_SOURCE_DIR} -p test_codeclaude.py -v)
-    set_tests_properties(tst_codeclaude PROPERTIES ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
+        COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/test_codeclaude.py -v)
 else()
-    message(STATUS "Python3 not found: tst_codeclaude is not registered")
+    message(WARNING "Python 3 not found: tst_pluginprocess, tst_lspclient, tst_languagefeatures, tst_structuredcontext and tst_codeclaude are not registered")
 endif()

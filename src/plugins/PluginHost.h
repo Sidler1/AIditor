@@ -3,7 +3,16 @@
 #include <QHash>
 #include <QList>
 #include <QObject>
+#include <QSet>
+#include <QThreadPool>
 
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <utility>
+
+#include "AssistantTools.h"
 #include "PluginManifest.h"
 
 class QWidget;
@@ -11,7 +20,8 @@ class HostServices;
 class PluginProcess;
 
 // Discovers plugins, manages their lifecycle, and answers their JSON-RPC
-// requests subject to manifest permissions the user approved.
+// requests subject to the rights the user confirmed. A plugin cannot change
+// them: no method does, and a changed manifest is asked about again.
 class PluginHost : public QObject {
     Q_OBJECT
 
@@ -38,7 +48,8 @@ public:
         return m_running.value(id);
     }
 
-    // Prompts the user to approve manifest permissions on first start.
+    // Asks the user to confirm the manifest's rights on the first start and
+    // whenever it asks for more (PermissionDialog). False if they decline.
     // A successful start marks the plugin enabled (persisted); stopPlugin
     // marks it disabled. startEnabledPlugins restores the set on launch.
     bool startPlugin(const QString &id, QWidget *dialogParent);
@@ -51,16 +62,84 @@ public:
     // need a restart to *access* the new folder — but it must at least know.
     void notifyProjectChanged(const QString &projectRoot);
 
+    // assistant.toolCall (docs/design/ai-actions-and-memory.md §4.5) is the API
+    // an assistant plugin reads the project and suggests changes with. It works
+    // only between beginRun and endRun, only for the plugin of the run, and only
+    // for the tools named here. False if the plugin is not running or the run id
+    // is empty or in use. Stopping the plugin or changing the project ends its
+    // runs; calls that are still open are then answered with an error.
+    bool beginRun(const QString &pluginId, const QString &runId, const QStringList &tools);
+    void endRun(const QString &runId);
+
+    // Decides about memory suggestions and returns the answer for the model.
+    // Called in the UI thread; the run does not wait for the user, so it must
+    // return at once. Without a handler every suggestion gets "memory_off".
+    using MemoryHandler = std::function<ToolResult(const MemoryProposal &proposal)>;
+    void setMemoryHandler(MemoryHandler handler)
+    {
+        m_memoryHandler = std::move(handler);
+    }
+
+    // For the receiver of editProposed, during the signal: takes over the answer
+    // to the tool call, so that it can compare the change with the file first.
+    // The call stays open until the returned function is called, in the UI
+    // thread; after the end of the run that does nothing. If nobody takes it,
+    // the plugin is told at once that the change was suggested.
+    using EditAnswer = std::function<void(const ToolResult &result)>;
+    EditAnswer takeEditAnswer()
+    {
+        return std::exchange(m_editAnswer, {});
+    }
+
 signals:
+    // An assistant suggests a change. The host never applies it: the receiver
+    // shows the review and writes only what the user accepts. While nobody is
+    // connected, the plugin is told that the change was not suggested.
+    void editProposed(const EditProposal &proposal);
     void pluginStarted(PluginProcess *plugin);
     void pluginStopped(PluginProcess *plugin);
 
 private:
+    struct ToolCall {
+        std::optional<ToolResult> result; // empty while the call is being worked on
+        QList<QJsonValue> waiting;        // ids of the requests to answer
+    };
+    struct Run {
+        QString pluginId;
+        QString projectRoot;
+        QStringList tools;
+        QHash<QString, ToolCall> calls; // by the plugin's call id
+        QSet<QString> editedFiles;
+        qint64 newTextBytes = 0;
+        bool outsideContentSeen = false;
+        // Shared with the worker, which may outlive the run.
+        std::shared_ptr<std::atomic_bool> ended = std::make_shared<std::atomic_bool>(false);
+    };
+
     void handleRequest(PluginProcess *plugin, const QJsonObject &message);
-    bool ensurePermissions(const PluginManifest &manifest, QWidget *dialogParent);
-    static QString describePermission(const QString &permission);
+    void handleToolCall(PluginProcess *plugin, const QJsonValue &id, const QJsonObject &params);
+    void finishToolCall(const QString &runId, const QString &callId, const ToolOutcome &outcome);
+    void answerToolCall(const QString &runId, const QString &callId, const ToolResult &result);
+    // Nothing if the receiver has taken over the answer.
+    std::optional<ToolResult> deliverEdit(const QString &runId, const QString &callId,
+                                          EditProposal proposal);
+    ToolResult deliverMemory(const QString &runId, MemoryProposal proposal);
+    void endRunsOf(const QString &pluginId);
+    // The manifest's rights if the user confirmed all of them, now or earlier.
+    static std::optional<QStringList> confirmedRights(const PluginManifest &manifest,
+                                                      QWidget *dialogParent);
+    // Answers the request with an error unless the user confirmed the right.
+    bool checkRight(PluginProcess *plugin, const QJsonValue &id, const QString &permission) const;
 
     HostServices *m_services;
     QList<PluginManifest> m_manifests;
     QHash<QString, PluginProcess *> m_running;
+    // What the user confirmed when the plugin started. Requests are checked
+    // against this and never against the manifest.
+    QHash<const PluginProcess *, QStringList> m_confirmed;
+    QHash<QString, Run> m_runs;
+    MemoryHandler m_memoryHandler;
+    EditAnswer m_editAnswer; // only set while editProposed is emitted
+    // One thread, so that calls are handled in the order they arrive.
+    QThreadPool m_toolPool;
 };
