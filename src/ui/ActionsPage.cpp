@@ -36,6 +36,7 @@ namespace {
 constexpr int kPreviewDelayMs = 200;
 constexpr int kOriginWidth = 92;
 
+const QString kDescription = QStringLiteral("description");
 const QString kNeeds = QStringLiteral("needs");
 const QString kContext = QStringLiteral("context");
 const QString kNothing = QStringLiteral("nothing");
@@ -321,7 +322,7 @@ QWidget *ActionsPage::createForm()
     };
 
     lineEdit(QStringLiteral("title"), tr("Title:"));
-    lineEdit(QStringLiteral("description"), tr("Description:"));
+    lineEdit(kDescription, tr("Description:"));
 
     m_template = new QPlainTextEdit(m_formRows);
     m_template->setTabChangesFocus(true);
@@ -472,7 +473,7 @@ void ActionsPage::addField(QGridLayout *form, const QString &name, const QString
     caption->setMinimumHeight(origin->sizeHint().height()); // in line with the first text line
     form->addWidget(caption, row, 0, Qt::AlignTop);
     form->addWidget(origin, row, 2, Qt::AlignTop);
-    if (editor == m_template) { // below, in the full width
+    if (editor == m_template || name == kDescription) { // below, in the full width
         form->addWidget(editor, row + 1, 0, 1, 3);
         form->addWidget(problem, row + 2, 0, 1, 3);
     } else {

@@ -479,6 +479,17 @@ private slots:
                     .startsWith("Explain the open file (context ctx-1) from \"main.py\"."));
     }
 
+    // The descriptions of the built-in actions are too long for a field beside its label.
+    void descriptionHasTheFullWidth()
+    {
+        openSettings();
+        select("Document");
+        const auto *description = child<QLineEdit>("actionField_description");
+        QCOMPARE(description->text(),
+                 "Add documentation comments to the selection or the open file.");
+        QCOMPARE(description->width(), templateText()->width());
+    }
+
     // Export and import -----------------------------------------------------
 
     void exportAndImport()
