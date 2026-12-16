@@ -865,15 +865,21 @@ void TstMemoryModes::realSandboxHidesMemoryAndSettings()
     const QString settings = m_environment.filePath("config/AIditor/settings.conf");
     writeFile(notes, "secret");
     writeFile(settings, "secret");
+    // In the same granted folder, but not hidden. Without it the test would also
+    // pass if the plugin never started.
+    const QString visible = m_environment.filePath("visible.txt");
+    writeFile(visible, "visible");
     PluginManifest manifest = PluginManifest::fromFile(pluginFolder() + "/plugin.json");
-    manifest.command = {"/bin/sh", "-c",
-                        QStringLiteral("cat '%1' '%2'; echo changed > '%1'; echo changed > '%2'")
-                            .arg(notes, settings)};
+    manifest.command = {
+        "/bin/sh", "-c",
+        QStringLiteral("cat '%1' '%2' '%3'; echo changed > '%1'; echo changed > '%2'")
+            .arg(notes, settings, visible)};
     QStringList args = PluginSandbox::wrap(manifest, m_root, {m_environment.path()});
     QProcess plugin;
+    plugin.setProcessChannelMode(QProcess::ForwardedErrorChannel);
     plugin.start(args.takeFirst(), args);
     QVERIFY(plugin.waitForFinished());
-    QCOMPARE(plugin.readAllStandardOutput(), QByteArray());
+    QCOMPARE(plugin.readAllStandardOutput(), "visible");
     for (const QString &path : {notes, settings}) {
         QFile file(path);
         QVERIFY(file.open(QIODevice::ReadOnly));
