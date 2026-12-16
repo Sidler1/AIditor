@@ -4,7 +4,7 @@
 #include <QMainWindow>
 #include <QPointer>
 
-#include "ai/TemplateRenderer.h"
+#include "ai/PackageBuilder.h"
 #include "plugins/EditApproval.h"
 #include "plugins/HostServices.h"
 
@@ -123,6 +123,8 @@ private:
     void showCommandPalette();
     // What the placeholders of an AI action refer to now.
     TemplateContext templateContext() const;
+    // What a run of the action with this input gets to see.
+    PackageInput packageInput(const Action &action, const QString &input) const;
     // Puts the instruction of an AI action into the assistant's input. The user sends it.
     void startAiAction(const Action &action);
     void updateAiAvailability();

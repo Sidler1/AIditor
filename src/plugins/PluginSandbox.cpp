@@ -9,6 +9,19 @@
 
 namespace {
 const QString kExtraPathsKey = QStringLiteral("sandbox/extraPaths");
+
+// Whether path is the folder or lies in it.
+bool isWithin(const QString &path, const QString &folder)
+{
+    const auto canonical = [](const QString &name) {
+        const QString resolved = QFileInfo(name).canonicalFilePath();
+        return resolved.isEmpty() ? QDir::cleanPath(name) : resolved;
+    };
+    const QString inner = canonical(path);
+    const QString outer = canonical(folder);
+    return inner == outer || outer == QLatin1String("/") ||
+           inner.startsWith(outer + QLatin1Char('/'));
+}
 } // namespace
 
 bool PluginSandbox::available()
@@ -111,19 +124,36 @@ QStringList PluginSandbox::wrap(const PluginManifest &manifest, const QString &p
     // Empty home; explicitly granted paths are mounted back in below.
     args << QStringLiteral("--tmpfs") << QDir::homePath();
 
-    // Project first: if the plugin directory lies inside the project, the
-    // later read-only bind must win.
-    if (!projectRoot.isEmpty())
-        args << QStringLiteral("--bind") << projectRoot << projectRoot;
-    args << QStringLiteral("--ro-bind") << manifest.directory << manifest.directory;
-
-    const QStringList granted = manifest.sandboxPaths + extraPaths;
-    for (const QString &entry : granted) {
+    // A plugin of the assistant protocol only suggests changes, so it can read
+    // the project at most. A later mount wins: no granted path may open more.
+    const bool limited = manifest.assistant && !projectRoot.isEmpty();
+    const bool readsProject = manifest.assistant && manifest.assistant->readsProject;
+    QStringList granted;
+    for (const QString &entry : manifest.sandboxPaths + extraPaths) {
         bool readOnly = false;
         const QString path = expandPath(entry, &readOnly);
-        args << (readOnly ? QStringLiteral("--ro-bind-try") : QStringLiteral("--bind-try")) << path
-             << path;
+        if (limited && isWithin(path, projectRoot)) {
+            if (!readsProject)
+                continue;
+            readOnly = true;
+        }
+        const QStringList mount{
+            readOnly ? QStringLiteral("--ro-bind-try") : QStringLiteral("--bind-try"), path, path};
+        if (limited && isWithin(projectRoot, path))
+            args << mount;
+        else
+            granted << mount;
     }
+
+    // Project first: if the plugin directory lies inside the project, the
+    // later read-only bind must win.
+    if (limited && !readsProject)
+        args << QStringLiteral("--tmpfs") << projectRoot;
+    else if (!projectRoot.isEmpty())
+        args << (limited ? QStringLiteral("--ro-bind") : QStringLiteral("--bind")) << projectRoot
+             << projectRoot;
+    args << QStringLiteral("--ro-bind") << manifest.directory << manifest.directory;
+    args << granted;
 
     args << QStringLiteral("--chdir") << manifest.directory;
     args << manifest.command;

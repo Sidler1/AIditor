@@ -45,6 +45,8 @@ private slots:
     void refusesRights();
     void refusesUnreadableFile();
     void onlyNetworkRightOpensSandbox();
+    void assistantOnlyReadsTheProject();
+    void grantedPathsDoNotOpenTheProject();
     void codeclaudeManifest();
 };
 
@@ -84,6 +86,10 @@ void TstManifest::acceptsRights_data()
     QTest::newRow("assistant")
         << R"("permissions": ["assistant.context", "assistant.edit", "assistant.memory"])"
         << QStringList{"assistant.context", "assistant.edit", "assistant.memory"};
+    QTest::newRow("assistant without project")
+        << R"("assistant": {"protocol": 1, "tools": true, "conversations": true})" << QStringList{};
+    QTest::newRow("assistant that reads the project")
+        << R"("assistant": {"protocol": 1, "workspace": "read"})" << QStringList{"workspace:read"};
     QTest::newRow("editor") << R"("permissions": ["editor.read", "editor.write", "ui"])"
                             << QStringList{"editor.read", "editor.write", "ui"};
     QTest::newRow("repeated") << R"("permissions": ["ui", "ui"])" << QStringList{"ui"};
@@ -179,6 +185,13 @@ void TstManifest::refusesRights_data()
             << QStringLiteral(R"("network": {"hosts": ["example.org", "%1"]})").arg(host);
     }
 
+    for (const char *assistant :
+         {"true", "{}", R"({"protocol": 2})", R"({"protocol": "1"})",
+          R"({"protocol": 1, "workspace": "write"})", R"({"protocol": 1, "workspace": true})",
+          R"({"protocol": 1, "tools": "yes"})"}) {
+        QTest::addRow("assistant %s", assistant)
+            << QStringLiteral(R"("assistant": %1)").arg(QLatin1String(assistant));
+    }
     QTest::newRow("assistant protocol: all hosts")
         << R"("assistant": {"protocol": 1}, "network": true)";
     QTest::newRow("assistant protocol: editor.read")
@@ -215,6 +228,59 @@ void TstManifest::onlyNetworkRightOpensSandbox()
     QVERIFY(arguments(QStringLiteral(R"("network": true)")).contains(share));
 }
 
+namespace {
+
+// The way bwrap mounts this path, e.g. "--ro-bind"; the last mount wins.
+QString mountOf(const QStringList &arguments, const QString &path)
+{
+    const qsizetype last = arguments.lastIndexOf(path);
+    for (qsizetype i = last; i >= 0; --i) {
+        if (arguments.at(i).startsWith(QLatin1String("--")))
+            return arguments.at(i);
+    }
+    return {};
+}
+
+} // namespace
+
+void TstManifest::assistantOnlyReadsTheProject()
+{
+    const QString root = QStringLiteral("/home/x/project");
+    const auto mount = [&root](const QString &members) {
+        return mountOf(PluginSandbox::wrap(parse(members), root, {}), root);
+    };
+    QCOMPARE(mount(R"("assistant": {"protocol": 1, "workspace": "read"})"), "--ro-bind");
+    QCOMPARE(mount(R"("assistant": {"protocol": 1})"), "--tmpfs"); // hidden
+    QCOMPARE(mount(QString()), "--bind"); // a plugin without the object works as before
+}
+
+void TstManifest::grantedPathsDoNotOpenTheProject()
+{
+    const QString parent = QStringLiteral("/home/x");
+    const QString root = QStringLiteral("/home/x/project");
+    const QString inside = QStringLiteral("/home/x/project/src");
+    const QString elsewhere = QStringLiteral("/home/xy");
+    const auto wrap = [&](const QString &workspace) {
+        return PluginSandbox::wrap(
+            parse(QStringLiteral(R"("assistant": {"protocol": 1, "workspace": "%1"})")
+                      .arg(workspace)),
+            root, {parent, root, inside, elsewhere});
+    };
+
+    QStringList arguments = wrap(QStringLiteral("read"));
+    QCOMPARE(mountOf(arguments, parent), "--bind-try");
+    QVERIFY(arguments.lastIndexOf(parent) < arguments.lastIndexOf(root)); // the project wins
+    QCOMPARE(mountOf(arguments, root), "--ro-bind");
+    QCOMPARE(mountOf(arguments, inside), "--ro-bind-try");
+    QCOMPARE(mountOf(arguments, elsewhere), "--bind-try");
+
+    arguments = wrap(QStringLiteral("none"));
+    QVERIFY(arguments.lastIndexOf(parent) < arguments.lastIndexOf(root));
+    QCOMPARE(mountOf(arguments, root), "--tmpfs");
+    QVERIFY(!arguments.contains(inside));
+    QCOMPARE(mountOf(arguments, elsewhere), "--bind-try");
+}
+
 void TstManifest::codeclaudeManifest()
 {
     const PluginManifest manifest =
@@ -223,7 +289,9 @@ void TstManifest::codeclaudeManifest()
     QVERIFY(manifest.isValid());
     QVERIFY(!manifest.allHosts);
     QCOMPARE(manifest.networkHosts, QStringList{QStringLiteral("api.anthropic.com:443")});
-    QCOMPARE(manifest.permissions, QStringList{QStringLiteral("editor.read")});
+    QCOMPARE(manifest.permissions,
+             QStringList({"assistant.context", "assistant.edit", "assistant.memory"}));
+    QVERIFY(manifest.assistant && manifest.assistant->readsProject && manifest.assistant->tools);
 }
 
 QTEST_GUILESS_MAIN(TstManifest)

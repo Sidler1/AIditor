@@ -58,6 +58,11 @@ void ActionCommands::reload()
     });
 }
 
+std::optional<Action> ActionCommands::action(const QString &id) const
+{
+    return m_registry ? m_registry->action(id) : std::nullopt;
+}
+
 QList<Action> ActionCommands::usableActions(Action::Menu menu) const
 {
     QList<Action> actions;

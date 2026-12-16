@@ -14,6 +14,7 @@
 
 #include "AssistantTools.h"
 #include "PluginManifest.h"
+#include "ai/PackageBuilder.h"
 
 class QWidget;
 class HostServices;
@@ -62,13 +63,31 @@ public:
     // need a restart to *access* the new folder — but it must at least know.
     void notifyProjectChanged(const QString &projectRoot);
 
+    // What a running plugin can do in a run: its manifest, limited to what the
+    // user confirmed.
+    RunRights runRights(const QString &pluginId) const;
+
+    // Sends a package as "assistant.run" and offers its tools until the plugin
+    // answers, stops or the run is cancelled. Returns the id of the request, which
+    // "assistant.delta" names in "for"; nullopt if the plugin is not running, does
+    // not take packages or may not receive context. onFinished gets the answer
+    // once, with a non-empty error if it failed.
+    using RunHandler = std::function<void(const QJsonValue &result, const QJsonObject &error)>;
+    std::optional<qint64> startRun(const QString &pluginId, const RunPackage &package,
+                                   RunHandler onFinished);
+    // Ends the run at once and tells the plugin, which then answers the request
+    // with the error "cancelled". Also works if another project has ended the run.
+    void cancelRun(const QString &pluginId, const QString &runId);
+
     // assistant.toolCall (docs/design/ai-actions-and-memory.md §4.5) is the API
     // an assistant plugin reads the project and suggests changes with. It works
     // only between beginRun and endRun, only for the plugin of the run, and only
     // for the tools named here. False if the plugin is not running or the run id
     // is empty or in use. Stopping the plugin or changing the project ends its
-    // runs; calls that are still open are then answered with an error.
-    bool beginRun(const QString &pluginId, const QString &runId, const QStringList &tools);
+    // runs; calls that are still open are then answered with an error. If editFile
+    // is set, propose_edit is refused for every other file.
+    bool beginRun(const QString &pluginId, const QString &runId, const QStringList &tools,
+                  const std::optional<QString> &editFile = std::nullopt);
     void endRun(const QString &runId);
 
     // Decides about memory suggestions and returns the answer for the model.
@@ -108,6 +127,7 @@ private:
         QString pluginId;
         QString projectRoot;
         QStringList tools;
+        std::optional<QString> editFile; // canonical; empty if it cannot be changed
         QHash<QString, ToolCall> calls; // by the plugin's call id
         QSet<QString> editedFiles;
         qint64 newTextBytes = 0;

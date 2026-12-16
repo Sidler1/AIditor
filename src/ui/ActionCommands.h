@@ -27,6 +27,9 @@ public:
     // Reads the actions again. Until then the old entries stay.
     void reload();
 
+    // Only if the actions have been read and this one can be used.
+    std::optional<Action> action(const QString &id) const;
+
     // Appends the submenu "Assistant", if there are entries for it.
     void addSubmenu(QMenu *menu, bool hasFile, bool hasSelection);
     // They belong to this object and are valid until the next call.

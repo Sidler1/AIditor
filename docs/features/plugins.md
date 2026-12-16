@@ -7,12 +7,9 @@ per line, on stdin and stdout.
 | Topic | Page |
 |---|---|
 | Methods, errors, limits and paths | this page |
+| What the core puts into a package | [AI actions](ai-actions.md#package) |
 | Rights in `plugin.json`, network, the dialog | [Plugin rights](plugin-permissions.md) |
 | Diff and approval of suggested changes | [Suggested changes](suggested-changes.md) |
-
-**Not reachable yet:** `assistant.toolCall` works only within a run, and nothing
-in the app starts one so far (`PluginHost::beginRun`). Until then a plugin gets
-`-32010` for every well-formed call. `editor.*` and `ui.message` work.
 
 ## Methods
 
@@ -33,9 +30,73 @@ Notifications from the host to the plugin:
 |---|---|---|
 | `host.initialize` | The process has started | `hostVersion`, `projectRoot`, `permissions` |
 | `host.projectChanged` | The user opens another folder | `projectRoot` |
+| `assistant.setModel` | The user picks a model | `model` |
+| `assistant.newSession` | The user starts a new conversation | none |
+| `assistant.cancel` | The user presses Stop | `run`; none for `assistant.prompt` |
 
 The sandbox keeps the folder it was started with, so the plugin needs a restart
 to reach the files of a new project itself.
+
+### Assistant plugins
+
+A plugin with the capability `assistant` appears in the assistant panel. The core
+owns wording, context, memory and tools. The plugin is transport only: it sends a
+finished package to its vendor and streams the answer back. A new vendor needs a
+new plugin and no change in the core. `plugins/codeclaude` (the `claude` CLI) and
+`tests/fixtures/plaintransport` (about 50 lines) are two examples.
+
+```json
+"assistant": { "protocol": 1, "workspace": "read", "tools": true }
+```
+
+| Field | Meaning |
+|---|---|
+| `protocol` | Must be `1` |
+| `workspace` | `read`: the sandbox mounts the project read-only. `none` (default): not at all. |
+| `tools` | The plugin can carry tool calls. Without it no tool is offered. Default `false`. |
+
+`conversations`, `ownTools`, `ownMemory` and `ownInstructions` from the
+[design](../design/ai-actions-and-memory.md#42-manifest) are allowed but not used yet.
+A plugin without the `assistant` object gets the request `assistant.prompt` with
+the typed `text` only, and no tools.
+
+### assistant.run
+
+The host sends this request. The plugin needs the right `assistant.context` for it.
+
+| Field | Content |
+|---|---|
+| `protocol`, `run`, `conversation`, `action` | Version, ids and title of the run |
+| `model` | Picked by the user; missing if the plugin decides |
+| `instruction` | `system` for the system channel and `task` |
+| `memory` | `included`, `omitted`, `text` |
+| `context` | A list of items, each with `kind`, `path`, `lines` and the framed `text` |
+| `tools` | The allowed tools, each with `name`, `description` and `inputSchema` |
+| `output`, `limits` | Expected form of the answer, highest number of tool calls |
+
+What the plugin does with it:
+
+1. Pass `instruction.system` on as the system prompt.
+2. Join `memory.text` (if `included`), each `context[].text` and `instruction.task`
+   with one empty line each, in this order. That is the user message. Add nothing.
+3. Offer `tools` to the model. Send each call as `assistant.toolCall`.
+4. Stream the answer with the notification `assistant.delta` (`for`: id of the
+   request, `text`) and finish with the result `{"text": ...}`.
+5. After `assistant.cancel`, stop and answer with the error `-32000`, `cancelled`.
+
+The tools end with the answer, with a cancel, when the plugin stops and when the
+project changes. The notification `assistant.status` is optional: `models`, `model`,
+`costUsd`, `turnCostUsd`, `contextUsed`, `contextWindow`, `sessionId`, `state`.
+
+### CodeClaude
+
+- The tools reach the CLI as an MCP server that runs inside the plugin. Only the
+  tools of the package are allowed, and MCP servers from other settings are ignored.
+- Of its own tools the CLI keeps `Read`, `Grep` and `Glob`, and only if the package
+  offers `read_file`. It has no shell, no web and no direct write access.
+- Its own memory is switched off with `CLAUDE_CODE_DISABLE_AUTO_MEMORY`.
+- `~/.claude` is still writable for it, because the login is there.
+- **The tests use a stand-in for the CLI.** The options were not tried with a real one.
 
 ### assistant.toolCall
 
@@ -64,8 +125,8 @@ to reach the files of a new project itself.
 - An unknown argument is refused, not ignored.
 - A plugin that has seen web, MCP or shell output says so with
   `"outsideContent": {"seen": true}` in `params`. That holds for the rest of the run.
-- The memory itself is not built yet, so valid calls of the memory tools get
-  `memory_off`.
+- If the action may only change one file, `propose_edit` refuses all others.
+- The memory itself is not built yet, so the memory tools are never offered.
 
 ## Errors
 
@@ -90,6 +151,7 @@ A tool call that was carried out but failed has a normal result with `ok: false`
 | `not_found` | There is no such file or folder |
 | `not_allowed` | The file is not UTF-8 text, or nobody is there to review a change |
 | `limit_reached` | One of the limits below |
+| `edit_out_of_scope` | The action may not change this file |
 | `edit_no_match`, `edit_ambiguous` | `oldText` is not in the file, or more than once |
 | `memory_off` | The memory is off |
 
@@ -134,10 +196,14 @@ itself (`PathConfinement`, `AssistantTools`):
 
 - `editor.activeFile` returns whatever is in the active tab, also a `.env` or a
   file outside the project.
-- The sandbox gives every plugin the project folder with **read and write
-  access**, without a right for it. A plugin process can therefore read `.env`
-  and change files without any approval. The
-  [design](../design/ai-actions-and-memory.md) (D5) plans read-only access.
+- A plugin **without** an `assistant` object gets the project folder with **read
+  and write access**, without a right for it. It can read `.env` and change files
+  without any approval.
+- A plugin with `"workspace": "read"` can read every file of the project itself,
+  also `.env`, but change none. With `none` it has no access at all. Granted paths
+  do not open more of the project.
+- The sandbox keeps the folder it was started with. After another project was
+  opened, restart the plugin.
 - Folders the user adds under **Settings > Plugins > Additional allowed paths** are
   open to all plugins.
 - Without `bwrap` there is no sandbox at all, and the dialog warns about it.
@@ -165,6 +231,7 @@ cmake --build build && ctest --test-dir build
 | `tst_pluginhost` | Tools, errors, limits, runs and the dialog for rights |
 | `tst_editapproval`, `tst_diffpreview` | Approval of suggested changes |
 | `tst_pluginprocess` | The JSON-RPC connection |
+| `tst_aipackage` | `assistant.run` from the panel to two transports and back |
 
 No test covers the errors `-32601` and `-32002`, and none starts a plugin in the
 sandbox: `tst_manifest` only looks at the arguments for `bwrap`. All tests are

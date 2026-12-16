@@ -1,13 +1,13 @@
 #include "AssistantTools.h"
 
 #include "PathConfinement.h"
+#include "ai/PackageBuilder.h"
 
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QRegularExpression>
 #include <QStringConverter>
 
 #include <algorithm>
@@ -289,23 +289,6 @@ bool matchesGlob(const QString &glob, const QString &path)
         [](const QString &part) { return part == QLatin1StringView("**"); }, nameMatches);
 }
 
-// §4.4: file content can neither close its frame nor open a new one.
-QString escapeFrame(QString text)
-{
-    static const QRegularExpression re(QStringLiteral("<(?=/?aiditor-)"),
-                                       QRegularExpression::CaseInsensitiveOption);
-    return text.replace(re, QStringLiteral("&lt;"));
-}
-
-QString escapeAttribute(QString text)
-{
-    for (QChar &c : text) {
-        if (c.category() == QChar::Other_Control)
-            c = QLatin1Char(' ');
-    }
-    return text.toHtmlEscaped();
-}
-
 // Reads an optional line number; nullopt if it is not a whole number from 1.
 std::optional<qint64> lineArgument(const QJsonObject &arguments, const QString &key, qint64 absent)
 {
@@ -396,8 +379,8 @@ ToolResult readFile(const QString &projectRoot, const QJsonObject &arguments)
     QString result =
         QStringLiteral("<aiditor-context kind=\"file\" path=\"%1\" lines=\"%2-%3\">\n%4\n"
                        "</aiditor-context>")
-            .arg(escapeAttribute(path->relative), QString::number(*start), QString::number(last),
-                 escapeFrame(QString::fromUtf8(taken)));
+            .arg(PackageBuilder::escapeAttribute(path->relative), QString::number(*start), QString::number(last),
+                 PackageBuilder::escapeText(QString::fromUtf8(taken)));
     if (lineCut)
         result += QStringLiteral("\nLine %1 is too long and was cut.").arg(last);
     if (last < wanted) {

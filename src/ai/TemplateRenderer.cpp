@@ -28,21 +28,6 @@ QString trimmedEnd(QString text)
     return text;
 }
 
-// The path inside the project. Only the name for a file elsewhere, so that no
-// path of the user is sent.
-QString shownPath(const TemplateContext &context)
-{
-    if (context.filePath.isEmpty())
-        return QStringLiteral("untitled");
-    if (!context.projectRoot.isEmpty()) {
-        const QString relative = QDir(QDir::cleanPath(context.projectRoot))
-                                     .relativeFilePath(QDir::cleanPath(context.filePath));
-        if (relative != QLatin1String("..") && !relative.startsWith(QLatin1String("../")))
-            return relative;
-    }
-    return QFileInfo(context.filePath).fileName();
-}
-
 QString jsonString(const QString &text)
 {
     const QByteArray array = QJsonDocument(QJsonArray{text}).toJson(QJsonDocument::Compact);
@@ -104,7 +89,7 @@ RenderedTemplate TemplateRenderer::render(const Action &action, const TemplateCo
         } else if (name == QLatin1String("selection")) {
             insert(selectionReference(context, result.context));
         } else if (name == QLatin1String("file")) {
-            insert(jsonString(shownPath(context)));
+            insert(jsonString(TemplateRenderer::shownPath(context)));
         } else if (name == QLatin1String("language")) {
             insert(context.language);
         } else if (name == QLatin1String("input")) {
@@ -146,6 +131,25 @@ RenderedTemplate TemplateRenderer::preview(const Action &action,
     RenderedTemplate result = render(action, context);
     result.usesSampleData = !useCurrent || sampleInput;
     return result;
+}
+
+QString TemplateRenderer::pathInProject(const TemplateContext &context)
+{
+    if (context.filePath.isEmpty() || context.projectRoot.isEmpty())
+        return {};
+    const QString relative = QDir(QDir::cleanPath(context.projectRoot))
+                                 .relativeFilePath(QDir::cleanPath(context.filePath));
+    const bool outside =
+        relative == QLatin1String("..") || relative.startsWith(QLatin1String("../"));
+    return outside ? QString() : relative;
+}
+
+QString TemplateRenderer::shownPath(const TemplateContext &context)
+{
+    if (context.filePath.isEmpty())
+        return QStringLiteral("untitled");
+    const QString relative = pathInProject(context);
+    return relative.isEmpty() ? QFileInfo(context.filePath).fileName() : relative;
 }
 
 QList<TemplatePlaceholder> TemplateRenderer::placeholders(const QString &templateText)

@@ -14,6 +14,8 @@ qt_add_library(aiditor_lib STATIC
     src/ai/Action.h
     src/ai/ActionRegistry.cpp
     src/ai/ActionRegistry.h
+    src/ai/PackageBuilder.cpp
+    src/ai/PackageBuilder.h
     src/ai/TemplateRenderer.cpp
     src/ai/TemplateRenderer.h
     src/ai/TemplateStore.cpp

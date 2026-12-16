@@ -5,6 +5,7 @@
 #include "editor/Language.h"
 #include "editor/MarkdownHtml.h"
 #include "editor/SyntaxHighlighter.h"
+#include "plugins/AssistantTools.h"
 #include "plugins/PluginHost.h"
 #include "plugins/PluginProcess.h"
 
@@ -20,6 +21,7 @@
 #include <QKeyEvent>
 #include <QStyle>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
@@ -534,6 +536,12 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     connect(m_input->document(), &QTextDocument::contentsChanged, this,
             &AssistantDock::updateInputHeight);
     updateInputHeight();
+    connect(m_input, &QPlainTextEdit::textChanged, this, [this] {
+        // Emptied, or undone back to the draft from before.
+        if (m_input->document()->isEmpty() ||
+            m_input->document()->availableUndoSteps() < m_preparedUndoSteps)
+            m_prepared.reset();
+    });
 
     // Status strip between transcript and input: model picker left, context /
     // cost readouts right. Transparent on the island; hidden until the first
@@ -547,6 +555,7 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
         if (id.isEmpty() || id == m_statusModel)
             return;
         m_statusModel = id; // applies from the next prompt
+        m_pickedModel = id;
         if (PluginProcess *plugin = selectedPlugin()) {
             plugin->sendNotification(QStringLiteral("assistant.setModel"),
                                      QJsonObject{{QStringLiteral("model"), id}});
@@ -697,12 +706,15 @@ void AssistantDock::refreshPlugins()
     m_emptyAction->setVisible(!any);
 }
 
-void AssistantDock::setPrompt(const QString &text)
+void AssistantDock::setPrompt(const PackageInput &prepared)
 {
     QTextCursor cursor(m_input->document());
     cursor.select(QTextCursor::Document);
-    cursor.insertText(text); // one undo step, so that a draft is not lost
+    // One undo step, so that a draft is not lost.
+    cursor.insertText(TemplateRenderer::render(prepared.action, prepared.context).text);
     m_input->setTextCursor(cursor);
+    m_prepared = prepared;
+    m_preparedUndoSteps = m_input->document()->availableUndoSteps();
     show();
     raise();
     m_input->setFocus();
@@ -719,6 +731,18 @@ void AssistantDock::sendPrompt()
     if (!plugin || !plugin->isRunning())
         return;
 
+    if (plugin->manifest().assistant) {
+        if (!startRun(plugin, text))
+            return;
+    } else {
+        m_run.clear();
+        m_activeRequestId = plugin->sendRequest(
+            QStringLiteral("assistant.prompt"), QJsonObject{{QStringLiteral("text"), text}},
+            [this](const QJsonValue &result, const QJsonObject &error) {
+                handleAnswer(result, error);
+            });
+    }
+
     m_input->clear();
     addMessage(tr("You"), false)->setText(text);
     addMessage(plugin->manifest().name, true);
@@ -733,32 +757,80 @@ void AssistantDock::sendPrompt()
     m_modelBox->setEnabled(false); // model changes apply from the next prompt
 
     startBusyIndicator();
+}
 
-    m_activeRequestId = plugin->sendRequest(
-        QStringLiteral("assistant.prompt"), QJsonObject{{QStringLiteral("text"), text}},
-        [this](const QJsonValue &result, const QJsonObject &error) {
-            stopBusyIndicator(); // also covers error / empty replies
-            if (!m_lastMessage) {
-                finishTurn();
-                return;
-            }
-            if (!error.isEmpty() &&
-                error.value(QStringLiteral("message")).toString() ==
-                    QLatin1String("cancelled")) {
-                // User-requested stop: keep what streamed so far and mark the
-                // end quietly instead of showing an error.
-                m_lastMessage->appendText(m_lastMessage->text().isEmpty()
-                                              ? tr("*Stopped.*")
-                                              : tr("\n\n*Stopped.*"));
-            } else if (!error.isEmpty()) {
-                m_lastMessage->appendText(
-                    tr("[error] %1").arg(error.value(QStringLiteral("message")).toString()));
-            } else if (!m_streamed) {
-                m_lastMessage->setText(
-                    result.toObject().value(QStringLiteral("text")).toString());
-            }
-            finishTurn();
+bool AssistantDock::startRun(PluginProcess *plugin, const QString &text)
+{
+    const auto refuse = [this](const QString &reason) {
+        QMessageBox::warning(this, tr("Not sent"), reason);
+        return false;
+    };
+    std::optional<PackageInput> input = m_prepared;
+    if (input)
+        input->instruction = text;
+    else if (m_chatSource)
+        input = m_chatSource(text);
+    if (!input)
+        return refuse(tr("The action \"Chat\" cannot be used. Check Settings > AI actions."));
+
+    const QString pluginId = plugin->manifest().id;
+    if (m_conversation.isEmpty())
+        m_conversation = PackageBuilder::newId(QLatin1Char('c'));
+    input->run = PackageBuilder::newId(QLatin1Char('r'));
+    input->conversation = m_conversation;
+    input->turn = m_turn + 1;
+    input->model = m_pickedModel;
+    input->rights = m_host->runRights(pluginId);
+    const std::expected<RunPackage, QString> package = PackageBuilder::build(*input);
+    if (!package)
+        return refuse(package.error());
+
+    const QString path = input->context.filePath;
+    if (!package->params.value(QStringLiteral("context")).toArray().isEmpty() &&
+        AssistantTools::mayContainSecrets(path)) {
+        const auto choice = QMessageBox::question(
+            this, tr("Send file?"),
+            tr("\"%1\" may contain secrets. Send it to %2?")
+                .arg(TemplateRenderer::shownPath(input->context), plugin->manifest().name),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        // The plugin may have stopped while the question was open.
+        if (choice != QMessageBox::Yes || m_host->runningPlugin(pluginId) != plugin)
+            return false;
+    }
+
+    const std::optional<qint64> request = m_host->startRun(
+        pluginId, *package, [this](const QJsonValue &result, const QJsonObject &error) {
+            handleAnswer(result, error);
         });
+    if (!request)
+        return refuse(tr("This plugin may not receive your prompt. Its plugin.json does not ask "
+                         "for the right \"assistant.context\"."));
+    m_activeRequestId = *request;
+    m_run = package->run;
+    ++m_turn;
+    return true;
+}
+
+void AssistantDock::handleAnswer(const QJsonValue &result, const QJsonObject &error)
+{
+    stopBusyIndicator(); // also covers error / empty replies
+    if (!m_lastMessage) {
+        finishTurn();
+        return;
+    }
+    if (!error.isEmpty() &&
+        error.value(QStringLiteral("message")).toString() == QLatin1String("cancelled")) {
+        // User-requested stop: keep what streamed so far and mark the
+        // end quietly instead of showing an error.
+        m_lastMessage->appendText(m_lastMessage->text().isEmpty() ? tr("*Stopped.*")
+                                                                  : tr("\n\n*Stopped.*"));
+    } else if (!error.isEmpty()) {
+        m_lastMessage->appendText(
+            tr("[error] %1").arg(error.value(QStringLiteral("message")).toString()));
+    } else if (!m_streamed) {
+        m_lastMessage->setText(result.toObject().value(QStringLiteral("text")).toString());
+    }
+    finishTurn();
 }
 
 AssistantMessageWidget *AssistantDock::addMessage(const QString &role, bool accent)
@@ -784,7 +856,10 @@ void AssistantDock::cancelPrompt()
         return;
     m_cancelling = true;
     m_stopButton->setEnabled(false); // one cancel per turn
-    m_activePlugin->sendNotification(QStringLiteral("assistant.cancel"), QJsonObject());
+    if (m_run.isEmpty())
+        m_activePlugin->sendNotification(QStringLiteral("assistant.cancel"), QJsonObject());
+    else
+        m_host->cancelRun(m_activePlugin->manifest().id, m_run);
 }
 
 void AssistantDock::finishTurn()
@@ -923,6 +998,9 @@ void AssistantDock::resetStatus()
     m_statusPluginId = m_pluginBox->currentData().toString();
     m_models.clear();
     m_statusModel.clear();
+    m_pickedModel.clear();
+    m_conversation.clear(); // it belonged to the other plugin
+    m_turn = 0;
     m_sessionId.clear();
     m_costUsd = -1.0;
     m_turnCostUsd = -1.0;
@@ -1015,6 +1093,8 @@ void AssistantDock::startNewConversation()
     // Per-conversation numbers start over; the model catalog and the picked
     // model survive (the plugin keeps honoring them next prompt).
     m_sessionId.clear();
+    m_conversation.clear();
+    m_turn = 0;
     m_costUsd = -1.0;
     m_turnCostUsd = -1.0;
     m_contextUsed = -1;

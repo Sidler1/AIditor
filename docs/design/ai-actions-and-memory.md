@@ -1,7 +1,7 @@
 # Design: AI actions, AI memory and the vendor-neutral run package
 
-- **Date:** 2026-12-16. **Status:** design. Built: steps 1 and 2 of section 6.1, see
-  [AI actions](../features/ai-actions.md). Code references were read at commit `fb1d9e2`.
+- **Date:** 2026-12-16. **Status:** design. Built: steps 1 and 2 of section 6.1, and the package with
+  `codeclaude` on protocol 1 (parts of steps 3, 4 and 7), see [AI actions](../features/ai-actions.md). Code references were read at commit `fb1d9e2`.
 - **Scope:** (a) the action format, (b) the memory format and its rights, (c) the package that the core hands to a
   plugin. Every value in this document is the value to implement. Where a value is a guess, it says so and the question
   is listed in [section 7](#7-open-questions) together with the default to build.

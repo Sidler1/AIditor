@@ -493,6 +493,10 @@ MainWindow::MainWindow(QWidget *parent)
     });
 
     connect(m_actionCommands, &ActionCommands::triggered, this, &MainWindow::startAiAction);
+    m_assistant->setChatSource([this](const QString &text) -> std::optional<PackageInput> {
+        const std::optional<Action> chat = m_actionCommands->action(QStringLiteral("chat"));
+        return chat ? std::optional(packageInput(*chat, text)) : std::nullopt;
+    });
     connect(m_actionCommands, &ActionCommands::message, this, &MainWindow::showMessage);
     connect(m_pluginHost, &PluginHost::pluginStarted, this, &MainWindow::updateAiAvailability);
     connect(m_pluginHost, &PluginHost::pluginStopped, this, &MainWindow::updateAiAvailability);
@@ -963,9 +967,24 @@ TemplateContext MainWindow::templateContext() const
     return context;
 }
 
+PackageInput MainWindow::packageInput(const Action &action, const QString &input) const
+{
+    PackageInput result;
+    result.action = action;
+    result.context = templateContext();
+    result.context.input = input;
+    if (const EditorWidget *editor = currentEditor()) {
+        const QTextCursor cursor = editor->textCursor();
+        result.text = editor->exactText(); // proposed edits must match it
+        result.selectionStart = cursor.selectionStart();
+        result.selectionEnd = cursor.selectionEnd();
+    }
+    return result;
+}
+
 void MainWindow::startAiAction(const Action &action)
 {
-    TemplateContext context = templateContext();
+    QString input;
     if (action.inputMode == Action::InputMode::Required) {
         QInputDialog dialog(this);
         dialog.setWindowTitle(LineDiff::markHidden(action.title));
@@ -975,9 +994,9 @@ void MainWindow::startAiAction(const Action &action)
             label->setTextFormat(Qt::PlainText); // it may come from an imported file
         if (dialog.exec() != QDialog::Accepted || dialog.textValue().trimmed().isEmpty())
             return;
-        context.input = dialog.textValue();
+        input = dialog.textValue();
     }
-    m_assistant->setPrompt(TemplateRenderer::render(action, context).text);
+    m_assistant->setPrompt(packageInput(action, input));
 }
 
 void MainWindow::updateAiAvailability()

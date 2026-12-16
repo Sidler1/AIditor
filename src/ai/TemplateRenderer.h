@@ -53,6 +53,13 @@ public:
     static RenderedTemplate preview(const Action &action,
                                     const std::optional<TemplateContext> &current = std::nullopt);
 
+    // The path relative to the project; empty for a file elsewhere or an unsaved
+    // document. Links are not resolved.
+    static QString pathInProject(const TemplateContext &context);
+    // For the assistant. Only the name for a file elsewhere, so that no path of
+    // the user is sent, and "untitled" for an unsaved document.
+    static QString shownPath(const TemplateContext &context);
+
     static QList<TemplatePlaceholder> placeholders(const QString &templateText);
     static bool isKnown(const QString &placeholder);
     static bool uses(const QString &templateText, QLatin1StringView placeholder);
