@@ -11,9 +11,11 @@
 #include "WelcomeWidget.h"
 #include "editor/EditorWidget.h"
 #include "editor/Language.h"
+#include "plugins/PathConfinement.h"
 #include "plugins/PluginHost.h"
 #include "plugins/PluginManifest.h"
 #include "plugins/PluginProcess.h"
+#include "ui/DiffPreview.h"
 
 #include <QCloseEvent>
 #include <QComboBox>
@@ -43,6 +45,7 @@
 #include <QToolButton>
 
 #include <functional>
+#include <memory>
 
 namespace {
 
@@ -131,6 +134,7 @@ MainWindow::MainWindow(QWidget *parent)
     , m_fileTree(new FileTreeDock(this))
     , m_pluginHost(new PluginHost(this, this))
     , m_assistant(nullptr)
+    , m_editApproval(new EditApproval(this, this))
 {
     configureGroup(m_tabs); // m_tabs is the first (and active) editor group
     m_groups.append(m_tabs);
@@ -436,6 +440,14 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_assistant, &AssistantDock::pluginsMenuRequested, this,
             [this] { m_pluginsMenu->popup(QCursor::pos()); });
 
+    // Changes an assistant suggests: shown below the editor while there are any.
+    m_diffPreview = new DiffPreview(m_editApproval, this);
+    addDockWidget(Qt::BottomDockWidgetArea, m_diffPreview);
+    m_diffPreview->hide();
+    connect(m_pluginHost, &PluginHost::editProposed, this, [this](const EditProposal &proposal) {
+        m_editApproval->propose(proposal, m_pluginHost->takeEditAnswer());
+    });
+
     // Dock toggles carry a brighter QIcon::On variant: checked state reads as
     // a lit icon + accent underline (styled by objectName), not a filled pill.
     QAction *explorerToggle = m_fileTree->toggleViewAction();
@@ -462,6 +474,7 @@ MainWindow::MainWindow(QWidget *parent)
     auto *viewMenu = menuBar()->addMenu(tr("&View"));
     viewMenu->addAction(explorerToggle);
     viewMenu->addAction(assistantToggle);
+    viewMenu->addAction(m_diffPreview->toggleViewAction());
     viewMenu->addSeparator();
     viewMenu->addAction(actionRevealActive);
     viewMenu->addSeparator();
@@ -697,6 +710,7 @@ MainWindow::MainWindow(QWidget *parent)
         // The state may re-show the Explorer; without a root it would list
         // the whole filesystem. restoreSession() re-shows it with one.
         m_fileTree->hide();
+        m_diffPreview->hide(); // nothing is suggested yet
     }
     syncToCurrentEditor(); // hides the file-state status items (no editor yet)
     updateCentralView();   // welcome page until a tab is opened/restored
@@ -727,6 +741,7 @@ void MainWindow::showAllPanels(const QString &folder)
         m_fileTree->setRootPath(folder);
         m_findInFiles->setProjectRoot(folder);
         m_pluginHost->notifyProjectChanged(folder);
+        m_editApproval->setProjectRoot(folder);
         updateProjectButton();
     }
     m_fileTree->show();
@@ -927,6 +942,62 @@ void MainWindow::showMessage(const QString &text)
     statusBar()->showMessage(text, 5000);
 }
 
+EditorWidget *MainWindow::editorForFile(const QString &absolutePath) const
+{
+    for (EditorWidget *editor : allEditors()) {
+        // The project may have been opened through a link.
+        if (!editor->filePath().isEmpty() &&
+            (editor->filePath() == absolutePath ||
+             PathConfinement::resolve(m_projectRoot, editor->filePath()) == absolutePath))
+            return editor;
+    }
+    return nullptr;
+}
+
+std::optional<QString> MainWindow::bufferText(const QString &absolutePath) const
+{
+    const EditorWidget *editor = editorForFile(absolutePath);
+    return editor ? std::optional(editor->exactText()) : std::nullopt;
+}
+
+bool MainWindow::applyEdit(const AcceptedEdit &edit)
+{
+    EditorWidget *editor = editorForFile(edit.absolutePath);
+    if (editor) {
+        if (editor->isReadOnly() || editor->exactText() != edit.oldText)
+            return false;
+        setActiveGroup(groupOf(editor));
+        m_tabs->setCurrentWidget(editor);
+    } else {
+        if (!edit.fileContent)
+            return false; // closed since the texts were compared
+        // Named like a file opened from the Explorer, so that it is found again.
+        const QDir realRoot(QFileInfo(edit.projectRoot).canonicalFilePath());
+        auto opened = std::make_unique<EditorWidget>(this);
+        opened->loadContent(
+            QDir(edit.projectRoot).filePath(realRoot.relativeFilePath(edit.absolutePath)),
+            *edit.fileContent);
+        if (opened->exactText() != edit.oldText)
+            return false;
+        editor = opened.release();
+        insertEditorTab(editor);
+        saveSession();
+    }
+    editor->replaceText(edit.newText);
+    editor->document()->setModified(true); // also for a new file without text
+
+    // A plugin can swap a folder for a link between now and the save, which
+    // would then write outside the project.
+    editor->setSaveCheck([root = edit.projectRoot, path = editor->filePath(),
+                          absolute = edit.absolutePath](const QString &target) {
+        return target != path || // the user picked another place
+               (PathConfinement::resolve(root, path) == absolute &&
+                QDir().mkpath(QFileInfo(absolute).path()));
+    });
+    statusBar()->showMessage(tr("%1 changed, not saved yet").arg(editor->displayName()), 5000);
+    return true;
+}
+
 void MainWindow::newFile()
 {
     addEditorTab();
@@ -976,6 +1047,7 @@ void MainWindow::openFolderPath(const QString &path)
     m_fileTree->raise(); // in front of the tabified Search panel
     m_findInFiles->setProjectRoot(path);
     m_pluginHost->notifyProjectChanged(path);
+    m_editApproval->setProjectRoot(path);
     updateProjectButton();
     updatePathLabel(); // paths may now be project-relative
     recordRecent(QStringLiteral("recent/folders"), path);
@@ -1081,6 +1153,7 @@ void MainWindow::restoreSession()
         m_fileTree->setRootPath(root);
         m_findInFiles->setProjectRoot(root);
         m_pluginHost->notifyProjectChanged(root);
+        m_editApproval->setProjectRoot(root);
         updateProjectButton();
         m_fileTree->show();
         m_fileTree->raise(); // in front of the tabified Search panel
@@ -1133,6 +1206,12 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
     }
     if (path.isEmpty())
         editor->setUntitledNumber(++m_untitledCounter);
+    insertEditorTab(editor);
+    return editor;
+}
+
+void MainWindow::insertEditorTab(EditorWidget *editor)
+{
     editor->installEventFilter(this); // focus-in marks its group active
 
     // Wire signals before inserting the tab: addTab/setCurrentIndex fire
@@ -1231,7 +1310,6 @@ EditorWidget *MainWindow::addEditorTab(const QString &path)
 
     editor->setFocus();
     updateLanguageBox();
-    return editor;
 }
 
 void MainWindow::applyZoom()

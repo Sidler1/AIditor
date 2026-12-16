@@ -125,12 +125,8 @@ int main(int argc, char *argv[])
             return 1;
         }
         // Pre-approve exactly what the dialog would (sandbox still applies).
-        QStringList grants = manifest->permissions;
-        for (const QString &path : manifest->sandboxPaths)
-            grants << QStringLiteral("path:") + path;
-        if (manifest->network)
-            grants << QStringLiteral("network");
-        QSettings().setValue(QStringLiteral("plugins/%1/approvedPermissions").arg(id), grants);
+        QSettings().setValue(QStringLiteral("plugins/%1/approvedPermissions").arg(id),
+                             manifest->grants());
 
         if (!host.startPlugin(id, nullptr)) {
             QTextStream(stderr) << "failed to start plugin\n";

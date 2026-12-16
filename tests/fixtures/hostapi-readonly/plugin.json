@@ -1,0 +1,8 @@
+{
+  "id": "hostapi-readonly",
+  "name": "Host API fixture that may only read",
+  "version": "1.0.0",
+  "command": ["python3", "../hostapi/main.py"],
+  "capabilities": ["assistant"],
+  "permissions": ["assistant.context"]
+}

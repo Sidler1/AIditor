@@ -1,0 +1,171 @@
+# Plugins
+
+A plugin is a folder with a `plugin.json` and a program. The program runs as a
+process of its own and exchanges JSON-RPC messages with AIditor, one JSON object
+per line, on stdin and stdout.
+
+| Topic | Page |
+|---|---|
+| Methods, errors, limits and paths | this page |
+| Rights in `plugin.json`, network, the dialog | [Plugin rights](plugin-permissions.md) |
+| Diff and approval of suggested changes | [Suggested changes](suggested-changes.md) |
+
+**Not reachable yet:** `assistant.toolCall` works only within a run, and nothing
+in the app starts one so far (`PluginHost::beginRun`). Until then a plugin gets
+`-32010` for every well-formed call. `editor.*` and `ui.message` work.
+
+## Methods
+
+Requests from the plugin to the host:
+
+| Method | Right | Parameters | Result |
+|---|---|---|---|
+| `editor.activeFile` | `editor.read` | none | `path`, `text` and `selection` of the active tab, empty if there is none |
+| `editor.insert` | `editor.write` | `text` | `ok: true`, even if no tab is open or it is read-only and nothing was inserted |
+| `ui.message` | `ui` | `text` | `ok: true`. Shows the text in the status bar for 5 seconds. |
+| `assistant.toolCall` | depends on the tool | see below | `ok`, `code`, `text` |
+
+They need an `id`. The host ignores a method of this table sent without one.
+
+Notifications from the host to the plugin:
+
+| Method | When | Parameters |
+|---|---|---|
+| `host.initialize` | The process has started | `hostVersion`, `projectRoot`, `permissions` |
+| `host.projectChanged` | The user opens another folder | `projectRoot` |
+
+The sandbox keeps the folder it was started with, so the plugin needs a restart
+to reach the files of a new project itself.
+
+### assistant.toolCall
+
+```json
+{
+  "jsonrpc": "2.0", "id": 7, "method": "assistant.toolCall",
+  "params": {
+    "run": "r-1", "call": "c-1", "name": "read_file",
+    "arguments": { "path": "src/main.cpp", "startLine": 10 }
+  }
+}
+```
+
+| Tool | Right | Arguments | Effect |
+|---|---|---|---|
+| `read_file` | `assistant.context` | `path`, optional `startLine`, `endLine` | Returns the text in an `<aiditor-context>` frame |
+| `list_files` | `assistant.context` | optional `folder`, `glob` | Returns one path per line. `*` and `?` stay within a name, `**` crosses folders. |
+| `propose_edit` | `assistant.edit` | `path` and either `edits` (list of `oldText`, `newText`) or `content` | Suggests a change. Writes nothing. |
+| `memory_add` | `assistant.memory` | `text`, `scope` (`project` or `user`), `reason` | Suggests a note |
+| `memory_update` | `assistant.memory` | `id`, `version`, `text`, `reason` | Suggests a new text for a note |
+| `memory_archive` | `assistant.memory` | `id`, `version`, `reason` | Suggests to archive a note |
+
+- A run belongs to one plugin and offers only the tools it was started with. It
+  ends when the plugin stops or the project changes.
+- A call with a known `call` id is not carried out again. It gets the first answer.
+- An unknown argument is refused, not ignored.
+- A plugin that has seen web, MCP or shell output says so with
+  `"outsideContent": {"seen": true}` in `params`. That holds for the rest of the run.
+- The memory itself is not built yet, so valid calls of the memory tools get
+  `memory_off`.
+
+## Errors
+
+A request the host does not carry out gets a JSON-RPC error:
+
+| Code | Meaning |
+|---|---|
+| `-32601` | Unknown method |
+| `-32602` | `run`, `call`, `name` or `arguments` is missing or malformed, or `outsideContent` is malformed |
+| `-32001` | The user has not confirmed the right |
+| `-32002` | There is no window, as with `AIditor --run-plugin` |
+| `-32010` | The run is unknown, has ended or belongs to another plugin |
+| `-32011` | The tool is unknown or not offered in this run |
+
+A tool call that was carried out but failed has a normal result with `ok: false`.
+`text` explains it to the model.
+
+| `code` | Meaning |
+|---|---|
+| `invalid_arguments` | An argument is missing, unknown or has a wrong value, or the change has no effect |
+| `path_refused` | The path is outside the project, in `.git`, may contain secrets or is not a file |
+| `not_found` | There is no such file or folder |
+| `not_allowed` | The file is not UTF-8 text, or nobody is there to review a change |
+| `limit_reached` | One of the limits below |
+| `edit_no_match`, `edit_ambiguous` | `oldText` is not in the file, or more than once |
+| `memory_off` | The memory is off |
+
+On success `code` is `ok`, or `suggested` for a change that waits for the user.
+
+## Limits
+
+| What | Limit |
+|---|---|
+| Tool calls in a run | 100 |
+| Arguments of a call | 256 KiB |
+| `read_file` | 2,000 lines and 64 KiB per call, files up to 8 MiB. A cut answer names the line to go on with. |
+| `list_files` | 1,000 files, 50,000 entries looked at. The answer says if it was cut. |
+| `propose_edit` | 100 edits per call, 20 files and 1 MiB of new text per run |
+| Text and reason of a note | 600 and 200 characters |
+| `call`, `glob` and the `id` of a note | 200 characters |
+
+There is no limit for `editor.insert`, `ui.message`, the length of a message or
+the number of requests outside of a run.
+
+## Paths
+
+The host runs outside the sandbox, so it checks every path of a tool call
+itself (`PathConfinement`, `AssistantTools`):
+
+- Links and `..` are resolved as the system does it. The result must be the
+  project folder or lie below it. An absolute path is fine if it does.
+- What cannot be checked is refused: an empty or too long path, a link loop, a
+  folder that cannot be read.
+- `.git` is refused for all tools.
+- `read_file` refuses files that may contain secrets, and `list_files` leaves them
+  out: `.env`, `.env.*`, `.netrc`, `id_rsa`, `id_ed25519`, `*.pem`, `*.key`, and
+  everything in `.ssh`, `.aws` and `.gnupg`. Upper and lower case do not matter.
+  `propose_edit` takes only a complete new text (`content`) for them.
+- Files are opened without following links, so a folder that is swapped for a
+  link after the check does not lead out of the project. `list_files` leaves out
+  links.
+- Files in `.gitignore` are **not** left out.
+- This works on Unix only. On other systems every path is refused.
+
+**These checks cover tool calls only:**
+
+- `editor.activeFile` returns whatever is in the active tab, also a `.env` or a
+  file outside the project.
+- The sandbox gives every plugin the project folder with **read and write
+  access**, without a right for it. A plugin process can therefore read `.env`
+  and change files without any approval. The
+  [design](../design/ai-actions-and-memory.md) (D5) plans read-only access.
+- Folders the user adds under **Settings > Plugins > Additional allowed paths** are
+  open to all plugins.
+- Without `bwrap` there is no sandbox at all, and the dialog warns about it.
+
+## Rights and approval
+
+- The user confirms all rights in `plugin.json` before the first start, and again
+  when a new version asks for more. The network right can name single
+  hosts. **The list of hosts is shown but not enforced yet.**
+  See [Plugin rights](plugin-permissions.md).
+- `propose_edit` never writes. The change appears as a diff, and **Accept** puts
+  it in the editor, unsaved. If the file has changed since, nothing is applied.
+  See [Suggested changes](suggested-changes.md).
+
+## Tests
+
+```sh
+cmake --build build && ctest --test-dir build
+```
+
+| Test | Covers here |
+|---|---|
+| `tst_manifest` | Valid and invalid rights, and that only a network right opens the network of the sandbox |
+| `tst_pathconfinement` | Links, `..`, absolute paths and other ways out of the project |
+| `tst_pluginhost` | Tools, errors, limits, runs and the dialog for rights |
+| `tst_editapproval`, `tst_diffpreview` | Approval of suggested changes |
+| `tst_pluginprocess` | The JSON-RPC connection |
+
+No test covers the errors `-32601` and `-32002`, and none starts a plugin in the
+sandbox: `tst_manifest` only looks at the arguments for `bwrap`. All tests are
+listed in [Testing](../testing.md).

@@ -1,16 +1,51 @@
-// Regression tests for PluginManifest::hasSafeId — the install-time check that
-// stops a plugin id like "../../autostart" from escaping the install root.
+// Tests for PluginManifest: hasSafeId, the install-time check that stops a
+// plugin id like "../../autostart" from escaping the install root, and the
+// rights a manifest may ask for (docs/features/plugin-permissions.md).
 #include <QtTest>
 
 #include "plugins/PluginManifest.h"
+#include "plugins/PluginSandbox.h"
 
-class TstManifest : public QObject
+namespace {
+
+// A manifest file whose rights are `members`, e.g. R"("network": true)".
+PluginManifest parse(const QString &members)
 {
+    QTemporaryDir dir;
+    QFile file(dir.filePath(QStringLiteral("plugin.json")));
+    if (!file.open(QIODevice::WriteOnly))
+        return {};
+    file.write(R"({"id": "p", "name": "P", "command": ["true"])");
+    if (!members.isEmpty())
+        file.write(", " + members.toUtf8());
+    file.write("}");
+    file.close();
+    return PluginManifest::fromFile(file.fileName());
+}
+
+QString hosts(int count)
+{
+    QStringList list;
+    for (int i = 0; i < count; ++i)
+        list << QStringLiteral("\"h%1.example.org\"").arg(i);
+    return QStringLiteral(R"("network": {"hosts": [%1]})").arg(list.join(QLatin1Char(',')));
+}
+
+} // namespace
+
+class TstManifest : public QObject {
     Q_OBJECT
 
 private slots:
     void safeIds_data();
     void safeIds();
+    void acceptsRights_data();
+    void acceptsRights();
+    void refusesRights_data();
+    void refusesRights();
+    void refusesUnreadableFile();
+    void onlyNetworkRightOpensSandbox();
+    void codeclaudeManifest();
 };
 
 void TstManifest::safeIds_data()
@@ -37,6 +72,158 @@ void TstManifest::safeIds()
     PluginManifest m;
     m.id = id;
     QCOMPARE(m.hasSafeId(), ok);
+}
+
+void TstManifest::acceptsRights_data()
+{
+    QTest::addColumn<QString>("members");
+    QTest::addColumn<QStringList>("grants"); // what the user has to confirm
+
+    QTest::newRow("none") << "" << QStringList{};
+    QTest::newRow("empty lists") << R"("permissions": [], "paths": [])" << QStringList{};
+    QTest::newRow("assistant")
+        << R"("permissions": ["assistant.context", "assistant.edit", "assistant.memory"])"
+        << QStringList{"assistant.context", "assistant.edit", "assistant.memory"};
+    QTest::newRow("editor") << R"("permissions": ["editor.read", "editor.write", "ui"])"
+                            << QStringList{"editor.read", "editor.write", "ui"};
+    QTest::newRow("repeated") << R"("permissions": ["ui", "ui"])" << QStringList{"ui"};
+    QTest::newRow("paths") << R"("paths": ["~/.x", "/opt/y:ro"])"
+                           << QStringList{"path:~/.x", "path:/opt/y:ro"};
+    QTest::newRow("no network") << R"("network": false)" << QStringList{};
+    QTest::newRow("all hosts") << R"("network": true)" << QStringList{"network"};
+    QTest::newRow("hosts") << R"("network": {"hosts": ["api.anthropic.com", "example.org:8443"]})"
+                           << QStringList{"network:api.anthropic.com:443",
+                                          "network:example.org:8443"};
+    QTest::newRow("same host twice")
+        << R"("network": {"hosts": ["example.org", "example.org:443"]})"
+        << QStringList{"network:example.org:443"};
+    QTest::newRow("digits and punycode")
+        << R"("network": {"hosts": ["1.2.3.4.nip.io", "xn--bcher-kva.example"]})"
+        << QStringList{"network:1.2.3.4.nip.io:443", "network:xn--bcher-kva.example:443"};
+    QTest::newRow("highest port") << R"("network": {"hosts": ["example.org:65535"]})"
+                                  << QStringList{"network:example.org:65535"};
+    QTest::newRow("only hosts of the user")
+        << R"("network": {"hosts": [], "userHosts": true})" << QStringList{};
+    QTest::newRow("assistant protocol with hosts")
+        << R"("assistant": {"protocol": 1}, "network": {"hosts": ["example.org"]})"
+        << QStringList{"network:example.org:443"};
+}
+
+void TstManifest::acceptsRights()
+{
+    QFETCH(QString, members);
+    QFETCH(QStringList, grants);
+    const PluginManifest manifest = parse(members);
+    QCOMPARE(manifest.error, QString());
+    QVERIFY(manifest.isValid());
+    QCOMPARE(manifest.grants(), grants);
+}
+
+void TstManifest::refusesRights_data()
+{
+    QTest::addColumn<QString>("members");
+
+    QTest::newRow("unknown permission") << R"("permissions": ["ui", "editor.admin"])";
+    QTest::newRow("permission in other case") << R"("permissions": ["Editor.read"])";
+    QTest::newRow("permission wildcard") << R"("permissions": ["*"])";
+    QTest::newRow("network as permission") << R"("permissions": ["network"])";
+    QTest::newRow("permission is a number") << R"("permissions": ["ui", 1])";
+    QTest::newRow("permissions is a string") << R"("permissions": "ui")";
+    QTest::newRow("path is an object") << R"("paths": [{}])";
+    QTest::newRow("paths is a string") << R"("paths": "~")";
+
+    QTest::newRow("network is a string") << R"("network": "example.org")";
+    QTest::newRow("network is a list") << R"("network": ["example.org"])";
+    QTest::newRow("network is null") << R"("network": null)";
+    QTest::newRow("no hosts") << R"("network": {})";
+    QTest::newRow("empty hosts") << R"("network": {"hosts": []})";
+    QTest::newRow("hosts is true") << R"("network": {"hosts": true})";
+    QTest::newRow("host is a number") << R"("network": {"hosts": [1]})";
+    QTest::newRow("unknown key") << R"("network": {"hosts": ["example.org"], "all": true})";
+    QTest::newRow("userHosts is a string")
+        << R"("network": {"hosts": ["example.org"], "userHosts": "yes"})";
+    QTest::newRow("21 hosts") << hosts(21);
+
+    const QString longLabel(64, QLatin1Char('a'));
+    const QString longName = QStringLiteral("abcdefghi.").repeated(26) + QStringLiteral("org");
+    for (const QString &host : {QStringLiteral("*"),
+                                QStringLiteral("*.example.org"),
+                                QStringLiteral("127.0.0.1"),
+                                QStringLiteral("127.1"),
+                                QStringLiteral("0x7f.0x1"),
+                                QStringLiteral("[::1]"),
+                                QStringLiteral("::1"),
+                                QStringLiteral("localhost"),
+                                QStringLiteral("localhost:11434"),
+                                QStringLiteral("Example.org"),
+                                QStringLiteral("example.org."),
+                                QStringLiteral(".example.org"),
+                                QStringLiteral("a..example.org"),
+                                QStringLiteral("-a.example.org"),
+                                QStringLiteral("a_b.example.org"),
+                                QStringLiteral("https://example.org"),
+                                QStringLiteral("example.org/path"),
+                                QStringLiteral("user@example.org"),
+                                QStringLiteral(" example.org"),
+                                QStringLiteral("example.org\\n"),
+                                QStringLiteral("b\u00fccher.example"),
+                                QStringLiteral("example.org:"),
+                                QStringLiteral("example.org:0"),
+                                QStringLiteral("example.org:065"),
+                                QStringLiteral("example.org:65536"),
+                                QStringLiteral("example.org:*"),
+                                QString(),
+                                longLabel + QStringLiteral(".org"),
+                                longName}) {
+        QTest::addRow("host '%s'", qPrintable(host.left(40)))
+            << QStringLiteral(R"("network": {"hosts": ["example.org", "%1"]})").arg(host);
+    }
+
+    QTest::newRow("assistant protocol: all hosts")
+        << R"("assistant": {"protocol": 1}, "network": true)";
+    QTest::newRow("assistant protocol: editor.read")
+        << R"("assistant": {"protocol": 1}, "permissions": ["editor.read"])";
+    QTest::newRow("assistant protocol: editor.write")
+        << R"("assistant": {"protocol": 1}, "permissions": ["editor.write"])";
+}
+
+void TstManifest::refusesRights()
+{
+    QFETCH(QString, members);
+    const PluginManifest manifest = parse(members);
+    QCOMPARE(manifest.id, QStringLiteral("p")); // the file itself was read
+    QVERIFY(!manifest.isValid());
+    QVERIFY(!manifest.error.isEmpty());
+}
+
+void TstManifest::refusesUnreadableFile()
+{
+    QVERIFY(!PluginManifest::fromFile(QStringLiteral("/nonexistent/plugin.json")).isValid());
+    QVERIFY(!parse(QStringLiteral("\"permissions\": [")).isValid()); // broken JSON
+    QVERIFY(parse(hosts(20)).isValid());                             // the most allowed
+}
+
+void TstManifest::onlyNetworkRightOpensSandbox()
+{
+    const QString share = QStringLiteral("--share-net");
+    const auto arguments = [](const QString &members) {
+        return PluginSandbox::wrap(parse(members), QString(), {});
+    };
+    QVERIFY(!arguments(QString()).contains(share));
+    QVERIFY(!arguments(QStringLiteral(R"("network": {"hosts": [], "userHosts": true})"))
+                 .contains(share));
+    QVERIFY(arguments(QStringLiteral(R"("network": true)")).contains(share));
+}
+
+void TstManifest::codeclaudeManifest()
+{
+    const PluginManifest manifest =
+        PluginManifest::fromFile(QStringLiteral(AIDITOR_PLUGINS "/codeclaude/plugin.json"));
+    QCOMPARE(manifest.error, QString());
+    QVERIFY(manifest.isValid());
+    QVERIFY(!manifest.allHosts);
+    QCOMPARE(manifest.networkHosts, QStringList{QStringLiteral("api.anthropic.com:443")});
+    QCOMPARE(manifest.permissions, QStringList{QStringLiteral("editor.read")});
 }
 
 QTEST_GUILESS_MAIN(TstManifest)

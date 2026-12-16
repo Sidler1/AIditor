@@ -1427,6 +1427,83 @@ QFrame#settingsFooter {
     border-top: 1px solid #2f3142; /* unified section hairline */
 }
 
+/* ---------- Plugin rights dialog ---------- */
+
+/* The requested rights are a panel island on the dialog's canvas; the scroll
+ * area inside is transparent so the rounded corners survive. */
+QWidget#permissionIsland {
+    background: #1e1f29;
+    border-radius: 8px;
+}
+
+QScrollArea#permissionScroll,
+QWidget#permissionRows {
+    background: transparent;
+    border: none;
+}
+
+QLabel#permissionRow {
+    color: #e8e8e2;
+    font-size: 13px;
+}
+
+QLabel#permissionNote {
+    color: #9a9db2;
+    font-size: 12px;
+}
+
+QLabel#permissionNote[warning="true"] {
+    color: #ffb86c;
+}
+
+/* ---------- Suggested changes ---------- */
+
+/* File list: transparent over the island, rows like the Explorer tree. */
+QListWidget#diffPreviewFiles {
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+}
+
+QListWidget#diffPreviewFiles::item:selected:!active {
+    background: #2f3142;
+    color: #e8e8e2;
+}
+
+QLabel#diffPreviewPath {
+    color: #e8e8e2;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QLabel#diffPreviewMeta {
+    color: #6272a4;
+    font-size: 12px;
+}
+
+QLabel#diffPreviewNote {
+    color: #9a9db2;
+    font-size: 12px;
+}
+
+QLabel#diffPreviewNote[warning="true"] {
+    color: #ffb86c;
+}
+
+/* The diff sits on the recessed surface, like code in the assistant. */
+QFrame#diffPreviewFrame {
+    background: #1a1b23;
+    border: 1px solid #2f3142;
+    border-radius: 6px;
+}
+
+QPlainTextEdit#diffPreviewText {
+    background: transparent;
+    qproperty-addedColor: rgba(80, 250, 123, 0.14);
+    qproperty-removedColor: rgba(255, 85, 85, 0.16);
+}
+
 /* ---------- Command palette ---------- */
 
 /* Elevated, centered dropdown (VSCode-style). A panel surface with a subtle
