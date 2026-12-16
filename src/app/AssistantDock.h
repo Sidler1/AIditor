@@ -7,6 +7,7 @@
 #include <optional>
 #include <utility>
 
+#include "ai/ContextBuilder.h"
 #include "ai/PackageBuilder.h"
 
 class QComboBox;
@@ -47,6 +48,15 @@ public:
         m_chatSource = std::move(source);
     }
 
+    // Chooses the context of a run and calls the handler later, see
+    // ContextBuilder::request(). Asked only for actions that want it.
+    using ContextSource =
+        std::function<void(const PackageInput &input, const ContextBuilder::Handler &handler)>;
+    void setContextSource(ContextSource source)
+    {
+        m_contextSource = std::move(source);
+    }
+
     // Where the notes of a run come from. Without it an assistant gets none.
     void setMemory(MemoryService *memory);
 
@@ -61,6 +71,8 @@ signals:
     void pluginsMenuRequested();
     // The link about waiting suggestions: the window owns the settings.
     void memoryRequested();
+    // The run was stopped or has failed, so what it suggested is incomplete.
+    void runDiscarded(const QString &runId);
 
 protected:
     // Enter in the input sends; Shift+Enter inserts a newline.
@@ -70,13 +82,19 @@ private:
     void onPluginStarted(PluginProcess *plugin);
     void refreshPlugins();
     void sendPrompt();
-    // Starts a run with this text. False if it was not sent; the user then knows
-    // why, and the text stays in the input.
-    bool startRun(PluginProcess *plugin, const QString &text);
+    // Sends this as a run. If that is not possible, the user is told why and the
+    // text stays in the input.
+    void startRun(PluginProcess *plugin, PackageInput input, const QString &text);
+    // Moves the sent text from the input to the transcript and waits for the answer.
+    void beginTurn(PluginProcess *plugin, const QString &text);
+    void setBusy(bool busy);
+    // Says above the input why nothing was sent; an empty text hides it.
+    void showNotice(const QString &text);
     // Takes the plugin's answer to a prompt or run.
     void handleAnswer(const QJsonValue &result, const QJsonObject &error);
     void finishTurn();
-    // Stop button: asks the plugin to abort the running prompt; the prompt's
+    // Stop button: while the context is chosen, nothing has been sent and the text
+    // just stays in the input. Later it asks the plugin to abort the running prompt; the prompt's
     // reply (error "cancelled") then ends the turn through the normal path.
     void cancelPrompt();
     // The assistant currently selected in the title-bar combo (the one that
@@ -118,6 +136,7 @@ private:
     QPlainTextEdit *m_input;
     QPushButton *m_sendButton;
     QPushButton *m_stopButton; // enabled only while a prompt is running
+    QLabel *m_notice;          // why the text was not sent; hidden otherwise
     QPushButton *m_memoryLink; // hidden while the memory has nothing to say
 
     // Status strip between transcript and input, fed by "assistant.status".
@@ -149,10 +168,12 @@ private:
     bool m_streamed = false;
     bool m_pinnedToBottom = true; // autoscroll only while already at the bottom
     bool m_fakeTranscript = false;
-    PluginProcess *m_activePlugin = nullptr;
+    PluginProcess *m_activePlugin = nullptr; // also null while the context is chosen
+    quint64 m_contextRequest = 0;            // the last one; an older one is not wanted any more
     qint64 m_activeRequestId = -1;
 
     ChatSource m_chatSource;
+    ContextSource m_contextSource;
     MemoryService *m_memory = nullptr;
     std::optional<PackageInput> m_prepared; // the action the input came from
     int m_preparedUndoSteps = 0;            // of the input, right after it came

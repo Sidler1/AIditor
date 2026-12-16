@@ -11,8 +11,8 @@
 
 // How much of the file is sent.
 enum class EvalContext {
-    Full,    // as the assistant panel does: the whole file up to 64 KiB
-    Budget,  // ContextBuilder with the budget of the action
+    Full,    // the whole file up to 64 KiB
+    Budget,  // as the assistant panel does: ContextBuilder with the budget of the action
     Quarter, // and with a quarter of it, to see whether the cases notice a harmful cut
 };
 

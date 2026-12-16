@@ -7,6 +7,7 @@
 #include "editor/MarkdownHtml.h"
 #include "editor/SyntaxHighlighter.h"
 #include "plugins/AssistantTools.h"
+#include "plugins/LineDiff.h"
 #include "plugins/PluginHost.h"
 #include "plugins/PluginProcess.h"
 
@@ -24,6 +25,7 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -391,6 +393,7 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     , m_input(new QPlainTextEdit(this))
     , m_sendButton(new QPushButton(this))
     , m_stopButton(new QPushButton(this))
+    , m_notice(new QLabel(this))
     , m_memoryLink(new QPushButton(this))
     , m_statusBar(new QWidget(this))
     , m_modelBox(new QComboBox(this))
@@ -540,6 +543,7 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
             &AssistantDock::updateInputHeight);
     updateInputHeight();
     connect(m_input, &QPlainTextEdit::textChanged, this, [this] {
+        showNotice({});
         // Emptied, or undone back to the draft from before.
         if (m_input->document()->isEmpty() ||
             m_input->document()->availableUndoSteps() < m_preparedUndoSteps)
@@ -575,6 +579,11 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     statusLayout->addWidget(m_costLabel);
     m_statusBar->hide();
 
+    m_notice->setObjectName(QStringLiteral("assistantNotice"));
+    m_notice->setTextFormat(Qt::PlainText);
+    m_notice->setWordWrap(true);
+    m_notice->hide();
+
     m_memoryLink->setObjectName(QStringLiteral("assistantMemoryLink"));
     m_memoryLink->setCursor(Qt::PointingHandCursor);
     m_memoryLink->setFocusPolicy(Qt::TabFocus);
@@ -601,6 +610,7 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     bottom->setSpacing(4);
     bottom->addWidget(m_memoryLink, 0, Qt::AlignLeft);
     bottom->addWidget(m_statusBar);
+    bottom->addWidget(m_notice);
     bottom->addLayout(inputRow);
     layout->addLayout(bottom);
     setWidget(body);
@@ -759,97 +769,139 @@ void AssistantDock::sendPrompt()
     const QString text = m_input->toPlainText().trimmed();
     if (text.isEmpty())
         return;
-    PluginProcess *plugin = m_host->runningPlugin(m_pluginBox->currentData().toString());
+    PluginProcess *plugin = selectedPlugin();
     if (!plugin || !plugin->isRunning())
         return;
+    showNotice({});
 
-    if (plugin->manifest().assistant) {
-        if (!startRun(plugin, text))
-            return;
-    } else {
+    if (!plugin->manifest().assistant) {
         m_run.clear();
         m_activeRequestId = plugin->sendRequest(
             QStringLiteral("assistant.prompt"), QJsonObject{{QStringLiteral("text"), text}},
             [this](const QJsonValue &result, const QJsonObject &error) {
                 handleAnswer(result, error);
             });
+        beginTurn(plugin, text);
+        return;
     }
 
-    m_input->clear();
-    addMessage(tr("You"), false)->setText(text);
-    addMessage(plugin->manifest().name, true);
-
-    m_busy = true;
-    m_streamed = false;
-    m_activePlugin = plugin;
-    m_input->setEnabled(false);
-    m_sendButton->setEnabled(false);
-    m_stopButton->setEnabled(true);
-    m_newButton->setEnabled(false);
-    m_modelBox->setEnabled(false); // model changes apply from the next prompt
-
-    startBusyIndicator();
-}
-
-bool AssistantDock::startRun(PluginProcess *plugin, const QString &text)
-{
-    const auto refuse = [this](const QString &reason) {
-        QMessageBox::warning(this, tr("Not sent"), reason);
-        return false;
-    };
     std::optional<PackageInput> input = m_prepared;
     if (input)
         input->instruction = text;
     else if (m_chatSource)
         input = m_chatSource(text);
-    if (!input)
-        return refuse(tr("The action \"Chat\" cannot be used. Check Settings > AI actions."));
+    if (!input) {
+        showNotice(tr("The action \"Chat\" cannot be used. Check Settings > AI actions."));
+        return;
+    }
+    if (!m_contextSource || !ContextBuilder::isUsedBy(input->action)) {
+        startRun(plugin, *input, text);
+        return;
+    }
 
+    setBusy(true);
+    m_contextSource(*input, [this, request = ++m_contextRequest, plugin = QPointer(plugin),
+                             input = *input, text](const ContextBuilder::Result &context) {
+        if (request != m_contextRequest)
+            return; // stopped
+        setBusy(false);
+        if (!context) {
+            showNotice(context.error());
+        } else if (!plugin || !plugin->isRunning()) {
+            showNotice(tr("The assistant has stopped."));
+        } else {
+            PackageInput complete = input;
+            complete.builtContext = context->items;
+            startRun(plugin, complete, text);
+        }
+    });
+}
+
+void AssistantDock::startRun(PluginProcess *plugin, PackageInput input, const QString &text)
+{
     const QString pluginId = plugin->manifest().id;
+    if (input.context.projectRoot != plugin->projectRoot()) {
+        showNotice(tr("Another folder has been opened. Start the action again."));
+        return;
+    }
     if (m_conversation.isEmpty())
         m_conversation = PackageBuilder::newId(QLatin1Char('c'));
-    input->run = PackageBuilder::newId(QLatin1Char('r'));
-    input->conversation = m_conversation;
-    input->turn = m_turn + 1;
-    input->model = m_pickedModel;
-    input->rights = m_host->runRights(pluginId);
+    input.run = PackageBuilder::newId(QLatin1Char('r'));
+    input.conversation = m_conversation;
+    input.turn = m_turn + 1;
+    input.model = m_pickedModel;
+    input.rights = m_host->runRights(pluginId);
     if (m_memory)
-        m_memory->fillPackage(pluginId, *input);
-    const std::expected<RunPackage, QString> package = PackageBuilder::build(*input);
-    if (!package)
-        return refuse(package.error());
+        m_memory->fillPackage(pluginId, input);
+    const std::expected<RunPackage, QString> package = PackageBuilder::build(input);
+    if (!package) {
+        showNotice(package.error());
+        return;
+    }
 
-    const QString path = input->context.filePath;
+    const QString path = input.context.filePath;
     if (!package->params.value(QStringLiteral("context")).toArray().isEmpty() &&
         AssistantTools::mayContainSecrets(path)) {
         const auto choice = QMessageBox::question(
             this, tr("Send file?"),
             tr("\"%1\" may contain secrets. Send it to %2?")
-                .arg(TemplateRenderer::shownPath(input->context), plugin->manifest().name),
+                .arg(TemplateRenderer::shownPath(input.context), plugin->manifest().name),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
         // The plugin may have stopped while the question was open.
         if (choice != QMessageBox::Yes || m_host->runningPlugin(pluginId) != plugin)
-            return false;
+            return;
     }
 
     const std::optional<qint64> request = m_host->startRun(
         pluginId, *package, [this](const QJsonValue &result, const QJsonObject &error) {
             handleAnswer(result, error);
         });
-    if (!request)
-        return refuse(tr("This plugin may not receive your prompt. Its plugin.json does not ask "
-                         "for the right \"assistant.context\"."));
+    if (!request) {
+        showNotice(tr("This plugin may not receive your prompt. Its plugin.json does not ask for "
+                      "the right \"assistant.context\"."));
+        return;
+    }
     if (m_memory)
-        m_memory->beginRun(pluginId, *input);
+        m_memory->beginRun(pluginId, input);
     m_activeRequestId = *request;
     m_run = package->run;
     ++m_turn;
-    return true;
+    beginTurn(plugin, text);
+}
+
+void AssistantDock::beginTurn(PluginProcess *plugin, const QString &text)
+{
+    // Another action may have filled the input since this was sent.
+    if (m_input->toPlainText().trimmed() == text)
+        m_input->clear();
+    addMessage(tr("You"), false)->setText(text);
+    addMessage(plugin->manifest().name, true);
+    m_streamed = false;
+    m_activePlugin = plugin;
+    setBusy(true);
+    startBusyIndicator();
+}
+
+void AssistantDock::setBusy(bool busy)
+{
+    m_busy = busy;
+    m_cancelling = false;
+    refreshPlugins(); // also enables and disables the controls
+    if (!busy)
+        m_input->setFocus();
+}
+
+void AssistantDock::showNotice(const QString &text)
+{
+    m_notice->setText(LineDiff::markHidden(text)); // may name an imported action
+    m_notice->setVisible(!text.isEmpty());
 }
 
 void AssistantDock::handleAnswer(const QJsonValue &result, const QJsonObject &error)
 {
     stopBusyIndicator(); // also covers error / empty replies
+    if (!error.isEmpty() && !m_run.isEmpty())
+        emit runDiscarded(m_run);
     if (!m_lastMessage) {
         finishTurn();
         return;
@@ -888,24 +940,28 @@ AssistantMessageWidget *AssistantDock::addMessage(const QString &role, bool acce
 
 void AssistantDock::cancelPrompt()
 {
-    if (!m_busy || m_cancelling || !m_activePlugin)
+    if (!m_busy || m_cancelling)
         return;
+    if (!m_activePlugin) {
+        ++m_contextRequest;
+        setBusy(false);
+        return;
+    }
     m_cancelling = true;
     m_stopButton->setEnabled(false); // one cancel per turn
-    if (m_run.isEmpty())
+    if (m_run.isEmpty()) {
         m_activePlugin->sendNotification(QStringLiteral("assistant.cancel"), QJsonObject());
-    else
+    } else {
         m_host->cancelRun(m_activePlugin->manifest().id, m_run);
+        emit runDiscarded(m_run); // now, since the plugin may take long to answer
+    }
 }
 
 void AssistantDock::finishTurn()
 {
-    m_busy = false;
-    m_cancelling = false;
     m_activePlugin = nullptr;
     m_activeRequestId = -1;
-    refreshPlugins();
-    m_input->setFocus();
+    setBusy(false);
 }
 
 void AssistantDock::startBusyIndicator()

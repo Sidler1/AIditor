@@ -91,6 +91,9 @@ public:
     void accept(const QString &path, int revision);
     void reject(const QString &path); // everything suggested for this file
     void update(const QString &path);
+    // Takes back what a cancelled or failed run has suggested and the user has not
+    // decided yet. Suggestions of earlier runs for the same files come back.
+    void discardRun(const QString &runId);
 
 signals:
     void changed(); // pending() differs from before
@@ -104,6 +107,8 @@ private:
         // Suggested since the last full replacement, if there was one.
         bool replaced = false;
         QList<TextEdit> edits;
+        QString runId;                       // the last run that changed this entry
+        std::shared_ptr<const Entry> before; // the entry before that run, if any
     };
     // A request in three parts: the first runs in the UI thread when its turn
     // comes, the second in the worker, the last in the UI thread again. An

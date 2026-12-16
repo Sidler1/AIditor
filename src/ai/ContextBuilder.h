@@ -48,6 +48,10 @@ public:
     // arguments give equal results. Takes time for a large file.
     static Result build(const PackageInput &input, const StructuredContext &structure);
 
+    // Whether a run of this action gets its context from here: if it lists
+    // "surroundings". With "file" it gets the whole file, see PackageBuilder.
+    static bool isUsedBy(const Action &action);
+
     // The local checks: why this cannot be sent; empty if it can. Reads the disk.
     static QString check(const PackageInput &input);
 

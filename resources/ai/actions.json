@@ -44,6 +44,20 @@
       "menus": ["editor", "dock", "palette"],
       "order": 20
     },
+    "refactor": {
+      "revision": 1,
+      "title": "Refactor with AI",
+      "description": "Improve the structure of the selected code without changing what it does.",
+      "template": "Refactor {{selection}} from {{file}}.\nMake the code easier to read and to change, but keep what it does. Keep the style of the file, and change other code only where the refactoring needs it. If you need a part of the file that is not in the context, read it first. Then say in two or three sentences what is better now.",
+      "needs": "selectionOrFile",
+      "input": { "mode": "optional", "label": "What should be better?" },
+      "context": ["selection", "surroundings"],
+      "contextTokens": 4000,
+      "output": { "kind": "diff" },
+      "rights": { "read": "project", "edit": "file", "memory": "read" },
+      "menus": ["editor", "dock", "palette"],
+      "order": 25
+    },
     "tests": {
       "revision": 1,
       "title": "Write tests",

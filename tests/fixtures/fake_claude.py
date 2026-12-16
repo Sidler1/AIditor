@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stand-in for the `claude` CLI in tst_aipackage, with a scripted model.
+"""Stand-in for the `claude` CLI in the tests, with a scripted model.
 
 Takes the options codeclaude passes, starts the MCP server from --mcp-config and
 prints stream-json.
@@ -53,10 +53,7 @@ parser.add_argument("--allowedTools", default="")
 options = parser.parse_args()
 
 prompt = sys.stdin.read()
-if scripted_model.script_of(prompt).get("wait"):
-    emit({"type": "stream_event", "event": {"delta": {"type": "text_delta", "text": "waiting"}}})
-    signal.pause()  # until a cancel ends the process
-
+steps = scripted_model.script_of(prompt)
 servers = json.loads(options.mcp_config)["mcpServers"]
 client = McpClient(servers["aiditor"]) if servers else None
 tools = client.request("tools/list", {})["tools"] if client else []
@@ -74,5 +71,10 @@ def call(name, arguments):
 text = scripted_model.answer(options.append_system_prompt, prompt, tools, call)
 if client:
     client.close()
+if steps.get("wait"):
+    emit({"type": "stream_event", "event": {"delta": {"type": "text_delta", "text": "waiting"}}})
+    signal.pause()  # until a cancel ends the process
+if "error" in steps:
+    sys.exit(steps["error"])
 emit({"type": "stream_event", "event": {"delta": {"type": "text_delta", "text": text}}})
 emit({"type": "result", "result": text})

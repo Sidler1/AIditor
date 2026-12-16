@@ -21,6 +21,7 @@ class QToolButton;
 class ActionCommands;
 class AssistantDock;
 class CommandPalette;
+class ContextBuilder;
 class DiffPreview;
 class EditorWidget;
 class FileTreeDock;
@@ -191,6 +192,7 @@ private:
     PluginHost *m_pluginHost;
     ActionCommands *m_actionCommands;
     MemoryService *m_memory;
+    ContextBuilder *m_contextBuilder;
     AssistantDock *m_assistant;
     EditApproval *m_editApproval; // suggested changes waiting for the user
     DiffPreview *m_diffPreview = nullptr;

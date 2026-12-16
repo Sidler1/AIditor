@@ -1,11 +1,11 @@
 # Offline eval of AI actions
 
-`tst_aieval` (`tests/eval/`) compares what the assistant is sent: the whole file, as the panel
-does today, against the [context within a budget](ai-actions.md#context-within-a-budget). It needs
+`tst_aieval` (`tests/eval/`) compares two contexts for the assistant: the whole file, as most
+actions send it, and the [context within a budget](ai-actions.md#context-within-a-budget). It needs
 no network, no plugin and no model, so it runs with `ctest`. Cases exist for one action,
-"Refactor with AI".
+"Refactor with AI", which is sent within the budget.
 
-**Result: in this set the budget does lose cases.** It keeps 9 of 13 and sends 62 % less. This is no
+**Result: in this set the budget does lose cases.** It keeps 9 of 13 and sends 63 % less. This is no
 proof that a shorter context is as good, see [what it cannot show](#what-is-measured).
 
 ## Result
@@ -16,7 +16,7 @@ harm. It shows that the cases notice one.
 | Context | Solved | Edits apply | Parses | Only the region changed | Tokens, all cases |
 |---|---|---|---|---|---|
 | Full file | 13 of 13 | 13 | 13 | 13 | 68,781 |
-| Budget (4000 tokens) | 9 of 13 | 12 | 12 | 12 | 25,799 |
+| Budget (4000 tokens) | 9 of 13 | 12 | 12 | 12 | 25,763 |
 | Quarter of it | 4 of 13 | 12 | 12 | 12 | 11,232 |
 
 | Case the budget loses | Why |
@@ -79,7 +79,7 @@ So a green test means "no new loss", not "no loss". Without the C++ and the Pyth
 ## Adding a case
 
 Each case is a folder in `tests/eval/cases/<action>/`. `action.json` holds the action if the app has
-no built-in one with this id, as for `refactor`. Without `contextTokens` the default of 4000 applies.
+no built-in one with this id. Without `contextTokens` the default of 4000 applies.
 For another action, add a folder and load it in `tst_aieval.cpp`.
 
 `case.json`:

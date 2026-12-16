@@ -40,7 +40,7 @@ namespace {
 const QString kPlugin = QStringLiteral("hostapi"); // has the capability "assistant"
 const QString kExplainStart = QStringLiteral("Explain the selected text (context ctx-2) from "
                                              "\"main.cpp\".\n");
-const QStringList kBuiltInEntries{"Explain", "Fix", "Write tests", "Document"};
+const QStringList kBuiltInEntries{"Explain", "Fix", "Refactor with AI", "Write tests", "Document"};
 
 QJsonObject review(const QString &title = QStringLiteral("Review"))
 {
@@ -172,15 +172,18 @@ private slots:
 
         openWindow();
         startAssistant();
-        QCOMPARE(menuEntries(), QStringList({"Document", "Project", "Repair", "Read & check"}));
-        QCOMPARE(paletteEntries(), QStringList({"Document", "Repair", "Read & check"}));
+        QCOMPARE(menuEntries(), QStringList({"Document", "Project", "Repair", "Refactor with AI",
+                                             "Read & check"}));
+        QCOMPARE(paletteEntries(),
+                 QStringList({"Document", "Repair", "Refactor with AI", "Read & check"}));
 
         // Another project has its own changes.
         const QString other = m_dir->filePath(QStringLiteral("other"));
         QVERIFY(QDir().mkpath(other));
         m_window->showAllPanels(other);
         QTRY_COMPARE(paletteEntries(),
-                     QStringList({"Document", "Explain", "Repair", "Read & check"}));
+                     QStringList({"Document", "Explain", "Repair", "Refactor with AI",
+                                  "Read & check"}));
     }
 
     void entriesFollowTheSelection()

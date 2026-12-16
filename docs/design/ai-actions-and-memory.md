@@ -232,6 +232,8 @@ The built-in file is compiled in as a Qt resource (`resources/ai/actions.json`).
 - Two entries of the editor submenu are **core commands, not actions**, because no template is involved: "Add to chat"
   puts the selection into the dock as a chip; "Remember this…" opens the dialog of §3.8 for a new entry written by the
   user. The submenu has these two plus the four actions above.
+- Added later: `refactor`, "Refactor with AI", `order` 25. It lists `surroundings` instead of `file` and so is the first
+  action within a token budget, see [AI actions](../features/ai-actions.md#refactor-with-ai).
 - Dock input: `/fix it returns 250` runs `fix` with the rest of the line as input. `/remember <text>` opens the same
   dialog as "Remember this…". `remember` is therefore a reserved id. An unknown `/name` is not sent; the dock says
   "Unknown command".

@@ -36,6 +36,24 @@ and rules.
   it first.
 - It is sent with the context and the rights of the action, also if the user has changed the
   text. After the input was emptied, the next prompt is the free prompt, the action `chat`.
+- What cannot be sent is explained by a line above the input, and the text stays. Only a file
+  that may contain secrets opens a question.
+
+## Refactor with AI
+
+The built-in action `refactor` is the first one that goes the whole way within a budget.
+
+1. The user selects code, takes "Refactor with AI" from the context menu or the command
+   palette, and presses Enter in the assistant panel.
+2. `ContextBuilder` chooses the context on worker threads. Stop ends this step too; then
+   nothing was sent.
+3. `PackageBuilder` adds the notes that the [memory mode](ai-memory.md#modes) allows, and the
+   plugin of the user runs in its own process. The editor stays usable.
+4. The answer comes as [suggested changes](suggested-changes.md). Accept changes the editor,
+   Reject changes nothing.
+
+Stop, an error or the end of the plugin process is shown in the conversation and takes back
+what this run has suggested. The action may read notes, but not suggest new ones.
 
 ## Settings page
 
@@ -55,10 +73,11 @@ Settings → AI actions edits the actions for all projects or for the open one.
 
 ## Not built yet
 
-- The assistant panel does not use `ContextBuilder` yet. It attaches the open file as listed
-  under [Package](#package). Sending less is a cut that needs the
+- Only actions with `surroundings` in their `context` get it from `ContextBuilder`, so far
+  `refactor`. The others attach the open file as listed under [Package](#package). Sending
+  less there is a cut that needs the
   [comparison of the design](../design/ai-threat-model-budget-guardrails.md#34-procedure-for-a-cut) first.
-  The [offline eval](ai-eval.md) already shows which information gets lost.
+  The [offline eval](ai-eval.md) shows which information a budget loses.
 - The settings page does not show `contextTokens`. It can be set in the file or by an import.
 - The right `edit: selection` is only enforced for the file, not for the selected lines.
 - The panel does not show what is attached, and nothing can be removed from it.
@@ -71,7 +90,7 @@ Settings → AI actions edits the actions for all projects or for the open one.
 
 | Layer | File |
 |---|---|
-| Built-in | `resources/ai/actions.json`, part of the program: `chat`, `explain`, `fix`, `tests`, `document` |
+| Built-in | `resources/ai/actions.json`, part of the program: `chat`, `explain`, `fix`, `refactor`, `tests`, `document` |
 | Global | `~/.config/AIditor/actions.json` |
 | Project | `~/.config/AIditor/projects/<key>/actions.json`; the key is made from the path of the project |
 
@@ -202,4 +221,5 @@ An import has two steps, so that the user can see everything before it is saved:
    also as a built-in action, it is skipped unless the choice is to replace it or to
    import it as a copy.
 
-`tst_actions`, `tst_contextbuilder` and `tst_aipackage` test these classes and `tst_actionsui` the user interface, see [testing](../testing.md).
+`tst_actions`, `tst_contextbuilder` and `tst_aipackage` test these classes, `tst_actionsui` the user interface and
+`tst_refactorflow` the way from the selection to the accepted change, see [testing](../testing.md).
