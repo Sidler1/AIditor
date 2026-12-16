@@ -141,17 +141,26 @@ bool PluginHost::startPlugin(const QString &id, QWidget *dialogParent)
         return false;
 
     auto *plugin = new PluginProcess(manifest, this);
-    m_confirmed.insert(plugin, *confirmed);
     const QString projectRoot = m_services ? m_services->projectRootPath() : QString();
     plugin->setProjectRoot(projectRoot);
     if (PluginSandbox::available()) {
         PluginSandbox::createAppFolders();
+        const QString error = plugin->useSandbox(PluginSandbox::userExtraPaths());
+        if (!error.isEmpty()) {
+            // Never with the open network instead.
+            qWarning("[plugin %s] no network proxy: %s", qPrintable(id), qPrintable(error));
+            if (m_services) {
+                m_services->showMessage(
+                    tr("%1 cannot start: its network proxy failed.").arg(manifest.name));
+            }
+            delete plugin;
+            return false;
+        }
         m_sandboxed.insert(plugin);
-        plugin->setLaunchCommand(
-            PluginSandbox::wrap(manifest, projectRoot, PluginSandbox::userExtraPaths()));
     } else {
         qWarning("bwrap not found: plugin %s runs without filesystem sandboxing", qPrintable(id));
     }
+    m_confirmed.insert(plugin, *confirmed);
     connect(plugin, &PluginProcess::requestReceived, this,
             [this, plugin](const QJsonObject &message) { handleRequest(plugin, message); });
     connect(plugin, &PluginProcess::started, plugin, [plugin] {

@@ -32,6 +32,7 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 | `tst_settings` | `tests/tst_settings.cpp` | Saved keyboard shortcut overrides |
 | `tst_pathconfinement` | `tests/tst_pathconfinement.cpp` | Keeping plugin paths inside the project |
 | `tst_networkproxy` | `tests/tst_networkproxy.cpp` | The [proxy for host lists](features/plugin-permissions.md#network-proxy): listed and unlisted hosts, names that lead to local addresses, malformed requests, and the tunnel |
+| `tst_pluginsandbox` | `tests/tst_pluginsandbox.cpp` | The [way of a plugin to the network](features/plugin-permissions.md#from-the-plugin-to-the-proxy): arguments for `bwrap`, the relay `aiditor-netbridge`, and the proxy that starts and ends with a plugin |
 | `tst_pluginhost` | `tests/tst_pluginhost.cpp` | The assistant API of the plugin host (`assistant.toolCall`) and the rights the user confirms |
 | `tst_editapproval` | `tests/tst_editapproval.cpp` | Holding, accepting and rejecting suggested changes, conflicts, and the line diff |
 | `tst_diffpreview` | `tests/tst_diffpreview.cpp` | The panel for suggested changes and the way of an accepted change into the editor |
@@ -57,16 +58,27 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 
 `ctest` shows a test as passed even if cases of it were skipped. Run it with `-V` to see `SKIP`.
 
-`tst_pluginprocess`, `tst_lspclient`, `tst_languagefeatures`, `tst_structuredcontext` and
-`tst_codeclaude` need Python 3. If CMake finds no
+`tst_pluginprocess`, `tst_lspclient`, `tst_languagefeatures`, `tst_structuredcontext`,
+`tst_pluginsandbox` and `tst_codeclaude` need Python 3. If CMake finds no
 interpreter, it prints a warning and does not register them. `tst_pluginhost`,
 `tst_aipackage`, `tst_actionsui`, `tst_memorymodes` and `tst_refactorflow` are always registered.
 Without `python3` in the `PATH`, `tst_aipackage` skips what needs a plugin and the others skip
 everything. `tst_contextbuilder` skips its two cases with a language
 server if CMake found no Python 3.
-`realSandboxHidesMemoryAndSettings` in `tst_memorymodes` is skipped where `bwrap` is missing or may
-not create a sandbox, for example inside of another one. `listeningSocketServes` and
-`failedListenIsReported` in `tst_networkproxy` are skipped where Unix sockets are not allowed.
+`realSandboxHidesMemoryAndSettings` in `tst_memorymodes` and `realSandboxReachesOnlyListedHosts` in
+`tst_pluginsandbox` are skipped where `bwrap` is missing or may
+not create a sandbox, for example inside of another one.
+
+A plugin with a network right needs a Unix socket for its proxy. Where these are not allowed, as in the
+sandbox of some coding agents, these cases are skipped:
+
+| Test | Cases |
+|---|---|
+| `tst_networkproxy` | `listeningSocketServes`, `failedListenIsReported` |
+| `tst_pluginsandbox` | `bridgeConnectsToTheSocket`, `processBringsItsProxy`, `realSandboxReachesOnlyListedHosts` |
+| `tst_memorymodes` | `pageWarnsAboutCloudPlugins` |
+| `tst_refactorflow` | the three rows with `codeclaude` |
+
 Without tree-sitter grammars, `tst_treesitter` only checks that the syntax layer
 returns nothing, `tst_editorsyntax` that the regex rules stay in use, and
 `tst_structuredcontext` that the parts from the server are still there. `tst_aieval` is
@@ -86,6 +98,8 @@ skipped if the C++ or the Python grammar is missing.
 - `tst_structuredcontext` and `tst_contextbuilder` use the same server without any window.
 - `tst_networkproxy` uses real sockets, but no name leaves the machine: the test says what
   a name resolves to, and "public" addresses end at a server on loopback.
+- `tst_pluginsandbox` runs the relay without a sandbox. A script in place of `bwrap` asks the
+  proxy of a plugin for a host. Only `realSandboxReachesOnlyListedHosts` uses the real `bwrap`.
 - `tst_pluginhost` starts the plugins in `tests/fixtures/hostapi*`, which relay
   tool calls to the host. It checks reading and listing, refused escapes, that
   edits are only proposed, that memory suggestions reach the core, and the
@@ -101,7 +115,7 @@ skipped if the C++ or the Python grammar is missing.
   test names and returns what it got to see. `fake_claude.py` takes the place of the CLI.
   How [another transport](features/ai-actions.md#writing-a-second-transport) joins.
 - `tst_refactorflow` uses the same plugins and stand-ins in the real main window, plus a
-  script in place of `bwrap` that starts the plugin without a sandbox. The model can also
+  script in place of `bwrap` that starts the plugin without a sandbox and relay. The model can also
   be told to wait, to fail or to end the plugin.
 - `tst_memorymodes` starts `tests/fixtures/hostapi` with the same kind of script in place of `bwrap`.
   Only `realSandboxHidesMemoryAndSettings` uses the real one.

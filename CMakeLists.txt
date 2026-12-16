@@ -146,6 +146,15 @@ qt_add_resources(aiditor_lib "ai"
 qt_add_executable(AIditor src/main.cpp)
 target_link_libraries(AIditor PRIVATE aiditor_lib)
 
+# Runs in the sandbox of plugins with a network right. It must lie next to AIditor.
+# Linux only, like the sandbox.
+if(LINUX)
+    find_package(Threads REQUIRED)
+    add_executable(aiditor-netbridge src/netbridge/main.cpp)
+    set_target_properties(aiditor-netbridge PROPERTIES AUTOMOC OFF)
+    target_link_libraries(aiditor-netbridge PRIVATE Threads::Threads)
+endif()
+
 qt_add_resources(AIditor "theme"
     PREFIX "/"
     BASE "resources"

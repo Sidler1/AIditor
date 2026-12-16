@@ -1,3 +1,4 @@
+#include "UnixSockets.h"
 #include "plugins/NetworkProxy.h"
 #include "plugins/PluginManifest.h"
 
@@ -10,11 +11,6 @@
 #include <QTcpSocket>
 #include <QTemporaryDir>
 
-#include <sys/socket.h>
-#include <unistd.h>
-
-#include <cerrno>
-
 namespace {
 
 // Addresses from the ranges for documentation stand for servers on the internet.
@@ -26,16 +22,6 @@ const QByteArray kEstablished = "HTTP/1.1 200 Connection established\r\n\r\n";
 QByteArray connectTo(const QByteArray &target)
 {
     return "CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n\r\n";
-}
-
-// Some sandboxes, also those of coding agents, refuse Unix sockets with a path.
-bool mayCreateUnixSockets()
-{
-    const int descriptor = ::socket(AF_UNIX, SOCK_STREAM, 0);
-    if (descriptor < 0)
-        return errno != EPERM && errno != EACCES;
-    ::close(descriptor);
-    return true;
 }
 
 } // namespace
@@ -54,6 +40,8 @@ private slots:
     void listedHostIsTunnelled();
     void unlistedHostIsRefused_data();
     void unlistedHostIsRefused();
+    void allHostsRight_data();
+    void allHostsRight();
     void localAddressIsRefused_data();
     void localAddressIsRefused();
     void realLookupOfLocalhostIsRefused();
@@ -74,6 +62,8 @@ private slots:
 private:
     // Starts the proxy for a manifest with these hosts.
     void startProxy(const QStringList &hosts);
+    // Starts it for a manifest with this value of "network".
+    void startProxyFor(const QJsonValue &network);
     NetworkProxy::Network fakeNetwork();
     // Connects the client to the proxy.
     void open(QLocalSocket *client);
@@ -145,10 +135,14 @@ NetworkProxy::Network TstNetworkProxy::fakeNetwork()
 
 void TstNetworkProxy::startProxy(const QStringList &hosts)
 {
+    startProxyFor(QJsonObject{{"hosts", QJsonArray::fromStringList(hosts)}});
+}
+
+void TstNetworkProxy::startProxyFor(const QJsonValue &network)
+{
     const QString path = m_dir->filePath(QStringLiteral("plugin.json"));
     QFile file(path);
     QVERIFY(file.open(QIODevice::WriteOnly));
-    const QJsonObject network{{"hosts", QJsonArray::fromStringList(hosts)}};
     file.write(QJsonDocument(QJsonObject{{"id", "demo"},
                                          {"name", "Demo"},
                                          {"command", QJsonArray{"true"}},
@@ -273,6 +267,47 @@ void TstNetworkProxy::unlistedHostIsRefused()
     const QMutexLocker lock(&m_mutex);
     QCOMPARE(m_resolved, QStringList());
     QCOMPARE(m_dialled, QStringList());
+}
+
+void TstNetworkProxy::allHostsRight_data()
+{
+    QTest::addColumn<QByteArray>("target");
+    QTest::addColumn<QString>("resolved"); // the name the proxy looks up
+    QTest::addColumn<QString>("dialled");  // empty if refused
+
+    QTest::newRow("name") << QByteArray("other.example.net:8443") << "other.example.net"
+                          << "203.0.113.7:8443";
+    QTest::newRow("IPv4") << QByteArray("203.0.113.7:443") << "203.0.113.7" << "203.0.113.7:443";
+    QTest::newRow("IPv6") << QByteArray("[2606:4700::1]:443") << "2606:4700::1"
+                          << "203.0.113.7:443";
+    QTest::newRow("localhost") << QByteArray("localhost:443") << "localhost" << "";
+    QTest::newRow("IPv4 loopback") << QByteArray("127.0.0.1:443") << "127.0.0.1" << "";
+    QTest::newRow("IPv6 loopback") << QByteArray("[::1]:443") << "::1" << "";
+}
+
+// "network": true opens the internet, but not this machine and its network.
+void TstNetworkProxy::allHostsRight()
+{
+    QFETCH(QByteArray, target);
+    QFETCH(QString, resolved);
+    QFETCH(QString, dialled);
+    m_names = {{resolved, {dialled.isEmpty() ? QStringLiteral("127.0.0.1") : kPublic}}};
+    startProxyFor(true);
+
+    if (dialled.isEmpty()) {
+        QTest::ignoreMessage(QtWarningMsg, "[plugin demo] network: refused, " + target +
+                                               " leads to a local address");
+        const QByteArray answer = answerTo(connectTo(target));
+        QVERIFY2(answer.startsWith("HTTP/1.1 403 Forbidden\r\n"), answer);
+        QCOMPARE(this->dialled(), QStringList());
+    } else {
+        QLocalSocket client;
+        open(&client);
+        client.write(connectTo(target));
+        QTRY_COMPARE(client.bytesAvailable(), kEstablished.size());
+        QCOMPARE(client.readAll(), kEstablished);
+        QCOMPARE(this->dialled(), QStringList{dialled});
+    }
 }
 
 void TstNetworkProxy::localAddressIsRefused_data()

@@ -44,7 +44,8 @@ private slots:
     void refusesRights_data();
     void refusesRights();
     void refusesUnreadableFile();
-    void onlyNetworkRightOpensSandbox();
+    void noRightSharesTheNetwork_data();
+    void noRightSharesTheNetwork();
     void assistantOnlyReadsTheProject();
     void grantedPathsDoNotOpenTheProject();
     void codeclaudeManifest();
@@ -216,16 +217,25 @@ void TstManifest::refusesUnreadableFile()
     QVERIFY(parse(hosts(20)).isValid());                             // the most allowed
 }
 
-void TstManifest::onlyNetworkRightOpensSandbox()
+void TstManifest::noRightSharesTheNetwork_data()
 {
-    const QString share = QStringLiteral("--share-net");
-    const auto arguments = [](const QString &members) {
-        return PluginSandbox::wrap(parse(members), QString(), {});
-    };
-    QVERIFY(!arguments(QString()).contains(share));
-    QVERIFY(!arguments(QStringLiteral(R"("network": {"hosts": [], "userHosts": true})"))
-                 .contains(share));
-    QVERIFY(arguments(QStringLiteral(R"("network": true)")).contains(share));
+    QTest::addColumn<QString>("members");
+    QTest::newRow("no network") << QString();
+    QTest::newRow("only hosts of the user") << R"("network": {"hosts": [], "userHosts": true})";
+    QTest::newRow("hosts") << R"("network": {"hosts": ["example.org"]})";
+    QTest::newRow("all hosts") << R"("network": true)";
+}
+
+void TstManifest::noRightSharesTheNetwork()
+{
+    QFETCH(QString, members);
+    const PluginManifest manifest = parse(members);
+    QVERIFY(manifest.isValid());
+    for (const QString &socket : {QString(), QStringLiteral("/run/user/1/proxy")}) {
+        const QStringList arguments = PluginSandbox::wrap(manifest, QString(), {}, socket);
+        QVERIFY(arguments.contains(QStringLiteral("--unshare-all")));
+        QVERIFY(!arguments.contains(QStringLiteral("--share-net")));
+    }
 }
 
 namespace {

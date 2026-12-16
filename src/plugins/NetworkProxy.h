@@ -11,10 +11,10 @@ class QObject;
 class QTcpSocket;
 struct PluginManifest;
 
-// The only way out for a plugin with a host list: an HTTP proxy on a Unix socket
-// that accepts CONNECT to exactly the "name:port" entries of its manifest. It
-// resolves the name itself, refuses local addresses and connects to the address
-// it checked. Everything else gets an HTTP error and a line in the log.
+// The only way out for a plugin in the sandbox: an HTTP proxy on a Unix socket that
+// accepts CONNECT to exactly the "name:port" entries of its manifest, or to every
+// host with "network": true. It resolves the name itself, refuses local addresses
+// and connects to the address it checked. Everything else gets an HTTP error and a line in the log.
 // The work runs on a thread of its own.
 class NetworkProxy {
 public:

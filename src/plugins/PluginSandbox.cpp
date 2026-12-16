@@ -4,6 +4,7 @@
 #include "ai/MemoryStore.h"
 #include "ai/TemplateStore.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QSettings>
@@ -13,6 +14,7 @@
 
 namespace {
 const QString kExtraPathsKey = QStringLiteral("sandbox/extraPaths");
+const QString kBridgePort = QStringLiteral("3128"); // each sandbox has a loopback of its own
 
 QString canonical(const QString &path)
 {
@@ -55,6 +57,25 @@ QStringList placesOfAppFolders(const QStringList &mounted)
     }
     places.removeDuplicates();
     return places;
+}
+
+// Both keep their place, so that no mount point appears in a granted folder.
+QStringList bridgeMounts(const QString &bridge, const QString &proxySocket)
+{
+    const QString mount = QStringLiteral("--ro-bind");
+    return {mount, proxySocket, proxySocket, mount, bridge, bridge};
+}
+
+QStringList proxyVariables()
+{
+    const QString url = QStringLiteral("http://127.0.0.1:") + kBridgePort;
+    QStringList args;
+    // Programs differ in which case they read.
+    for (const char *name : {"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"})
+        args << QStringLiteral("--setenv") << QLatin1String(name) << url;
+    for (const char *name : {"NO_PROXY", "no_proxy"})
+        args << QStringLiteral("--setenv") << QLatin1String(name) << QString();
+    return args;
 }
 } // namespace
 
@@ -125,15 +146,13 @@ bool PluginSandbox::containsAppFolders(const QString &path)
 }
 
 QStringList PluginSandbox::wrap(const PluginManifest &manifest, const QString &projectRoot,
-                                const QStringList &extraPaths)
+                                const QStringList &extraPaths, const QString &proxySocket)
 {
     QStringList args{QStringLiteral("bwrap"), QStringLiteral("--die-with-parent"),
                      QStringLiteral("--unshare-all")};
-    // TODO: a host list needs the proxy of ai-threat-model-budget-guardrails.md
-    // §4.4. Until then bwrap can only open the whole network, and
-    // PermissionDialog tells the user so before they allow it.
+    // Part of --unshare-all, but said where it matters: the proxy is the only way out.
     if (manifest.usesNetwork())
-        args << QStringLiteral("--share-net");
+        args << QStringLiteral("--unshare-net");
 
     args << QStringLiteral("--proc") << QStringLiteral("/proc") << QStringLiteral("--dev")
          << QStringLiteral("/dev") << QStringLiteral("--tmpfs") << QStringLiteral("/tmp")
@@ -222,7 +241,14 @@ QStringList PluginSandbox::wrap(const PluginManifest &manifest, const QString &p
     if (pluginIsHidden)
         args << QStringLiteral("--ro-bind") << manifest.directory << manifest.directory;
 
+    const bool usesProxy = manifest.usesNetwork() && !proxySocket.isEmpty();
+    const QString bridge =
+        QCoreApplication::applicationDirPath() + QStringLiteral("/aiditor-netbridge");
+    if (usesProxy)
+        args << bridgeMounts(bridge, proxySocket) << proxyVariables();
     args << QStringLiteral("--chdir") << manifest.directory;
+    if (usesProxy)
+        args << bridge << kBridgePort << proxySocket;
     args << manifest.command;
     return args;
 }

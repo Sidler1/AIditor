@@ -9,16 +9,17 @@ struct PluginManifest;
 // system dirs read-only, a private /tmp, an empty home, the plugin directory
 // read-only, and the open project folder read/write. Anything else must come
 // from the manifest's "paths" (":ro" suffix = read-only) or the user's
-// additional paths in settings, and never shows the app's own data and settings;
-// network only if the manifest asks for it
-// (a host list does not limit the connection yet).
+// additional paths in settings, and never shows the app's own data and settings.
+// No sandbox has the network of the host. A plugin with a network right reaches the
+// socket of its NetworkProxy, through aiditor-netbridge and the proxy variables.
 class PluginSandbox {
 public:
     static bool available();
 
-    // Full launch argv (starting with bwrap). projectRoot may be empty.
+    // Full launch argv (starting with bwrap). projectRoot may be empty. Without the
+    // socket of a proxy the plugin has no network, whatever its manifest says.
     static QStringList wrap(const PluginManifest &manifest, const QString &projectRoot,
-                            const QStringList &extraPaths);
+                            const QStringList &extraPaths, const QString &proxySocket = {});
 
     // The folders of the app with the memory, the modes and the confirmed rights.
     // wrap() hides them from every plugin, whatever is mounted around them. They

@@ -22,6 +22,7 @@
 #include <functional>
 #include <memory>
 
+#include "UnixSockets.h"
 #include "ai/MemoryService.h"
 #include "app/MainWindow.h"
 #include "app/SettingsDialog.h"
@@ -222,6 +223,7 @@ void TstMemoryModes::initTestCase()
                        m_environment.filePath("config"));
     QCoreApplication::setOrganizationName("AIditorTest");
     QCoreApplication::setApplicationName("tst_memorymodes");
+    qputenv("XDG_RUNTIME_DIR", QFile::encodeName(m_environment.path())); // socket of the proxy
 
     m_realPath = qgetenv("PATH");
     const QString python = QStandardPaths::findExecutable("python3");
@@ -280,7 +282,7 @@ void TstMemoryModes::writePlugin(const QJsonObject &changes)
         QStringList{"assistant.context", "assistant.memory", "network:api.example.org:443"});
 }
 
-// A stand-in that starts the command without any sandbox.
+// A stand-in that starts the command without any sandbox and relay.
 void TstMemoryModes::setSandbox(bool available)
 {
     const QString path = m_environment.filePath("bin/bwrap");
@@ -289,7 +291,9 @@ void TstMemoryModes::setSandbox(bool available)
         return;
     writeFile(path, "#!/bin/sh\n"
                     "while [ \"$1\" != --chdir ]; do shift; done\n"
-                    "cd \"$2\" && shift 2 && exec \"$@\"\n");
+                    "cd \"$2\" && shift 2\n"
+                    "case \"$1\" in */aiditor-netbridge) shift 3;; esac\n"
+                    "exec \"$@\"\n");
     QVERIFY(QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
 }
 
@@ -935,6 +939,8 @@ void TstMemoryModes::pageAsksBeforeAuto()
 
 void TstMemoryModes::pageWarnsAboutCloudPlugins()
 {
+    if (!mayCreateUnixSockets())
+        QSKIP("a plugin with a network right needs a Unix socket, which is not allowed here");
     writePlugin({{"network", QJsonObject{{"hosts", QJsonArray{"api.example.org:443"}}}}});
     startHost();
     openPage();

@@ -120,10 +120,6 @@ PermissionDialog::PermissionDialog(const PluginManifest &manifest, const QString
         label->setProperty("warning", true);
         layout->addWidget(label);
     };
-    if (!manifest.networkHosts.isEmpty()) {
-        addWarning(tr("AIditor cannot enforce this list of servers yet. The plugin could "
-                      "connect to others as well."));
-    }
     if (sandboxed) {
         layout->addWidget(
             textLabel(manifest.assistant
@@ -133,6 +129,10 @@ PermissionDialog::PermissionDialog(const PluginManifest &manifest, const QString
                                "access the open project folder and a private /tmp."),
                       "permissionNote", this));
     } else {
+        if (!manifest.networkHosts.isEmpty()) {
+            addWarning(tr("AIditor cannot enforce this list of servers without a sandbox. The "
+                          "plugin could connect to others as well."));
+        }
         addWarning(tr("Bubblewrap (bwrap) is not installed. The plugin runs without a sandbox "
                       "and can access all your files and the network."));
     }
