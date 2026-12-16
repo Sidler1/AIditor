@@ -42,6 +42,8 @@ qt_add_library(aiditor_lib STATIC
     src/editor/OverlayScrollBar.h
     src/editor/SyntaxHighlighter.cpp
     src/editor/SyntaxHighlighter.h
+    src/plugins/AssistantTools.cpp
+    src/plugins/AssistantTools.h
     src/plugins/HostServices.h
     src/plugins/PathConfinement.cpp
     src/plugins/PathConfinement.h
