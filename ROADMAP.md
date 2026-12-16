@@ -164,9 +164,11 @@ fixes stop being one edit away from regressing. Spans versions; seed it now.
 
 - [ ] LSP client: diagnostics, completion, hover, go-to-definition (clangd & pyright first).
       Built: diagnostics, hover, go-to-definition, references
-      (`docs/features/language-servers.md`). Open: completion
+      (`docs/features/lsp.md`). Open: completion
 - [ ] Tree-sitter highlighting replacing the regex rules (fixes strings-in-comments edge
-      cases) — parsing must be incremental / off-main-thread, not just "swap the rules"
+      cases) — parsing must be incremental / off-main-thread, not just "swap the rules".
+      Built: C++ and Python, incremental and on a worker thread (`docs/features/syntax.md`).
+      Open: all other languages, which still use the regex rules
 - [ ] Problems panel (aggregates LSP diagnostics) + Output panel (plugin/build logs that
       today only reach the app log) — a bottom dock; reuses the v0.4 terminal dock area
 - [ ] Format-on-save (defers to LSP formatters) and path breadcrumbs above the editor

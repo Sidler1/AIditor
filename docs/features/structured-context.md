@@ -2,8 +2,8 @@
 
 `StructuredContextProvider` (`src/context/`) tells what is known about the code at
 one cursor position. It combines the [syntax tree](syntax.md) and the
-[language server](language-servers.md) and returns plain structs. It needs only Qt
-Core. Nothing in the app uses it yet.
+[language server](lsp.md) and returns plain structs. It needs only Qt Core and adds
+no dependency. Nothing in the app uses it yet.
 
 | Part | Content | Source |
 |---|---|---|
@@ -36,8 +36,9 @@ provider->request({path, languageId, text, offset}, client, [](const StructuredC
 
 - The handler is called exactly once, on the thread of the provider, and never
   before `request()` returns. Deleting the provider drops open requests.
-- Parsing runs on a worker thread. A server that does not answer delays the
-  result by its request timeout, 10 s by default.
+- Parsing runs on a worker thread. Each request parses the whole text.
+- A server that does not answer delays the result by its request timeout, 10 s by
+  default.
 - `client` is the `LspClient` of the file, or null. The file must be open there
   with the same text, so send pending changes first. The provider does not open or
   change documents.

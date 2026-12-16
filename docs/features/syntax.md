@@ -2,7 +2,8 @@
 
 The editor colors all languages with the regex rules in
 `src/editor/Language.cpp`. For C++ and Python, the colors of a
-[tree-sitter](https://tree-sitter.github.io/) syntax tree replace them.
+[tree-sitter](https://tree-sitter.github.io/) syntax tree replace them. `.h` files
+count as C++. C (`.c`) has no grammar.
 
 ## Colors in the editor
 
@@ -13,7 +14,7 @@ parses. Both ways of coloring use the same colors, set in
 
 | Situation | Colors |
 |---|---|
-| Language without a grammar, or build without tree-sitter | Regex rules |
+| Language without a grammar, or with one that cannot be used, or build without tree-sitter | Regex rules |
 | File is open, first parse not finished | Regex rules |
 | Text has changed, parse not finished | Regex rules for the changed part of a line; other text keeps its colors |
 | Parse finished | Tree, for the visible lines; other lines when they are scrolled into view |
@@ -55,7 +56,9 @@ The [structured context](structured-context.md) combines the last two with answe
 from a language server.
 
 Without a grammar for the language, `SyntaxTree::supports()` is false, trees are
-null, queries return nothing and `parsed()` is not emitted.
+null, queries return nothing and `parsed()` is not emitted. If the highlight query
+does not fit an installed grammar, the app log has a warning, `parsed()` is emitted
+and the trees are null.
 
 In code with syntax errors, tree-sitter can read the broken part differently
 after a change than when it parses the whole text at once. This goes away when
@@ -74,6 +77,7 @@ works as before.
 | Grammars | Installed package (`tree-sitter-cpp`, `tree-sitter-python`), else the archive in `third_party/tree-sitter/` | CMake warns and builds without that grammar |
 
 - On Arch Linux, install the core library with `pacman -S tree-sitter`.
+- With the core library, CMake also needs a C compiler, because the grammars are C.
 - To build without tree-sitter, use `cmake -S . -B build -DAIDITOR_TREE_SITTER=OFF`.
 - CMake prints the result as `tree-sitter grammars: cpp;python`.
 
@@ -91,9 +95,8 @@ supported. `tst_treesitter` tests the layer, see [testing](../testing.md).
 | tree-sitter-cpp | 0.23.4 | MIT | 1.1 MB archive, 3.4 MB compiled |
 | tree-sitter-python | 0.23.6 | MIT | 0.3 MB archive, 0.5 MB compiled |
 
-Compiled sizes are from a release build. With both parsers, the app grows from
-1.6 MB to 5.6 MB. A package that contains the parsers must include their
-`LICENSE` files.
+Compiled sizes are from a release build. The two parsers add about 4 MB to the app.
+A package that contains the parsers must include their `LICENSE` files.
 
 ### Why tree-sitter
 
