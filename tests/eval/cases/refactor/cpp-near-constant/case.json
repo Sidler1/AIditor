@@ -1,0 +1,29 @@
+{
+  "file": "src/Socket.cpp",
+  "input": "replace the number by the constant that exists for it",
+  "needs": [
+    "constexpr int kMaxAttempts = 5;"
+  ],
+  "needsOutside": false,
+  "informed": [
+    {
+      "oldText": "    for (int attempt = 0; attempt < 5; ++attempt) {",
+      "newText": "    for (int attempt = 0; attempt < kMaxAttempts; ++attempt) {"
+    }
+  ],
+  "uninformed": [
+    {
+      "oldText": "    for (int attempt = 0; attempt < 5; ++attempt) {",
+      "newText": "    for (int attempt = 0; attempt < kMaxRetries; ++attempt) {"
+    }
+  ],
+  "checks": {
+    "mustContain": [
+      "attempt < kMaxAttempts;"
+    ],
+    "mustNotContain": [
+      "attempt < 5"
+    ],
+    "maxChangedLines": 2
+  }
+}

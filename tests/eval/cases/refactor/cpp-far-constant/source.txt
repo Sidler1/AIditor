@@ -1,0 +1,16 @@
+#include <QList>
+
+constexpr int kMaxAttempts = 5;
+@@functions 60
+
+@@selection
+bool connectWithRetry(Socket &socket)
+{
+    for (int attempt = 0; attempt < 5; ++attempt) {
+        if (socket.connect())
+            return true;
+    }
+    return false;
+}
+@@end selection
+@@functions 60

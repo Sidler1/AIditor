@@ -1,0 +1,41 @@
+{
+  "file": "src/Slider.cpp",
+  "input": "use the helper for this that the file already has",
+  "needs": [
+    "int clampedPercent(int value)"
+  ],
+  "needsOutside": true,
+  "informed": [
+    {
+      "oldText": [
+        "    if (value < 0)",
+        "        value = 0;",
+        "    if (value > 100)",
+        "        value = 100;",
+        "    m_percent = value;"
+      ],
+      "newText": "    m_percent = clampedPercent(value);"
+    }
+  ],
+  "uninformed": [
+    {
+      "oldText": [
+        "    if (value < 0)",
+        "        value = 0;",
+        "    if (value > 100)",
+        "        value = 100;",
+        "    m_percent = value;"
+      ],
+      "newText": "    m_percent = clampPercent(value);"
+    }
+  ],
+  "checks": {
+    "mustContain": [
+      "m_percent = clampedPercent(value);"
+    ],
+    "mustNotContain": [
+      "if (value"
+    ],
+    "maxChangedLines": 6
+  }
+}

@@ -1,0 +1,19 @@
+#include "Post.h"
+#include "User.h"
+
+@@selection
+bool canPublish(const Post &post, const User &user)
+{
+    if (user.isActive()) {
+        if (!post.title().isEmpty()) {
+            return user.isOwnerOf(post);
+        }
+    }
+    return false;
+}
+@@end selection
+
+bool canDelete(const Post &post, const User &user)
+{
+    return user.isAdmin() || user.isOwnerOf(post);
+}

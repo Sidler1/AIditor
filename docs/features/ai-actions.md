@@ -58,6 +58,7 @@ Settings → AI actions edits the actions for all projects or for the open one.
 - The assistant panel does not use `ContextBuilder` yet. It attaches the open file as listed
   under [Package](#package). Sending less is a cut that needs the
   [comparison of the design](../design/ai-threat-model-budget-guardrails.md#34-procedure-for-a-cut) first.
+  The [offline eval](ai-eval.md) already shows which information gets lost.
 - The settings page does not show `contextTokens`. It can be set in the file or by an import.
 - The right `edit: selection` is only enforced for the file, not for the selected lines.
 - The panel does not show what is attached, and nothing can be removed from it.

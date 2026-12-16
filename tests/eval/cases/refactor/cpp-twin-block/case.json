@@ -1,0 +1,46 @@
+{
+  "file": "src/Export.cpp",
+  "input": "use a standard function instead of the loop",
+  "needs": [
+    "QString exportNotes(const QStringList &rows)\n{\n    QString text;\n    for (const QString &row : rows)\n        text += row + '\\n';\n    return text;"
+  ],
+  "needsOutside": true,
+  "lostInBudget": "Only the signature of the other function is sent, so nobody can see that its body is the same and the edit has to say which one it means.",
+  "informed": [
+    {
+      "oldText": [
+        "QString exportTasks(const QStringList &rows)",
+        "{",
+        "    QString text;",
+        "    for (const QString &row : rows)",
+        "        text += row + '\\n';",
+        "    return text;"
+      ],
+      "newText": [
+        "QString exportTasks(const QStringList &rows)",
+        "{",
+        "    return rows.isEmpty() ? QString() : rows.join('\\n') + '\\n';"
+      ]
+    }
+  ],
+  "uninformed": [
+    {
+      "oldText": [
+        "    QString text;",
+        "    for (const QString &row : rows)",
+        "        text += row + '\\n';",
+        "    return text;"
+      ],
+      "newText": "    return rows.isEmpty() ? QString() : rows.join('\\n') + '\\n';"
+    }
+  ],
+  "checks": {
+    "mustContain": [
+      "rows.join('\\n')"
+    ],
+    "mustNotContain": [
+      "for ("
+    ],
+    "maxChangedLines": 5
+  }
+}
