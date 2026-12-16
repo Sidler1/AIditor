@@ -116,6 +116,7 @@ qt_add_resources(AIditor "theme"
         resources/theme/icons/search.svg
         resources/theme/icons/send.svg
         resources/theme/icons/split.svg
+        resources/theme/icons/stop.svg
         resources/theme/icons/whole-word.svg
         resources/theme/icons/whole-word-on.svg
 )
