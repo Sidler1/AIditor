@@ -3,8 +3,15 @@
 #include <QDockWidget>
 #include <QList>
 
+#include <functional>
+#include <optional>
+#include <utility>
+
+#include "ai/PackageBuilder.h"
+
 class QComboBox;
 class QJsonObject;
+class QJsonValue;
 class QLabel;
 class QPlainTextEdit;
 class QPushButton;
@@ -18,8 +25,10 @@ class PluginHost;
 class PluginProcess;
 
 // Chat panel served by any running plugin with the "assistant" capability.
-// Prompts go out as "assistant.prompt" requests; streamed answer chunks come
-// back as "assistant.delta" notifications referencing the request id.
+// Prompts go out as finished packages ("assistant.run"), or as plain text
+// ("assistant.prompt") to a plugin without the assistant protocol. Streamed
+// answer chunks come back as "assistant.delta" notifications referencing the
+// request id.
 //
 // The transcript renders one widget per message (role caption + markdown body
 // + syntax-highlighted code blocks) inside a scroll area; streamed deltas only
@@ -29,6 +38,18 @@ class AssistantDock : public QDockWidget {
 
 public:
     explicit AssistantDock(PluginHost *host, QWidget *parent = nullptr);
+
+    // What a free prompt is sent with; nullopt if that is not possible now.
+    using ChatSource = std::function<std::optional<PackageInput>(const QString &text)>;
+    void setChatSource(ChatSource source)
+    {
+        m_chatSource = std::move(source);
+    }
+
+    // Shows the dock with the instruction of this action in the input, ready to be
+    // changed and sent. Sending uses the context and rights given here, unless the
+    // user empties the input first.
+    void setPrompt(const PackageInput &prepared);
 
 signals:
     // Empty-state "Enable an assistant plugin" link: the window owns the
@@ -43,6 +64,11 @@ private:
     void onPluginStarted(PluginProcess *plugin);
     void refreshPlugins();
     void sendPrompt();
+    // Starts a run with this text. False if it was not sent; the user then knows
+    // why, and the text stays in the input.
+    bool startRun(PluginProcess *plugin, const QString &text);
+    // Takes the plugin's answer to a prompt or run.
+    void handleAnswer(const QJsonValue &result, const QJsonObject &error);
     void finishTurn();
     // Stop button: asks the plugin to abort the running prompt; the prompt's
     // reply (error "cancelled") then ends the turn through the normal path.
@@ -117,6 +143,14 @@ private:
     bool m_fakeTranscript = false;
     PluginProcess *m_activePlugin = nullptr;
     qint64 m_activeRequestId = -1;
+
+    ChatSource m_chatSource;
+    std::optional<PackageInput> m_prepared; // the action the input came from
+    int m_preparedUndoSteps = 0;            // of the input, right after it came
+    QString m_run;                          // empty for a plain prompt
+    QString m_conversation;                 // empty until the first run
+    int m_turn = 0;
+    QString m_pickedModel; // empty: the plugin decides
 
     QTimer *m_busyTimer; // drives the placeholder animation
     int m_busyPhase = 0;

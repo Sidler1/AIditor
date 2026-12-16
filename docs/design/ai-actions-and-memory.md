@@ -1,7 +1,7 @@
 # Design: AI actions, AI memory and the vendor-neutral run package
 
-- **Date:** 2026-12-16. **Status:** design. Built: the UI-free part of section 2, see
-  [AI actions](../features/ai-actions.md). Code references were read at commit `fb1d9e2`.
+- **Date:** 2026-12-16. **Status:** design. Built: steps 1 and 2 of section 6.1, and the package with
+  `codeclaude` on protocol 1 (parts of steps 3, 4 and 7), see [AI actions](../features/ai-actions.md). Code references were read at commit `fb1d9e2`.
 - **Scope:** (a) the action format, (b) the memory format and its rights, (c) the package that the core hands to a
   plugin. Every value in this document is the value to implement. Where a value is a guess, it says so and the question
   is listed in [section 7](#7-open-questions) together with the default to build.
@@ -1137,7 +1137,7 @@ of calling the plugin itself (`src/app/AssistantDock.cpp:767-783`).
 | Step | Parts | Content |
 |---|---|---|
 | 1 | `Action`, `TemplateStore`, `ActionRegistry`, `TemplateRenderer` | Load, merge, validate, import, export; one function for preview and run (§2). **Built.** |
-| 2 | Settings page "AI actions", editor submenu, `/` completion | §2.5, §2.7. The editor gets its first own context menu. |
+| 2 | Settings page "AI actions", editor submenu, `/` completion | §2.5, §2.7. The editor gets its first own context menu. **Built**, without `/` completion, see [what is missing](../features/ai-actions.md#not-built-yet). |
 | 3 | `RunPackage`, `RunController`; manifest object `assistant`; read-only mount and masks in `PluginSandbox` | §3.2, §4.2 to §4.4, §4.6. First only `output.kind: text`. |
 | 4 | `ProjectTools`, `ChangeSet`, review dialog | §2.9, §4.5 |
 | 5 | `MemoryStore`, `MemoryPolicy` (the function `decide`), log | §3.2 to §3.5, §3.9 |

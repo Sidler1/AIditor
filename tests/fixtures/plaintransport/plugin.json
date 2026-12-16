@@ -1,0 +1,9 @@
+{
+  "id": "plaintransport",
+  "name": "Plain transport",
+  "version": "1.0.0",
+  "command": ["python3", "main.py"],
+  "capabilities": ["assistant"],
+  "permissions": ["assistant.context", "assistant.edit", "assistant.memory"],
+  "assistant": { "protocol": 1, "tools": true }
+}

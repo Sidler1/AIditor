@@ -1,6 +1,7 @@
 #include "PluginHost.h"
 
 #include "HostServices.h"
+#include "PathConfinement.h"
 #include "PermissionDialog.h"
 #include "PluginProcess.h"
 #include "PluginSandbox.h"
@@ -19,7 +20,6 @@
 namespace {
 
 // From docs/design/ai-actions-and-memory.md §2.9, §4.5 and §4.6.
-constexpr qsizetype kMaxCallsPerRun = 100;
 constexpr qsizetype kMaxEditedFilesPerRun = 20;
 constexpr qint64 kMaxNewTextPerRun = 1024 * 1024;
 constexpr qsizetype kMaxLabel = 200;
@@ -224,7 +224,46 @@ bool PluginHost::checkRight(PluginProcess *plugin, const QJsonValue &id,
     return false;
 }
 
-bool PluginHost::beginRun(const QString &pluginId, const QString &runId, const QStringList &tools)
+RunRights PluginHost::runRights(const QString &pluginId) const
+{
+    const PluginProcess *plugin = m_running.value(pluginId);
+    if (!plugin || !plugin->manifest().assistant)
+        return {};
+    const QStringList confirmed = m_confirmed.value(plugin);
+    return {.tools = plugin->manifest().assistant->tools,
+            .edit = confirmed.contains(QLatin1String("assistant.edit")),
+            .memory = confirmed.contains(QLatin1String("assistant.memory"))};
+}
+
+std::optional<qint64> PluginHost::startRun(const QString &pluginId, const RunPackage &package,
+                                           RunHandler onFinished)
+{
+    PluginProcess *plugin = m_running.value(pluginId);
+    if (!plugin || !plugin->isRunning() || !plugin->manifest().assistant ||
+        !m_confirmed.value(plugin).contains(QLatin1String("assistant.context")) ||
+        !beginRun(pluginId, package.run, package.tools, package.editFile))
+        return std::nullopt;
+    return plugin->sendRequest(
+        QStringLiteral("assistant.run"), package.params,
+        [this, runId = package.run, onFinished = std::move(onFinished)](const QJsonValue &result,
+                                                                        const QJsonObject &error) {
+            endRun(runId);
+            if (onFinished)
+                onFinished(result, error);
+        });
+}
+
+void PluginHost::cancelRun(const QString &pluginId, const QString &runId)
+{
+    endRun(runId);
+    if (PluginProcess *plugin = m_running.value(pluginId)) {
+        plugin->sendNotification(QStringLiteral("assistant.cancel"),
+                                 QJsonObject{{QStringLiteral("run"), runId}});
+    }
+}
+
+bool PluginHost::beginRun(const QString &pluginId, const QString &runId, const QStringList &tools,
+                          const std::optional<QString> &editFile)
 {
     const PluginProcess *plugin = m_running.value(pluginId);
     if (!plugin || runId.isEmpty() || m_runs.contains(runId))
@@ -233,6 +272,8 @@ bool PluginHost::beginRun(const QString &pluginId, const QString &runId, const Q
     run.pluginId = pluginId;
     run.projectRoot = plugin->projectRoot();
     run.tools = tools;
+    if (editFile)
+        run.editFile = PathConfinement::resolve(run.projectRoot, *editFile).value_or(QString());
     m_runs.insert(runId, run);
     return true;
 }
@@ -305,7 +346,7 @@ void PluginHost::handleToolCall(PluginProcess *plugin, const QJsonValue &id,
             known->waiting.append(id);
         return;
     }
-    if (run->calls.size() >= kMaxCallsPerRun) {
+    if (run->calls.size() >= RunPackage::kMaxToolCalls) {
         respondToolResult(plugin, id,
                           ToolResult::error(QStringLiteral("limit_reached"),
                                             QStringLiteral("No more tool calls in this run.")));
@@ -368,6 +409,11 @@ std::optional<ToolResult> PluginHost::deliverEdit(const QString &runId, const QS
     }
 
     Run &run = m_runs[runId];
+    if (run.editFile && proposal.absolutePath != *run.editFile) {
+        return ToolResult::error(
+            QStringLiteral("edit_out_of_scope"),
+            QStringLiteral("This task may only change the file it was started for."));
+    }
     qint64 bytes = proposal.content ? proposal.content->toUtf8().size() : 0;
     for (const TextEdit &edit : std::as_const(proposal.edits))
         bytes += edit.newText.toUtf8().size();

@@ -13,10 +13,12 @@
 #include "editor/Language.h"
 #include "editor/LanguageFeatures.h"
 #include "editor/TextPositions.h"
+#include "plugins/LineDiff.h"
 #include "plugins/PathConfinement.h"
 #include "plugins/PluginHost.h"
 #include "plugins/PluginManifest.h"
 #include "plugins/PluginProcess.h"
+#include "ui/ActionCommands.h"
 #include "ui/DiffPreview.h"
 #include "ui/LocationsPanel.h"
 
@@ -36,6 +38,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -47,6 +50,7 @@
 #include <QToolBar>
 #include <QToolButton>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 
@@ -136,6 +140,7 @@ MainWindow::MainWindow(QWidget *parent)
     , m_languageBox(new QComboBox(this))
     , m_fileTree(new FileTreeDock(this))
     , m_pluginHost(new PluginHost(this, this))
+    , m_actionCommands(new ActionCommands(this))
     , m_assistant(nullptr)
     , m_editApproval(new EditApproval(this, this))
     , m_languageFeatures(new LanguageFeatures(this))
@@ -487,6 +492,15 @@ MainWindow::MainWindow(QWidget *parent)
         m_editApproval->propose(proposal, m_pluginHost->takeEditAnswer());
     });
 
+    connect(m_actionCommands, &ActionCommands::triggered, this, &MainWindow::startAiAction);
+    m_assistant->setChatSource([this](const QString &text) -> std::optional<PackageInput> {
+        const std::optional<Action> chat = m_actionCommands->action(QStringLiteral("chat"));
+        return chat ? std::optional(packageInput(*chat, text)) : std::nullopt;
+    });
+    connect(m_actionCommands, &ActionCommands::message, this, &MainWindow::showMessage);
+    connect(m_pluginHost, &PluginHost::pluginStarted, this, &MainWindow::updateAiAvailability);
+    connect(m_pluginHost, &PluginHost::pluginStopped, this, &MainWindow::updateAiAvailability);
+
     m_locations = new LocationsPanel(this);
     addDockWidget(Qt::BottomDockWidgetArea, m_locations);
     m_locations->hide();
@@ -603,8 +617,7 @@ MainWindow::MainWindow(QWidget *parent)
     m_commandPalette = new CommandPalette(this);
     auto *actionCommandPalette = new QAction(tr("Command &palette…"), this);
     actionCommandPalette->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+P")));
-    connect(actionCommandPalette, &QAction::triggered, this,
-            [this] { m_commandPalette->showWithCommands(menuCommands()); });
+    connect(actionCommandPalette, &QAction::triggered, this, &MainWindow::showCommandPalette);
     addAction(actionCommandPalette);
 
     m_pluginsMenu = menuBar()->addMenu(tr("&Plugins"));
@@ -678,8 +691,7 @@ MainWindow::MainWindow(QWidget *parent)
     searchHintLayout->setContentsMargins(0, 0, 10, 0);
     searchHintLayout->addStretch(1);
     searchHintLayout->addWidget(searchHint);
-    connect(searchButton, &QPushButton::clicked, this,
-            [this] { m_commandPalette->showWithCommands(menuCommands()); });
+    connect(searchButton, &QPushButton::clicked, this, &MainWindow::showCommandPalette);
     toolbar->addWidget(searchButton);
     toolbar->addAction(explorerToggle);
     toolbar->addAction(assistantToggle);
@@ -935,13 +947,76 @@ void MainWindow::installPlugin()
                              5000);
 }
 
+void MainWindow::showCommandPalette()
+{
+    const TemplateContext context = templateContext();
+    m_commandPalette->showWithCommands(
+        menuCommands() + m_actionCommands->paletteCommands(context.hasFile, context.hasSelection));
+}
+
+TemplateContext MainWindow::templateContext() const
+{
+    TemplateContext context;
+    context.projectRoot = m_projectRoot;
+    if (const EditorWidget *editor = currentEditor()) {
+        context.hasFile = true;
+        context.hasSelection = editor->textCursor().hasSelection();
+        context.filePath = editor->filePath();
+        context.language = editor->language()->name;
+    }
+    return context;
+}
+
+PackageInput MainWindow::packageInput(const Action &action, const QString &input) const
+{
+    PackageInput result;
+    result.action = action;
+    result.context = templateContext();
+    result.context.input = input;
+    if (const EditorWidget *editor = currentEditor()) {
+        const QTextCursor cursor = editor->textCursor();
+        result.text = editor->exactText(); // proposed edits must match it
+        result.selectionStart = cursor.selectionStart();
+        result.selectionEnd = cursor.selectionEnd();
+    }
+    return result;
+}
+
+void MainWindow::startAiAction(const Action &action)
+{
+    QString input;
+    if (action.inputMode == Action::InputMode::Required) {
+        QInputDialog dialog(this);
+        dialog.setWindowTitle(LineDiff::markHidden(action.title));
+        dialog.setLabelText(action.inputLabel.isEmpty() ? tr("Your request")
+                                                        : LineDiff::markHidden(action.inputLabel));
+        for (QLabel *label : dialog.findChildren<QLabel *>())
+            label->setTextFormat(Qt::PlainText); // it may come from an imported file
+        if (dialog.exec() != QDialog::Accepted || dialog.textValue().trimmed().isEmpty())
+            return;
+        input = dialog.textValue();
+    }
+    m_assistant->setPrompt(packageInput(action, input));
+}
+
+void MainWindow::updateAiAvailability()
+{
+    const QList<PluginProcess *> plugins = m_pluginHost->runningPlugins();
+    m_actionCommands->setAvailable(std::ranges::any_of(plugins, [](const PluginProcess *plugin) {
+        return plugin->manifest().capabilities.contains(QLatin1String("assistant"));
+    }));
+}
+
 void MainWindow::openSettings()
 {
+    // Last, when the dialog has written everything.
+    const auto reloadActions = qScopeGuard([this] { m_actionCommands->reload(); });
     SettingsDialog dialog(this);
     dialog.setCommands(menuCommands());
     // The Plugins page drives the same host the Plugins menu does (the menu
     // stays in sync via the host's started/stopped signals).
     dialog.setPluginHost(m_pluginHost);
+    dialog.setActionContext(templateContext());
     connect(&dialog, &SettingsDialog::installPluginRequested, this, [this, &dialog] {
         installPlugin();
         dialog.refreshPluginRows();
@@ -1122,6 +1197,7 @@ void MainWindow::setProjectRoot(const QString &root)
     m_editApproval->setProjectRoot(root);
     m_languageFeatures->setProjectRoot(root);
     m_locations->setProjectRoot(root);
+    m_actionCommands->setProjectRoot(root);
     updateProjectButton();
 }
 
@@ -1335,6 +1411,9 @@ void MainWindow::insertEditorTab(EditorWidget *editor)
             tr("%1 was deleted on disk — kept in editor").arg(editor->displayName()), 6000);
     });
     connect(editor, &EditorWidget::urlsDropped, this, &MainWindow::openDroppedUrls);
+    connect(editor, &EditorWidget::contextMenuRequested, this, [this, editor](QMenu *menu) {
+        m_actionCommands->addSubmenu(menu, true, editor->textCursor().hasSelection());
+    });
     connect(editor, &EditorWidget::lineEndingChanged, this, [this, editor] {
         if (editor == currentEditor())
             updateEolButton();

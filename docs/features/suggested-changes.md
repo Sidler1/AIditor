@@ -5,11 +5,9 @@ the user decides about each file in the **Suggested changes** panel below the
 editor. The rules come from [the design](../design/ai-actions-and-memory.md),
 section 2.9.
 
-**Not reachable from a plugin yet:** `propose_edit` works only within a run
-(`PluginHost::beginRun`), and nothing in the app starts one so far.
-
-**Only `propose_edit` goes through this panel.** The sandbox still lets a plugin
-write to the project folder itself, which the panel neither sees nor prevents.
+**Only `propose_edit` goes through this panel.** A plugin without an `assistant`
+object in its manifest can still write to the project folder itself, which the panel
+neither sees nor prevents.
 
 ## What the user sees
 

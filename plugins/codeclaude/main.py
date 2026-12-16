@@ -4,17 +4,24 @@
 Speaks newline-delimited JSON-RPC 2.0 with the AIditor plugin host on
 stdin/stdout. Python stdlib only.
 
-Beyond prompt/delta streaming it keeps a conversation going (`--resume`),
+It is transport only: the host sends a finished package (`assistant.run`) with
+instruction, notes, context and allowed tools, and the plugin passes its texts on
+unchanged. Tool calls of claude go back to the host as `assistant.toolCall`.
+
+Beyond that it streams the answer, keeps a conversation going (`--resume`),
 honors the host's model picker (`assistant.setModel`/`assistant.newSession`)
 and reports cost/usage back via `assistant.status` notifications.
 """
 
+import itertools
 import json
 import os
+import queue
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 
 _write_lock = threading.Lock()
@@ -37,6 +44,16 @@ MODELS = [
 ]
 
 CANCELLED_ERROR = {"code": -32000, "message": "cancelled"}
+
+# Version of the package this plugin understands.
+PROTOCOL = 1
+
+# Name of the MCP server that carries the package's tools to claude.
+MCP_SERVER = "aiditor"
+
+# Built-in tools of claude if the package allows to read the project. Without
+# Edit, Write and Bash, every change goes through the host's propose_edit.
+READ_TOOLS = "Read,Grep,Glob"
 
 # Conversation state. The host serializes prompts (one at a time), but the
 # notification handlers run on the stdin thread while a prompt thread is
@@ -114,20 +131,151 @@ def alias_for(model_name):
     return None
 
 
-def build_prompt(prompt, context):
-    if not context or not context.get("text"):
-        return prompt
-    parts = [
-        "Context: the user has this file open in their editor:",
-        '<active_file path="{}">'.format(context.get("path") or "untitled"),
-        context["text"],
-        "</active_file>",
-    ]
-    selection = context.get("selection")
-    if selection:
-        parts += ["The user has selected this part:", "<selection>", selection, "</selection>"]
-    parts += ["", prompt]
-    return "\n".join(parts)
+def check_package(params):
+    """Raises an exception unless params is a package this plugin can pass on."""
+    if params["protocol"] != PROTOCOL:
+        raise ValueError(f"unsupported protocol {params['protocol']!r}")
+    texts = [params["run"], params["instruction"]["system"], build_message(params)]
+    texts += [tool["name"] for tool in params["tools"]]
+    if not all(isinstance(text, str) for text in texts):
+        raise TypeError("expected a text")
+
+
+def build_message(package):
+    """The user message: the texts of the host in its order, nothing added."""
+    parts = [package["memory"]["text"]] if package["memory"]["included"] else []
+    parts += [item["text"] for item in package["context"]]
+    parts.append(package["instruction"]["task"])
+    return "\n\n".join(parts)
+
+
+class ToolServer:
+    """Offers the tools of one package to claude, as an MCP server.
+
+    claude starts `main.py --mcp-pipe <folder>`, which only connects it to this
+    object through two named pipes. Each call becomes an `assistant.toolCall`, so
+    the host checks it.
+    """
+
+    def __init__(self, package):
+        self._run = package["run"]
+        self._tools = package["tools"]
+        self._call_ids = itertools.count(1)
+        self._folder = None
+        if not self._tools:
+            return
+        self._folder = tempfile.TemporaryDirectory(prefix="aiditor-")  # mode 0700
+        for name in ("requests", "replies"):
+            os.mkfifo(self._path(name))
+        threading.Thread(target=self._serve, args=(self._path("requests"), self._path("replies")),
+                         daemon=True).start()
+
+    def _path(self, name):
+        return os.path.join(self._folder.name, name)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def close(self):
+        if self._folder is None:
+            return
+        # A thread that still waits for claude to open the other end goes on.
+        for name, mode in (("requests", os.O_WRONLY), ("replies", os.O_RDONLY)):
+            try:
+                os.close(os.open(self._path(name), mode | os.O_NONBLOCK))
+            except OSError:
+                pass  # nobody waits
+        self._folder.cleanup()
+        self._folder = None
+
+    def arguments(self):
+        """Arguments for claude: exactly the tools of the package."""
+        names = [tool["name"] for tool in self._tools]
+        servers = {}
+        if names:
+            servers[MCP_SERVER] = {
+                "command": sys.executable,
+                "args": ["-I", os.path.abspath(__file__), "--mcp-pipe", self._folder.name],
+            }
+        arguments = ["--tools", READ_TOOLS if "read_file" in names else "",
+                     "--strict-mcp-config",  # no servers from other settings
+                     "--mcp-config", json.dumps({"mcpServers": servers})]
+        if names:
+            arguments += ["--allowedTools",
+                          ",".join(f"mcp__{MCP_SERVER}__{name}" for name in names)]
+        return arguments
+
+    def _serve(self, requests_path, replies_path):
+        try:
+            with open(requests_path, encoding="utf-8") as requests:
+                first = requests.readline()
+                if not first:
+                    return  # closed without a client
+                with open(replies_path, "w", encoding="utf-8") as replies:
+                    for line in itertools.chain([first], requests):
+                        reply = self.answer(json.loads(line))
+                        if reply is not None:
+                            replies.write(json.dumps(reply) + "\n")
+                            replies.flush()
+        except (OSError, ValueError):
+            pass  # claude has ended, or does not speak MCP
+
+    def answer(self, message):
+        """The reply to one MCP message; None for a notification."""
+        if "id" not in message:
+            return None
+        method = message.get("method")
+        params = message.get("params") or {}
+        reply = {"jsonrpc": "2.0", "id": message["id"]}
+        if method == "initialize":
+            reply["result"] = {"protocolVersion": params.get("protocolVersion", "2025-06-18"),
+                               "capabilities": {"tools": {}},
+                               "serverInfo": {"name": MCP_SERVER, "version": "1"}}
+        elif method == "ping":
+            reply["result"] = {}
+        elif method == "tools/list":
+            reply["result"] = {"tools": self._tools}
+        elif method == "tools/call":
+            reply["result"] = self._call(params)
+        else:
+            reply["error"] = {"code": -32601, "message": f"unknown method '{method}'"}
+        return reply
+
+    def _call(self, params):
+        answered = queue.Queue()
+        call_host("assistant.toolCall",
+                  {"run": self._run, "call": f"call-{next(self._call_ids)}",
+                   "name": params.get("name"), "arguments": params.get("arguments") or {}},
+                  lambda result, error: answered.put((result, error)))
+        result, error = answered.get()  # the host answers every request
+        if error:
+            text, failed = error.get("message", "refused"), True
+        else:
+            text, failed = result["text"], not result["ok"]
+        return {"content": [{"type": "text", "text": text}], "isError": failed}
+
+
+def run_mcp_pipe(folder):
+    """`main.py --mcp-pipe`: connects claude on stdin/stdout to the ToolServer."""
+    def copy_replies():
+        with open(os.path.join(folder, "replies"), "rb") as replies:
+            for line in replies:
+                sys.stdout.buffer.write(line)
+                sys.stdout.buffer.flush()
+
+    thread = threading.Thread(target=copy_replies, daemon=True)
+    try:
+        with open(os.path.join(folder, "requests"), "wb") as requests:
+            thread.start()
+            for line in sys.stdin.buffer:
+                requests.write(line)
+                requests.flush()
+    except OSError:
+        return  # the run is over
+    thread.join()
 
 
 def handle_result_event(event, used_model, generation=None):
@@ -195,7 +343,18 @@ def cancel_active(timeout=None):
     return True
 
 
-def run_claude(request_id, prompt, context, epoch=None):
+def run_claude(request_id, package, epoch=None):
+    try:
+        tools = ToolServer(package)
+    except OSError as exc:
+        send_status(state="idle")
+        respond(request_id, error={"code": -32000, "message": f"Failed to offer tools: {exc}"})
+        return
+    with tools:
+        run_claude_with(tools, request_id, package, epoch)
+
+
+def run_claude_with(tools, request_id, package, epoch):
     global session_id, active_run
     exe = shutil.which("claude")
     if not exe:
@@ -207,7 +366,7 @@ def run_claude(request_id, prompt, context, epoch=None):
         return
 
     with _state_lock:
-        model = current_model if current_model not in (None, "default") else None
+        model = package.get("model") or current_model
         resume = session_id
         generation = session_generation
         root = project_root
@@ -216,24 +375,29 @@ def run_claude(request_id, prompt, context, epoch=None):
         send_status(state="idle")
         respond(request_id, error=CANCELLED_ERROR)
         return
+    if not model_context(model):  # "default", or not a name from MODELS
+        model = None
     cmd = [
         exe, "-p",
         "--output-format", "stream-json",
         "--include-partial-messages",
         "--verbose",
-    ]
+        "--append-system-prompt", package["instruction"]["system"],
+    ] + tools.arguments()
     if model:
         cmd += ["--model", model]
     if resume:
         cmd += ["--resume", resume]
-    # Run claude inside the open project so it can act on project files (the
-    # sandbox restricts filesystem access to exactly that). The notifications
+    # Run claude inside the open project so it can read project files (the
+    # sandbox mounts them read-only). The notifications
     # (host.initialize / host.projectChanged) are authoritative; the env var
     # only covers plugins started before either arrived.
     cwd = root or os.environ.get("AIDITOR_PROJECT_ROOT") or None
+    # Notes belong to the host, where the user can see and switch them off.
+    env = dict(os.environ, CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
     try:
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True, cwd=cwd)
+                                stderr=subprocess.PIPE, text=True, cwd=cwd, env=env)
     except OSError as exc:
         send_status(state="idle")
         respond(request_id, error={"code": -32000, "message": f"Failed to start claude: {exc}"})
@@ -259,7 +423,7 @@ def run_claude(request_id, prompt, context, epoch=None):
 
     try:
         try:
-            proc.stdin.write(build_prompt(prompt, context))
+            proc.stdin.write(build_message(package))
             proc.stdin.close()
         except OSError:
             pass  # claude exited early; its exit code / stderr tell the story
@@ -341,18 +505,15 @@ def run_claude(request_id, prompt, context, epoch=None):
                 active_run = None
 
 
-def handle_prompt(request_id, params):
-    prompt = params.get("text", "")
+def handle_run(request_id, params):
+    try:
+        check_package(params)
+    except (KeyError, TypeError, ValueError) as exc:
+        respond(request_id, error={"code": -32602, "message": f"not a valid package: {exc!r}"})
+        return
     with _state_lock:
         epoch = cancel_epoch
-
-    def with_context(result, error):
-        context = result if (not error and isinstance(result, dict)) else None
-        thread = threading.Thread(target=run_claude, args=(request_id, prompt, context, epoch),
-                                  daemon=True)
-        thread.start()
-
-    call_host("editor.activeFile", {}, with_context)
+    threading.Thread(target=run_claude, args=(request_id, params, epoch), daemon=True).start()
 
 
 def handle_notification(method, params):
@@ -395,8 +556,8 @@ def main():
         if "method" in message:
             method = message["method"]
             request_id = message.get("id")
-            if method == "assistant.prompt" and request_id is not None:
-                handle_prompt(request_id, message.get("params") or {})
+            if method == "assistant.run" and request_id is not None:
+                handle_run(request_id, message.get("params") or {})
             elif request_id is not None:
                 respond(request_id, error={"code": -32601,
                                            "message": f"unknown method '{method}'"})
@@ -409,4 +570,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:2] == ["--mcp-pipe"]:
+        run_mcp_pipe(sys.argv[2])
+    else:
+        main()

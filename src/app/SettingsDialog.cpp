@@ -6,6 +6,7 @@
 #include "plugins/PluginManifest.h"
 #include "plugins/PluginProcess.h"
 #include "plugins/PluginSandbox.h"
+#include "ui/ActionsPage.h"
 
 #include <QAction>
 #include <QCheckBox>
@@ -103,6 +104,7 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     : QDialog(parent)
     , m_categories(new QListWidget(this))
     , m_pages(new QStackedWidget(this))
+    , m_actionsPage(new ActionsPage(this))
     , m_fontBox(new QFontComboBox(this))
     , m_fontSize(new QSpinBox(this))
     , m_tabWidth(new QSpinBox(this))
@@ -110,21 +112,24 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     , m_paths(new QListWidget(this))
 {
     setWindowTitle(tr("Settings"));
-    resize(800, 560);
+    resize(880, 660); // the page "AI actions" needs the room
 
     m_categories->setObjectName(QStringLiteral("settingsSidebar"));
     m_categories->setFrameShape(QFrame::NoFrame);
+    m_categories->ensurePolished(); // rows laid out before the style is known overlap
     m_categories->addItem(tr("Appearance"));
     m_categories->addItem(tr("Keyboard"));
     m_categories->addItem(tr("Advanced"));
     m_categories->addItem(tr("Plugins"));
     m_categories->addItem(tr("Language servers"));
+    m_categories->addItem(tr("AI actions"));
 
     m_pages->addWidget(createAppearancePage());
     m_pages->addWidget(createKeyboardPage());
     m_pages->addWidget(createAdvancedPage());
     m_pages->addWidget(createPluginsPage());
     m_pages->addWidget(createLanguageServersPage());
+    m_pages->addWidget(m_actionsPage);
     connect(m_categories, &QListWidget::currentRowChanged, m_pages,
             &QStackedWidget::setCurrentIndex);
     m_categories->setCurrentRow(0);
@@ -175,7 +180,7 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     connect(buttons, &QDialogButtonBox::accepted, this, &SettingsDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &SettingsDialog::reject);
     connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this,
-            &SettingsDialog::applySettings);
+            [this] { applySettings(false); });
     footerLayout->addWidget(buttons);
 
     auto *layout = new QVBoxLayout(this);
@@ -607,6 +612,11 @@ void SettingsDialog::refreshPluginRows()
     }
 }
 
+void SettingsDialog::setActionContext(const TemplateContext &context)
+{
+    m_actionsPage->setContext(context);
+}
+
 void SettingsDialog::setCurrentPage(int index)
 {
     m_categories->setCurrentRow(index);
@@ -626,8 +636,14 @@ void SettingsDialog::removeSelectedPaths()
     qDeleteAll(m_paths->selectedItems());
 }
 
-void SettingsDialog::applySettings()
+void SettingsDialog::applySettings(bool close)
 {
+    const auto showActions = [this] { setCurrentPage(m_pages->indexOf(m_actionsPage)); };
+    if (!m_actionsPage->checkEdits()) {
+        showActions();
+        return;
+    }
+
     QStringList paths;
     for (int i = 0; i < m_paths->count(); ++i)
         paths << m_paths->item(i)->text();
@@ -657,10 +673,16 @@ void SettingsDialog::applySettings()
     }
 
     emit applied();
+
+    m_actionsPage->save([this, close, showActions](bool saved) {
+        if (!saved)
+            showActions(); // the page says why
+        else if (close)
+            QDialog::accept();
+    });
 }
 
 void SettingsDialog::accept()
 {
-    applySettings();
-    QDialog::accept();
+    applySettings(true);
 }

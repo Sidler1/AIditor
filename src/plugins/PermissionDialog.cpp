@@ -91,6 +91,8 @@ PermissionDialog::PermissionDialog(const PluginManifest &manifest, const QString
 
     for (const QString &permission : manifest.permissions)
         addRow(permission, describePermission(permission));
+    if (manifest.assistant && manifest.assistant->readsProject)
+        addRow(QStringLiteral("workspace:read"), tr("Read the open project folder"));
     for (const QString &entry : manifest.sandboxPaths) {
         bool readOnly = false;
         const QString path = wrappable(PluginSandbox::expandPath(entry, &readOnly));
@@ -123,10 +125,13 @@ PermissionDialog::PermissionDialog(const PluginManifest &manifest, const QString
                       "connect to others as well."));
     }
     if (sandboxed) {
-        layout->addWidget(textLabel(tr("The plugin runs in a sandbox. Besides the items above it "
-                                       "can only access the open project folder and a private "
-                                       "/tmp."),
-                                    "permissionNote", this));
+        layout->addWidget(
+            textLabel(manifest.assistant
+                          ? tr("The plugin runs in a sandbox. Besides the items above it can only "
+                               "access a private /tmp.")
+                          : tr("The plugin runs in a sandbox. Besides the items above it can only "
+                               "access the open project folder and a private /tmp."),
+                      "permissionNote", this));
     } else {
         addWarning(tr("Bubblewrap (bwrap) is not installed. The plugin runs without a sandbox "
                       "and can access all your files and the network."));

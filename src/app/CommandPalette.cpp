@@ -68,11 +68,13 @@ public:
     }
 };
 
-// Clean an action's text for display: drop '&' mnemonics and trailing '…'.
+// An action's text for display: without '&' mnemonics, and "&&" as '&'.
 QString cleanLabel(const QAction *action)
 {
     QString text = action->text();
-    text.remove(QLatin1Char('&'));
+    for (qsizetype i = text.indexOf(QLatin1Char('&')); i >= 0;
+         i = text.indexOf(QLatin1Char('&'), i + 1))
+        text.remove(i, 1);
     return text;
 }
 
