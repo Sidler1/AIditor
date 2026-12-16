@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
 #include <QString>
@@ -39,6 +40,8 @@ struct PackageInput {
     // The selection as indexes in text; both are the cursor if there is none.
     qsizetype selectionStart = 0;
     qsizetype selectionEnd = 0;
+    // From ContextBuilder. Without it the open file is attached up to a fixed size.
+    std::optional<QJsonArray> builtContext;
 
     QString run; // see PackageBuilder::newId()
     QString conversation;
@@ -50,6 +53,16 @@ struct PackageInput {
     QList<PackageNote> notes;
     int omittedNotes = 0;
     QStringList memoryScopes; // where the assistant may suggest notes
+};
+
+// A text to attach, before it gets its frame.
+struct ContextPart {
+    int number = 1; // "ctx-1"; the task refers to it
+    QString kind;
+    qsizetype firstLine = 1;
+    qsizetype lastLine = 1;
+    bool reduced = false; // there is more of it
+    QString text;
 };
 
 // One finished request for any assistant plugin.
@@ -70,6 +83,12 @@ class PackageBuilder {
 public:
     // Otherwise the reason why the run cannot be sent, for the user.
     static std::expected<RunPackage, QString> build(const PackageInput &input);
+
+    // Why the editor lacks what the action needs, for the user; empty if it does not.
+    static QString unmetNeed(const PackageInput &input);
+
+    // One entry of params.context, with the framed and escaped text.
+    static QJsonObject contextItem(const ContextPart &part, const TemplateContext &context);
 
     // A new random id such as "r-5x8b3jtq7w2m".
     static QString newId(QLatin1Char prefix);

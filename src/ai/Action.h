@@ -28,6 +28,7 @@ struct Action {
     InputMode inputMode = InputMode::None;
     QString inputLabel;
     QList<ContextKind> context;
+    int contextTokens = 4000; // the most it may attach, see ContextBuilder
     OutputKind output = OutputKind::Text;
     ReadRight read = ReadRight::Context;
     EditRight edit = EditRight::None;

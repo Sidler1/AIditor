@@ -15,6 +15,7 @@ and rules.
 | `TemplateStore` | The files with the user's changes |
 | `ActionRegistry` | All actions as they apply in a project; change, reset, export, import |
 | `TemplateRenderer` | Replaces the placeholders, for a run and for the preview |
+| `ContextBuilder` | Chooses what is sent about the open file, within the budget of the action |
 | `PackageBuilder` | Builds the request `assistant.run` from an action, the editor and the notes |
 | `ActionCommands` | The entries in the context menu and the command palette |
 | `ActionsPage` | The settings page |
@@ -54,6 +55,10 @@ Settings → AI actions edits the actions for all projects or for the open one.
 
 ## Not built yet
 
+- The assistant panel does not use `ContextBuilder` yet. It attaches the open file as listed
+  under [Package](#package). Sending less is a cut that needs the
+  [comparison of the design](../design/ai-threat-model-budget-guardrails.md#34-procedure-for-a-cut) first.
+- The settings page does not show `contextTokens`. It can be set in the file or by an import.
 - The right `edit: selection` is only enforced for the file, not for the selected lines.
 - The panel does not show what is attached, and nothing can be removed from it.
 - Every package is complete. Unchanged files are sent again in each turn.
@@ -125,6 +130,64 @@ Settings → AI actions edits the actions for all projects or for the open one.
 The panel asks before it sends a file that may contain secrets, such as `.env`. A file
 outside the project is named without its folder.
 
+## Context within a budget
+
+`ContextBuilder` chooses what a run sends about the open file. It follows fixed rules, asks no
+model, and gives the same result for the same input. `PackageInput::builtContext` takes the
+result over into the package.
+
+```cpp
+builder->request(input, languageId, client, [](const ContextBuilder::Result &result) {
+    // result->items for the package, or result.error() for the user
+});
+```
+
+**Budget.** `contextTokens` in the action, 200 to 100,000. The default is 4000; `fix` has 6000
+and `tests` 8000. These are start values, not measured. Tokens are estimated as bytes of
+UTF-8 divided by 4, with the frames and escaped characters. The sum of all items is never above
+the budget. Instruction, memory and tools do not count.
+
+**Parts,** the most important first:
+
+| # | Part | Content | Order inside |
+|---|---|---|---|
+| 1 | `selection` | The selected text. Never cut: if it is too large, nothing is sent. | – |
+| 2 | `diagnostics` | Errors and warnings of the file, at most 20 | Errors first, then the nearest |
+| 3 | `surroundings` | The function or class around the selection or cursor | Evenly on both sides |
+| 4 | `signatures` | Functions and classes whose code is not in part 3, at most 100 | Nearest first |
+| 5 | `references` | Uses of the name at the start of the selection, at most 30. In other files of the project only path and line. | Open file first, nearest first |
+| 6 | `surroundings` | 50 more lines on each side. All lines if the action lists `file` and nothing is selected. | Evenly on both sides |
+
+**What is left out first:** the parts from the last to the first, and inside a part the entries
+farthest away. Nothing of a part is sent once a more important one had to be cut, even if it
+would fit. `reduced` says that something is missing.
+
+- Parts 2 to 6 need `surroundings` or `file` in the `context` of the action. With `selection`
+  alone, only the selection is sent.
+- Code is sent as hunks like in a diff, under a header such as `@@ -12,8 +12,8 @@ int f()`.
+  The lines have no `+`, `-` or space in front, so that edits match the file. Lines that
+  the selection shows in full are not repeated. The kind is `file` if all lines are there.
+- The system text then explains the headers and asks for edits instead of whole files.
+- The selection and the code keep the ids that the task refers to. The lists come behind them.
+- If a single line is too long for the budget, only the part around the cursor is sent.
+
+**Missing sources.** Without a language server, parts 2 and 5 are missing. Without a grammar,
+parts 3 and 4 are missing and the lines grow around the selection. A server gets 2 seconds to answer;
+after that only the problems it has already reported are used.
+
+**Local checks** come before anything else, so no plugin is involved. A run is refused if
+
+- the editor lacks what the action `needs`, or the selection has only spaces,
+- the selection is over the budget,
+- the file has more than 2 Mi characters,
+- the file lies outside of the open project, also through a link. Without a project or for an
+  unsaved document there is nothing to check.
+
+The free prompt is sent without the file if one of the last two applies and nothing is selected.
+
+**Threads.** Nothing happens while the user types; only `request()` starts work. Checks, parsing and
+the choice run on worker threads. It does not read the memory of the assistant.
+
 ## Export and import
 
 `exportActions()` writes complete actions, so the file does not depend on other settings.
@@ -138,4 +201,4 @@ An import has two steps, so that the user can see everything before it is saved:
    also as a built-in action, it is skipped unless the choice is to replace it or to
    import it as a copy.
 
-`tst_actions` and `tst_aipackage` test these classes and `tst_actionsui` the user interface, see [testing](../testing.md).
+`tst_actions`, `tst_contextbuilder` and `tst_aipackage` test these classes and `tst_actionsui` the user interface, see [testing](../testing.md).

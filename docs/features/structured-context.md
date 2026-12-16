@@ -3,7 +3,7 @@
 `StructuredContextProvider` (`src/context/`) tells what is known about the code at
 one cursor position. It combines the [syntax tree](syntax.md) and the
 [language server](lsp.md) and returns plain structs. It needs only Qt Core and adds
-no dependency. Nothing in the app uses it yet.
+no dependency. Only the [context builder](ai-actions.md#context-within-a-budget) uses it.
 
 | Part | Content | Source |
 |---|---|---|

@@ -11,6 +11,8 @@
 namespace {
 
 constexpr qsizetype kMaxTemplateBytes = 16384;
+constexpr int kMinContextTokens = 200; // a few lines with their frame
+constexpr int kMaxContextTokens = 100000;
 
 template <typename Value>
 struct Name {
@@ -306,6 +308,8 @@ ParsedAction Action::parse(const QString &id, const QJsonObject &fields)
         });
     reader.readNames(QStringLiteral("context"), FieldReader::Required, kContextKinds,
                      &action.context);
+    reader.readInteger(QStringLiteral("contextTokens"), kMinContextTokens, kMaxContextTokens,
+                       &action.contextTokens);
     reader.readObject(QStringLiteral("output"), FieldReader::Required,
                       [&action](FieldReader &output) {
                           output.readName(QStringLiteral("kind"), kOutputKinds, &action.output);
@@ -345,6 +349,7 @@ QJsonObject Action::toJson() const
         {QStringLiteral("needs"), nameOf(needs, kNeeds)},
         {QStringLiteral("input"), input},
         {QStringLiteral("context"), namesOf(context, kContextKinds)},
+        {QStringLiteral("contextTokens"), contextTokens},
         {QStringLiteral("output"),
          QJsonObject{{QStringLiteral("kind"), nameOf(output, kOutputKinds)}}},
         {QStringLiteral("rights"),

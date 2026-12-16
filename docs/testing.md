@@ -43,6 +43,7 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 | `tst_structuredcontext` | `tests/tst_structuredcontext.cpp` | The [structured context](features/structured-context.md): all parts together, and what is left without a server or a grammar |
 | `tst_actions` | `tests/tst_actions.cpp` | [AI actions](features/ai-actions.md): layers, reset, checks, preview, export and import |
 | `tst_actionsui` | `tests/tst_actionsui.cpp` | [AI actions](features/ai-actions.md) in the window: entries of the context menu and the command palette, settings page, import dialog |
+| `tst_contextbuilder` | `tests/tst_contextbuilder.cpp` | The [context of a run](features/ai-actions.md#context-within-a-budget): budget, what is left out first, local checks, and what is left without a server or a grammar |
 | `tst_aipackage` | `tests/tst_aipackage.cpp` | The [package](features/ai-actions.md#package) for assistant plugins: contents, limits, rights, and its way through two transports |
 | `tst_memory` | `tests/tst_memory.cpp` | The [AI memory](features/ai-memory.md): format, decisions, locks, versions, limits, log, and files used by two windows |
 | `tst_memorymodes` | `tests/tst_memorymodes.cpp` | The [modes of the memory](features/ai-memory.md#modes) with real plugin processes, the notes of a run, what the sandbox hides, the settings page and the link in the panel |
@@ -52,7 +53,8 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 `tst_codeclaude` need Python 3. If CMake finds no
 interpreter, it prints a warning and does not register them. `tst_pluginhost`,
 `tst_aipackage` and `tst_actionsui` are always registered, but skip what needs a plugin if
-there is no `python3` in the `PATH`.
+there is no `python3` in the `PATH`. `tst_contextbuilder` skips its two cases with a language
+server if CMake found no Python 3.
 Without tree-sitter grammars, `tst_treesitter` only checks that the syntax layer
 returns nothing, `tst_editorsyntax` that the regex rules stay in use, and
 `tst_structuredcontext` that the parts from the server are still there.
@@ -66,7 +68,7 @@ returns nothing, `tst_editorsyntax` that the regex rules stay in use, and
   without `bwrap`. The sandbox test only checks the arguments for `bwrap`.
 - `tst_languagefeatures` uses the same server with the real main window. It never
   starts an installed server such as clangd.
-- `tst_structuredcontext` uses the same server without any window.
+- `tst_structuredcontext` and `tst_contextbuilder` use the same server without any window.
 - `tst_pluginhost` starts the plugins in `tests/fixtures/hostapi*`, which relay
   tool calls to the host. It checks reading and listing, refused escapes, that
   edits are only proposed, that memory suggestions reach the core, and the

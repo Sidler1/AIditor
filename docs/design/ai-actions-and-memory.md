@@ -64,6 +64,7 @@ it. Lab studies measured high success for this on current agents ([SEC] §2.1). 
 | `needs` | string | yes | `selection`, `selectionOrFile`, `file`, `nothing`. The menu entry is disabled if this is not met. |
 | `input` | object | no | `mode`: `none`, `optional`, `required`; `label`: up to 60 characters. Default `{"mode": "none"}`. |
 | `context` | array | yes | Any of `selection`, `surroundings`, `file`, each once; may be empty. What the core attaches, see §2.4. |
+| `contextTokens` | integer | no | 200 to 100,000. Default 4000. The most that `context` may take, see [context within a budget](../features/ai-actions.md#context-within-a-budget). Added later. |
 | `output` | object | yes | `kind`: `text` (answer only), `diff` (a change is expected), `any` (answer, changes possible) |
 | `rights` | object | yes | `read`, `edit`, `memory`, see §2.2 |
 | `menus` | array | no | Any of `editor` (right-click submenu "Assistant"), `dock` (`/` completion), `palette`. Default `["dock", "palette"]`. |
