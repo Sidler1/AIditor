@@ -43,6 +43,8 @@ qt_add_library(aiditor_lib STATIC
     src/editor/SyntaxHighlighter.cpp
     src/editor/SyntaxHighlighter.h
     src/plugins/HostServices.h
+    src/plugins/PathConfinement.cpp
+    src/plugins/PathConfinement.h
     src/plugins/PluginHost.cpp
     src/plugins/PluginHost.h
     src/plugins/PluginManifest.cpp
