@@ -449,7 +449,8 @@ The later mount wins; the code relies on this today (`PluginSandbox.cpp:93-97`).
 granted paths that contain the project root, the project itself (read-only or left out, §4.2), the plugin folder, all
 other granted paths, the masks of step 2, the plugin folder again. With today's order, where granted paths come last, a
 granted parent folder would make the project writable again. If `workspace` is `none` and a granted path contains the
-project, the project gets a `--tmpfs` too.
+project, the project gets a `--tmpfs` too. For a protocol 1 plugin, a granted path that equals the project root or lies
+inside it is mounted read-only with `workspace: read` and is skipped with `none`; otherwise it would undo D5.
 
 The masks were **not** tried out for this document, because bubblewrap could not create a namespace in the author's
 environment. The test in §6.2, row 12, comes before any other work on the store.
@@ -856,7 +857,7 @@ scopes are set to Ask. The package uses the memory file of §3.3 and one entry o
   "params": {
     "protocol": 1,
     "run": "r-5x8b3jtq7w2m",
-    "conversation": { "id": "c-9tq4m2zr7c5h", "turn": 1 },
+    "conversation": { "id": "c-3nf7k1yd8x6p", "turn": 1 },
     "action": { "id": "fix", "title": "Fix" },
     "model": "opus",
     "instruction": {
