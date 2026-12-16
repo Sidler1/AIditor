@@ -8,6 +8,8 @@
 
 namespace {
 
+constexpr int kLineLimit = 64 * 1024;
+
 struct Reply {
     QString request;
     QJsonValue result;
@@ -40,6 +42,20 @@ bool startAndWait(PluginProcess &plugin)
     return !started.isEmpty() || started.wait();
 }
 
+void sendLongLines(PluginProcess &plugin, int bytes, int count)
+{
+    plugin.sendNotification(QStringLiteral("longLines"),
+                            {{QStringLiteral("bytes"), bytes}, {QStringLiteral("count"), count}});
+}
+
+QStringList methods(const QSignalSpy &notifications)
+{
+    QStringList names;
+    for (const QList<QVariant> &arguments : notifications)
+        names.append(arguments.at(0).toString());
+    return names;
+}
+
 } // namespace
 
 class TstPluginProcess : public QObject {
@@ -59,6 +75,11 @@ private slots:
     void failedStartReportsStopped();
     void partialLineIsBuffered();
     void lineInManyPiecesKeepsTheStreamInSync();
+    void lineLimit_data();
+    void lineLimit();
+    void oversizedLineKeepsTheBufferBounded();
+    void oversizedLinesInARowStopThePlugin();
+    void validLineForgivesOversizedLines();
 };
 
 void TstPluginProcess::responsesMatchRequestsById()
@@ -337,6 +358,105 @@ void TstPluginProcess::lineInManyPiecesKeepsTheStreamInSync()
     QTRY_COMPARE(log.size(), 2);
     QVERIFY(log.at(1).error.isEmpty());
     QCOMPARE(log.at(1).result.toObject(), params);
+}
+
+void TstPluginProcess::lineLimit_data()
+{
+    QTest::addColumn<int>("bytes");
+    QTest::addColumn<QStringList>("received");
+
+    const QString longLine = QStringLiteral("long");
+    const QString marker = QStringLiteral("marker");
+    QTest::newRow("at the limit") << kLineLimit << QStringList{longLine, marker};
+    QTest::newRow("one byte over") << kLineLimit + 1 << QStringList{marker};
+    QTest::newRow("twice the limit") << 2 * kLineLimit << QStringList{marker};
+}
+
+void TstPluginProcess::lineLimit()
+{
+    QFETCH(int, bytes);
+    QFETCH(QStringList, received);
+    PluginProcess plugin(echoManifest());
+    QCOMPARE(plugin.m_maxLineLength, 16 * 1024 * 1024);
+    plugin.m_maxLineLength = kLineLimit;
+    QSignalSpy notifications(&plugin, &PluginProcess::notificationReceived);
+    QVERIFY(startAndWait(plugin));
+
+    sendLongLines(plugin, bytes, 1);
+
+    // The marker comes last, in the same write as the end of the long line.
+    QTRY_VERIFY(methods(notifications).contains(QStringLiteral("marker")));
+    QCOMPARE(methods(notifications), received);
+    QVERIFY(plugin.isRunning());
+}
+
+void TstPluginProcess::oversizedLineKeepsTheBufferBounded()
+{
+    QList<Reply> log;
+    PluginProcess plugin(echoManifest());
+    plugin.m_maxLineLength = kLineLimit;
+    QSignalSpy notifications(&plugin, &PluginProcess::notificationReceived);
+    qsizetype reads = 0;
+    qsizetype largest = 0;
+    connect(&plugin.m_process, &QProcess::readyReadStandardOutput, this, [&] {
+        ++reads;
+        largest = qMax(largest, plugin.m_buffer.size() + plugin.m_process.bytesAvailable());
+    });
+    QVERIFY(startAndWait(plugin));
+
+    // Far more than a pipe holds, so the line arrives in many reads.
+    QTest::ignoreMessage(QtWarningMsg, "[plugin echo] dropped a line of more than 65536 bytes");
+    sendLongLines(plugin, 32 * kLineLimit, 1);
+    const QJsonObject params{{QStringLiteral("after"), true}};
+    plugin.sendRequest(QStringLiteral("echo"), params, logTo(log, QStringLiteral("echo")));
+
+    QTRY_COMPARE(log.size(), 1);
+    QVERIFY(reads > 2);
+    QVERIFY2(largest <= kLineLimit, qPrintable(QStringLiteral("%1 bytes").arg(largest)));
+    QCOMPARE(log.at(0).result.toObject(), params);
+    QCOMPARE(methods(notifications), QStringList{QStringLiteral("marker")});
+}
+
+void TstPluginProcess::oversizedLinesInARowStopThePlugin()
+{
+    QList<Reply> log;
+    PluginProcess plugin(echoManifest());
+    plugin.m_maxLineLength = kLineLimit;
+    QSignalSpy notifications(&plugin, &PluginProcess::notificationReceived);
+    QSignalSpy stopped(&plugin, &PluginProcess::stopped);
+    QVERIFY(startAndWait(plugin));
+
+    plugin.sendRequest(QStringLiteral("defer"), {}, logTo(log, QStringLiteral("open")));
+    QTest::ignoreMessage(QtWarningMsg, "[plugin echo] stopped after 3 oversized lines in a row");
+    sendLongLines(plugin, 2 * kLineLimit, 3);
+
+    QTRY_COMPARE(stopped.size(), 1);
+    QVERIFY(!plugin.isRunning());
+    QCOMPARE(notifications.size(), 0);
+    QCOMPARE(log.size(), 1);
+    QCOMPARE(log.at(0).error.value(QStringLiteral("code")).toInt(), -32099);
+
+    // A new start begins with a clean state.
+    QVERIFY(startAndWait(plugin));
+    sendLongLines(plugin, 2 * kLineLimit, 2);
+    QTRY_COMPARE(methods(notifications), QStringList{QStringLiteral("marker")});
+    QVERIFY(plugin.isRunning());
+}
+
+void TstPluginProcess::validLineForgivesOversizedLines()
+{
+    PluginProcess plugin(echoManifest());
+    plugin.m_maxLineLength = kLineLimit;
+    QSignalSpy notifications(&plugin, &PluginProcess::notificationReceived);
+    QVERIFY(startAndWait(plugin));
+
+    // Four in all, but a valid marker follows each pair.
+    sendLongLines(plugin, 2 * kLineLimit, 2);
+    sendLongLines(plugin, 2 * kLineLimit, 2);
+
+    const QString marker = QStringLiteral("marker");
+    QTRY_COMPARE(methods(notifications), QStringList({marker, marker}));
+    QVERIFY(plugin.isRunning());
 }
 
 QTEST_GUILESS_MAIN(TstPluginProcess)
