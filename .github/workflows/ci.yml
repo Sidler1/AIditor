@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    name: Build and test (Linux)
+    runs-on: ubuntu-26.04 # 24.04 has Qt 6.4, which is too old
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            qt6-base-dev g++ cmake ninja-build pkg-config libtree-sitter-dev \
+            bubblewrap python3
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Smoke test
+        run: QT_QPA_PLATFORM=offscreen ./build/AIditor --version
+
+      # Includes the Python test of the codeclaude plugin.
+      - name: Test
+        run: QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
