@@ -1,37 +1,82 @@
 # Testing
 
-## Test command
+Configure once, then build and run all tests:
 
 ```sh
-cmake -S . -B build -G Ninja   # once
+cmake -S . -B build -G Ninja
 cmake --build build && ctest --test-dir build
 ```
 
-Add `--output-on-failure` to `ctest` to see the output of failing tests. CI
-(`.github/workflows/ci.yml`) runs the same build and `ctest`. The tests set
-`QT_QPA_PLATFORM=offscreen` themselves, so no display is needed.
+The tests need Qt 6.5 or newer with the Qt Test module, and Python 3. They need
+no display: the Qt tests run with `QT_QPA_PLATFORM=offscreen`, which
+`tests/CMakeLists.txt` sets. Add `--output-on-failure` to `ctest` to see
+the output of failing tests.
 
-## What runs
-
-Each `tests/tst_*.cpp` is a QtTest executable linked against `aiditor_lib` and
-registered with `aiditor_test(...)` in `tests/CMakeLists.txt`:
-
-- `tst_manifest`, `tst_encoding`, `tst_search`, `tst_findinfiles`, `tst_settings`
-- `tst_pluginprocess` — drives `PluginProcess` against a real child process,
-  the Python echo plugin `tests/fixtures/echo_plugin.py` (line-delimited
-  JSON-RPC over stdio). It covers request/response matching by id, plugin
-  notifications, failing pending requests when the process exits, and
-  buffering of partial lines. It skips itself if `python3` is not found.
-- `bench_editor` — editor benchmark, also run by `ctest`.
-
-## codeclaude plugin tests
-
-`tst_codeclaude` runs the Python `unittest` suite `tests/test_codeclaude.py`
-through `ctest`, so the test command above covers it. It loads
-`plugins/codeclaude/main.py` by path and tests `build_prompt`, `alias_for` and
-`handle_result_event`. It is registered only when CMake finds a Python 3
-interpreter. To run just this test:
+To run one test and see its output:
 
 ```sh
-ctest --test-dir build -R tst_codeclaude --output-on-failure
+ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 ```
+
+## Registered tests
+
+`tests/CMakeLists.txt` registers these tests with `ctest`:
+
+| Test | Source | Covers |
+|---|---|---|
+| `tst_manifest` | `tests/tst_manifest.cpp` | Which plugin ids are safe to install, and which rights a manifest may ask for |
+| `tst_encoding` | `tests/tst_encoding.cpp` | Encodings, line endings and large files in the editor |
+| `tst_search` | `tests/tst_search.cpp` | Find and replace in the editor |
+| `tst_findinfiles` | `tests/tst_findinfiles.cpp` | Search across project files |
+| `tst_settings` | `tests/tst_settings.cpp` | Saved keyboard shortcut overrides |
+| `tst_pathconfinement` | `tests/tst_pathconfinement.cpp` | Keeping plugin paths inside the project |
+| `tst_pluginhost` | `tests/tst_pluginhost.cpp` | The assistant API of the plugin host (`assistant.toolCall`) and the rights the user confirms |
+| `tst_editapproval` | `tests/tst_editapproval.cpp` | Holding, accepting and rejecting suggested changes, conflicts, and the line diff |
+| `tst_diffpreview` | `tests/tst_diffpreview.cpp` | The panel for suggested changes and the way of an accepted change into the editor |
+| `bench_editor` | `tests/bench_editor.cpp` | Time limits for search, typing, bracket matching, syntax colors and diagnostics in a 200,000-line file |
+| `tst_treesitter` | `tests/tst_treesitter.cpp` | The [syntax layer](features/syntax.md): highlighting, functions and classes, parsing after a change and on a worker thread |
+| `tst_editorsyntax` | `tests/tst_editorsyntax.cpp` | [Colors in the editor](features/syntax.md#colors-in-the-editor): before and after a parse, after changes, only in visible lines, and without a grammar |
+| `tst_pluginprocess` | `tests/tst_pluginprocess.cpp` | JSON-RPC between the host and a plugin process |
+| `tst_lspclient` | `tests/tst_lspclient.cpp` | The [client for language servers](features/lsp.md): message framing, requests, diagnostics, sandbox arguments and servers that fail |
+| `tst_codemarks` | `tests/tst_codemarks.cpp` | [Language features](features/lsp.md) without a server: UTF-16 positions, problems that move with the text, tooltips, and the choice of a server |
+| `tst_languagefeatures` | `tests/tst_languagefeatures.cpp` | [Language features](features/lsp.md) in the main window: problems, hover, definition, references, late answers, and the editor without a server or with a failed one |
+| `tst_structuredcontext` | `tests/tst_structuredcontext.cpp` | The [structured context](features/structured-context.md): all parts together, and what is left without a server or a grammar |
+| `tst_codeclaude` | `tests/test_codeclaude.py` | Prompt, model alias and usage helpers, cancel and session handling of the codeclaude plugin |
+
+`tst_pluginprocess`, `tst_lspclient`, `tst_languagefeatures`, `tst_structuredcontext` and
+`tst_codeclaude` need Python 3. If CMake finds no
+interpreter, it prints a warning and does not register them. `tst_pluginhost`
+is always registered, but skips itself if there is no `python3` in the `PATH`.
+Without tree-sitter grammars, `tst_treesitter` only checks that the syntax layer
+returns nothing, `tst_editorsyntax` that the regex rules stay in use, and
+`tst_structuredcontext` that the parts from the server are still there.
+
+- `tst_pluginprocess` starts `tests/fixtures/echo_plugin.py` as a real child
+  process. It checks that responses reach the right request, that notifications
+  arrive, that open requests fail when the plugin exits, and that incomplete
+  lines are buffered, also when one line comes in many pieces.
+- `tst_lspclient` starts `tests/fixtures/fake_lsp_server.py`, a small language
+  server that can also crash, stay silent or stop reading. It runs the server
+  without `bwrap`. The sandbox test only checks the arguments for `bwrap`.
+- `tst_languagefeatures` uses the same server with the real main window. It never
+  starts an installed server such as clangd.
+- `tst_structuredcontext` uses the same server without any window.
+- `tst_pluginhost` starts the plugins in `tests/fixtures/hostapi*`, which relay
+  tool calls to the host. It checks reading and listing, refused escapes, that
+  edits are only proposed, that memory suggestions reach the core, and the
+  limits. It also answers the dialog for [plugin rights](features/plugin-permissions.md)
+  and checks that rights the user did not confirm are refused. It runs them without `bwrap`, so it does not test the sandbox.
+- `tst_editapproval` uses a stand-in for the editor. `tst_diffpreview` uses the
+  real main window and clicks the buttons of the panel. Neither starts a plugin.
+  See [suggested changes](features/suggested-changes.md).
+- `tst_codeclaude` is a Python `unittest` file for `plugins/codeclaude/main.py`.
+  It covers `build_prompt`, `alias_for` and `handle_result_event`. It also checks
+  that `assistant.cancel` stops the running process and answers the open
+  `assistant.prompt` with error `cancelled`, that a run started before
+  `assistant.newSession` does not affect the new conversation, and that pending
+  host requests are locked. It never starts the `claude` CLI.
+
+## Adding a test
+
+For a Qt test, create `tests/tst_<name>.cpp` and add `aiditor_test(tst_<name>)`
+to `tests/CMakeLists.txt`. Then add it to the table above.

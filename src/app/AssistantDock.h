@@ -44,6 +44,9 @@ private:
     void refreshPlugins();
     void sendPrompt();
     void finishTurn();
+    // Stop button: asks the plugin to abort the running prompt; the prompt's
+    // reply (error "cancelled") then ends the turn through the normal path.
+    void cancelPrompt();
     // The assistant currently selected in the title-bar combo (the one that
     // owns the status strip and receives setModel/newSession).
     PluginProcess *selectedPlugin() const;
@@ -81,6 +84,7 @@ private:
     AssistantMessageWidget *m_lastMessage = nullptr;
     QPlainTextEdit *m_input;
     QPushButton *m_sendButton;
+    QPushButton *m_stopButton; // enabled only while a prompt is running
 
     // Status strip between transcript and input, fed by "assistant.status".
     QWidget *m_statusBar;
@@ -107,6 +111,7 @@ private:
     bool m_contextWarning = false; // repolish only when this flips
 
     bool m_busy = false;
+    bool m_cancelling = false; // assistant.cancel sent, reply still pending
     bool m_streamed = false;
     bool m_pinnedToBottom = true; // autoscroll only while already at the bottom
     bool m_fakeTranscript = false;

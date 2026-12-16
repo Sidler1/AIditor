@@ -10,6 +10,7 @@
 class QAction;
 class QCheckBox;
 class QFontComboBox;
+class QLineEdit;
 class QKeySequenceEdit;
 class QListWidget;
 class QPlainTextEdit;
@@ -63,11 +64,13 @@ private:
     QWidget *createKeyboardPage();
     QWidget *createAdvancedPage();
     QWidget *createPluginsPage();
+    QWidget *createLanguageServersPage();
     void addPath();
     void removeSelectedPaths();
     void applySettings(); // persists everything; shared by Apply and OK
     void saveShortcuts();
     void saveAdvancedJson();
+    void saveLanguageServers();
 
     QListWidget *m_categories;
     QStackedWidget *m_pages;
@@ -82,6 +85,13 @@ private:
     // deletes menu-owned actions while the dialog is open; saveShortcuts()
     // must see them as null, not dangling.
     QList<QPair<QPointer<QAction>, QKeySequenceEdit *>> m_shortcutEdits;
+    struct ServerRow {
+        QString languageId;
+        QCheckBox *enabled;
+        QLineEdit *command;
+    };
+    QList<ServerRow> m_serverRows;
+    QLineEdit *m_serverPaths = nullptr;
     QWidget *m_keyboardPage = nullptr;
     QPlainTextEdit *m_jsonEdit = nullptr;
     QJsonObject m_jsonOriginal; // editor/* snapshot shown in the JSON pane

@@ -1,5 +1,7 @@
 #include "SettingsDialog.h"
 
+#include "editor/Language.h"
+#include "lsp/LspServers.h"
 #include "plugins/PluginHost.h"
 #include "plugins/PluginManifest.h"
 #include "plugins/PluginProcess.h"
@@ -116,11 +118,13 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     m_categories->addItem(tr("Keyboard"));
     m_categories->addItem(tr("Advanced"));
     m_categories->addItem(tr("Plugins"));
+    m_categories->addItem(tr("Language servers"));
 
     m_pages->addWidget(createAppearancePage());
     m_pages->addWidget(createKeyboardPage());
     m_pages->addWidget(createAdvancedPage());
     m_pages->addWidget(createPluginsPage());
+    m_pages->addWidget(createLanguageServersPage());
     connect(m_categories, &QListWidget::currentRowChanged, m_pages,
             &QStackedWidget::setCurrentIndex);
     m_categories->setCurrentRow(0);
@@ -449,6 +453,67 @@ QWidget *SettingsDialog::createPluginsPage()
     return page;
 }
 
+QWidget *SettingsDialog::createLanguageServersPage()
+{
+    auto *page = new QWidget(this);
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(24, 20, 24, 20);
+    layout->setSpacing(12);
+    layout->addWidget(pageTitle(tr("Language servers"), page));
+    layout->addWidget(mutedCaption(
+        tr("They find problems, definitions and references in the open project. An empty field "
+           "uses the server shown in it."),
+        page));
+
+    auto *form = new QFormLayout;
+    form->setHorizontalSpacing(16);
+    form->setVerticalSpacing(8);
+    form->addRow(sectionHeader(tr("Commands"), page));
+    for (const Language &language : LanguageRegistry::instance().all()) {
+        if (&language == LanguageRegistry::instance().plainText())
+            continue;
+        const LspServers::Choice choice = LspServers::choice(language.id);
+        const QString known = LspServers::knownCommand(language.id);
+        auto *enabled = new QCheckBox(language.name, page);
+        enabled->setChecked(choice.enabled);
+        auto *command = new QLineEdit(choice.command, page);
+        command->setObjectName(QStringLiteral("languageServerCommand_") + language.id);
+        command->setAccessibleName(tr("Server command for %1").arg(language.name));
+        command->setPlaceholderText(known.isEmpty() ? tr("No server installed") : known);
+        command->setEnabled(choice.enabled);
+        connect(enabled, &QCheckBox::toggled, command, &QWidget::setEnabled);
+        form->addRow(enabled, command);
+        m_serverRows.append({language.id, enabled, command});
+    }
+
+    form->addRow(sectionHeader(tr("Sandbox"), page));
+    m_serverPaths = new QLineEdit(LspServers::readOnlyPaths().join(QStringLiteral("; ")), page);
+    m_serverPaths->setObjectName(QStringLiteral("languageServerPaths"));
+    m_serverPaths->setPlaceholderText(QStringLiteral("~/.nvm; ~/toolchain"));
+    form->addRow(tr("Readable folders:"), m_serverPaths);
+    form->addRow(QString(),
+                 mutedCaption(tr("Servers have no network and can only read the project and the "
+                                 "system folders. Add the folder of a server or toolchain in "
+                                 "your home folder here."),
+                              page));
+    layout->addLayout(form);
+    layout->addStretch(1);
+    return page;
+}
+
+void SettingsDialog::saveLanguageServers()
+{
+    for (const ServerRow &row : std::as_const(m_serverRows))
+        LspServers::setChoice(row.languageId,
+                              {row.enabled->isChecked(), row.command->text().trimmed()});
+    QStringList paths;
+    for (const QString &path : m_serverPaths->text().split(QLatin1Char(';'))) {
+        if (!path.trimmed().isEmpty())
+            paths.append(path.trimmed());
+    }
+    LspServers::setReadOnlyPaths(paths);
+}
+
 void SettingsDialog::setPluginHost(PluginHost *host)
 {
     if (m_pluginHost != host) {
@@ -576,6 +641,7 @@ void SettingsDialog::applySettings()
                       m_trimTrailingWs->isChecked());
     saveAdvancedJson(); // may override the editor/* keys just written above
     saveShortcuts();
+    saveLanguageServers();
 
     // Re-snapshot the JSON pane against the now-applied values so a later
     // Apply/OK only writes keys edited after this point.

@@ -124,14 +124,17 @@ fixes stop being one edit away from regressing. Spans versions; seed it now.
 
 - [ ] Assistant: multiline input, Markdown rendering, Stop button, conversation history
 - [ ] Multi-turn sessions (claude --resume), per-conversation project context
-- [ ] Diff preview & approval before AI edits touch the working tree
-- [ ] Host API: `editor.applyEdit`, `workspace.openFile`, `workspace.listFiles`, confirm dialogs
+- [ ] Diff preview & approval before AI edits touch the working tree. Built: the panel and
+      the approval (`docs/features/suggested-changes.md`). Open: nothing starts an assistant
+      run yet, and the sandbox still lets plugins write to the project directly
+- [ ] Host API to read, list and edit project files. Built as the tools `read_file`,
+      `list_files` and `propose_edit` of `assistant.toolCall` (`docs/features/plugins.md`).
+      Open: starting a run
 - [ ] Plugin manager UI: details page, uninstall, update, review/revoke permissions
-- [ ] Host API path confinement: `workspace.openFile`/`listFiles`/`applyEdit` run in the
-      *unsandboxed host* on the plugin's behalf, so they must confine paths to the project
-      root (reject `..`/symlink escapes) and exclude secret files (`.env`, `.ssh`,
-      `.gitignore`-d) — an `editor.read`-only plugin must not enumerate them via the host.
-      `applyEdit` confirm dialogs must show and bind to the exact diff (no TOCTOU)
+- [ ] Host API path confinement: these tools run in the *unsandboxed host* on the plugin's
+      behalf. Built: paths stay inside the project (no `..`/symlink escapes), `.git` and
+      secret files (`.env`, `.ssh`, …) are excluded, and accepting a change is bound to the
+      diff the user saw. Open: excluding `.gitignore`-d files
 - [ ] Plugin secrets: a host-mediated key store so AI plugins don't read raw tokens off
       disk (codeclaude relies on `~/.claude` being mounted) — needed before "easy to add
       OpenAI/Grok/OpenRouter plugins" means users pasting keys into plugin-readable files
@@ -159,9 +162,13 @@ fixes stop being one edit away from regressing. Spans versions; seed it now.
 
 ## v0.5 — "Language intelligence"
 
-- [ ] LSP client: diagnostics, completion, hover, go-to-definition (clangd & pyright first)
+- [ ] LSP client: diagnostics, completion, hover, go-to-definition (clangd & pyright first).
+      Built: diagnostics, hover, go-to-definition, references
+      (`docs/features/lsp.md`). Open: completion
 - [ ] Tree-sitter highlighting replacing the regex rules (fixes strings-in-comments edge
-      cases) — parsing must be incremental / off-main-thread, not just "swap the rules"
+      cases) — parsing must be incremental / off-main-thread, not just "swap the rules".
+      Built: C++ and Python, incremental and on a worker thread (`docs/features/syntax.md`).
+      Open: all other languages, which still use the regex rules
 - [ ] Problems panel (aggregates LSP diagnostics) + Output panel (plugin/build logs that
       today only reach the app log) — a bottom dock; reuses the v0.4 terminal dock area
 - [ ] Format-on-save (defers to LSP formatters) and path breadcrumbs above the editor
