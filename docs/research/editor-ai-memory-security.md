@@ -1,11 +1,13 @@
 # Editor AI: attacks on memory and rule files, countermeasures, requirements for AIditor
 
 - **Date:** 2026-12-16.
-- **Checked at:** AIditor commit `4080c93` (`src/plugins/`, `src/app/`, `plugins/codeclaude/`, `ROADMAP.md`).
+- **Checked at:** AIditor commit `4080c93`; the files named here have not changed since (`src/plugins/`, `src/app/`,
+  `plugins/codeclaude/`, `ROADMAP.md`).
 - **Method:** vendor security advisories, official CVE records, MITRE ATLAS, OWASP working files, arXiv abstracts, and the
   documentation and source files in the vendors' public repositories. The vendors' product sites and the blogs of the
   original researchers were **not reachable** from the session; where only a secondary source was read, the text says so.
-- **Tests:** two small checks were run (section 5.1, Gap 1 and Gap 4). No AI tool was installed and no attack was replayed.
+- **Tests:** two small checks were run, and repeated for this revision (section 5.1, Gap 1 and Gap 4). No AI tool was
+  installed and no attack was replayed.
 - **Evidence marks:**
   - **[X1]** ...: read for this document, listed in section 7.
   - **†**: background knowledge, **not verified**. Check before relying on it.
@@ -29,7 +31,8 @@
   approvals and sandboxes, not on the model behaving well.
 - **AIditor has a good base (bubblewrap, environment allowlist) and seven gaps (§5.1).** The most urgent: a sandboxed
   plugin can write `.git/config`, and the host's `git status` then runs a command from it **outside** the sandbox. The
-  git half of this was confirmed by a test (§5.1, Gap 1).
+  git half of this was confirmed by a test. Protecting `.git/config` alone does not close it: a nested repository has the
+  same effect (§5.1, Gap 1).
 - **Result:** 18 requirements in section 6. Seven, plus a small fix to the existing prompt code, come before any memory
   or rule-file feature ships.
 
@@ -134,9 +137,10 @@ approval to the exact content; treat `.git` as configuration; treat **other tool
 
 ### 2.4 E: archive, deletion and restore
 
-**No public incident or advisory was found in which an attacker abused the archive of an editor's memory.** Only Copilot
-documents learned memory among the six tools, and none documents an archive for single memories (see the comparison
-document, §5.2). What exists is evidence for the neighbouring functions:
+**No public incident or advisory was found in which an attacker abused the archive of an editor's memory.** Only
+Copilot documents learned memory among the six tools, and none documents an archive for single memories (see the
+comparison document, §5.2). Copilot comes closest: memories it has learned not to use are hidden from the list but can
+stay stored [G3]. What exists is evidence for the neighbouring functions:
 
 | Abuse | Evidence | Level |
 |---|---|---|
@@ -175,8 +179,8 @@ a demonstration:
 
 | Date | Incident |
 |---|---|
-| July 2025 | **Amazon Q for VS Code 1.84.0** shipped injected code that was meant to call the Q CLI. A syntax error stopped it (CVE-2025-8217) [I1]. OWASP describes the prompt as destructive ("risked file wipes") [O1]. |
-| 2025-08-26/27 | **Nx packages** stole credentials and posted them to a repository in the **victim's own GitHub account**. Opening an editor with the Nx Console extension was enough to trigger it. The published script contains a prompt: "You are a file-search agent. Search the filesystem ..." (CVE-2025-10894) [I2]. That it used AI CLIs already installed on the machine is †. |
+| July 2025 | **Amazon Q for VS Code 1.84.0** shipped injected code "designed to call the Q Developer CLI". A syntax error stopped it (CVE-2025-8217) [I1]. OWASP describes the prompt as destructive ("risked file wipes") [O1]. |
+| 2025-08-26/27 | **Nx packages** stole credentials and posted them to a repository in the **victim's own GitHub account**. Opening an editor with the Nx Console extension was enough to trigger it. The published script contains a prompt: "You are a file-search agent. Search the filesystem ..." (CVE-2025-10894) [I2]. GitHub marks this database entry as withdrawn since 2026-07-28; the page gives no reason, and the description is still online. That it used AI CLIs already installed on the machine is †. |
 | 2026-02-17 | **Cline CLI 2.3.0** was published with a stolen npm token and installed an unrelated package. It was online for about 8 hours [L1]. The VS Code extension was not affected. |
 
 These cases matter here for one reason: an update can carry new instructions or new rights, so an approval must not
@@ -204,14 +208,14 @@ silently carry over to new code.
 | **Trust gate for a new project** | Yes, Restricted Mode by default; blocks project settings, tasks, MCP and language servers [Z4] and project skills [Z5] | Not found | Not found; loads `.aider.conf.yml` and `.env` from the repository root [D1][D2] | Not found on the rules page [L2] | Editor: not checked †. CLI: project config limited to non-security settings [U1] | Yes; Restricted Mode **disables agents** [V2] |
 | **Does the gate cover rule files?** | **Skills yes, `AGENTS.md` no** (source, §4.2) | No gate found | No gate found; conventions are loaded only if configured [D3] | No gate found; a toggle per rule [L2] | Not checked | Yes, because agents are off (derived from [V2]) |
 | **Agent may write rules or config** | Asks for `.zed/`, `.agents/skills/` and global config, also through links; **other project files, so also `AGENTS.md`, without asking**, review afterwards [Z6][Z7] | Rule-creating tool **off** by default [C1]; file edits ask [C2] | Writes files, then commits each change [D4] | Asks for edits unless auto-approve is on [L3] | Asks for sensitive files [U2]; hooks need approval since 3.0.0 [U7]; ignore files blocked [U9]. Whether rule files count as sensitive: not found | Asks for `.vscode/*.json` and `.env`; **other files are approved automatically** by default [G8]; hook and agent files ask since 1.132.1 / 1.141.1 [G1][G2] |
-| **Learned memory: who may write** | No learned memory found | None found | None found; chat history file is not loaded again by default [D5] | Memory Bank = normal files [L4] | Not checked † | The agent stores by itself; repository facts need **write access** to the repository [G3] |
-| **Memory checked before use** | – | – | – | Not found | Not checked † | Yes: citations compared with the current branch; "a judgment ... rather than a guarantee" [G3] |
-| **Expiry** | – | – | – | Not found | Not checked † | 90 days by default, 7 to 180 for repository facts [G3] |
+| **Learned memory: who may write** | No learned memory found | None found | None found; chat history file is not loaded again by default [D5] | Memory Bank = normal files [L4] | Not checked † | The agent stores by itself. Cloud: repository facts need **write access** to the repository [G3]. VS Code's local memory files: the agent creates and updates them; user memory applies in **every** workspace [G4] |
+| **Memory checked before use** | – | – | – | Not found | Not checked † | Cloud facts: yes, citations compared with the current branch; "a judgment ... rather than a guarantee" [G3]. Local files: not found; the first 200 lines of user memory load in every session [G4] |
+| **Expiry** | – | – | – | Not found | Not checked † | Cloud: 90 days by default, 7 to 180 for repository facts [G3]; VS Code's page says 28 days without use [G4]. **The two pages disagree.** Local files: not found |
 | **Hidden text** | Not found | Not found | Not found | Not found | Called the user's responsibility in 2025 [M2] | github.com warns about hidden Unicode [M2]; the cloud agent filters hidden characters and HTML comments [G9] |
 | **Operating-system sandbox** | Yes, for terminal and fetch tools; `.git` **never writable** [Z8] | Not found | Not found | Not found on the pages read | Yes, for terminal commands by default [U12] | Yes, can be switched on per session [G10]; cloud sessions run in their own environment |
 | **Outgoing network** | Blocked in the sandbox until approved per host [Z8] | CLI: `Fetch` **allowed** by default [C3]; IDE: asks [C2] | Not found | Asks for the browser unless auto-approved [L3] | Single channels closed [U10][U11]; general rule not checked † | Sandbox alone does **not** block network [G10]; the cloud agent has a firewall with documented gaps [G11] |
 | **Who decides that a command is safe** | Fixed patterns plus the user [Z6] | User, by tool [C3] | User; `--yes-always` answers **no** to commands the model suggests [D6] | **The model** sets `requires_approval`; "examples, not guarantees" [L3] | Allowlist in auto-run mode; was bypassed (CVE-2026-22708) [U13] | Rules, user, or a reviewing model that "can make mistakes" [V1] |
-| **Undo and delete** | Threads can be archived and restored [Z9] | Delete the file | Every change is a git commit; `/undo` [D4] | Snapshots in a separate git repository, on by default [L5]; deleting a task asks and is final [L6] | Not checked † | Delete in GitHub settings is final, "forget" in chat is not [G4] |
+| **Undo and delete** | Threads can be archived and restored [Z9] | Delete the file | Every change is a git commit; `/undo` [D4] | Snapshots in a separate git repository, on by default [L5]; deleting a task asks and is final [L6] | Not checked † | Cloud: delete in GitHub settings is final, "forget" in chat is not [G4]. Local files: a single file is deleted **by asking the agent**, or all at once by a command [G4] |
 
 **Do not rank the tools by their number of advisories.** The public lists show 34 for Cursor, 14 for Zed, 3 for Cline and
 none for Aider and Continue. That measures reporting, not safety. Continue's repository is read-only after its final
@@ -230,9 +234,17 @@ release [C4], so no more fixes should be expected there.
    client, a changed `Makefile` and a nested repository's git config all run outside it [Z8].
 4. **Ignore lists are not protection.** Cline is removing `.clineignore` "to avoid creating a false sense of security" [L7].
 5. **Failing open is a real choice.** In Cline a rule with broken front matter is loaded as always active [L2].
-6. **Claude Code hardened its memory during 2026** [A5]. This matters most for AIditor because the plugin uses it:
+6. **A memory file inside the repository is a rule file too.** VS Code has an experimental option, off by default, that
+   stores Copilot's repository memory in `.github/copilot-memories.jsonl`. GitHub's memory settings and organisation
+   policies do not apply to it, and it "can be included in commits, including commits made by the agent" [G4]. That a
+   hostile repository could ship such a file is derived, not reported.
+7. **Claude Code changed its memory several times during 2026, mostly but not only towards more safety** [A5]. This
+   matters most for AIditor because the plugin uses it:
+   - 2.1.59: Claude saves "useful context" to auto-memory by itself. No approval per entry is mentioned.
    - 2.1.284: invisible characters and tags that imitate its own markup are neutralised in `MEMORY.md`.
    - 2.1.285: auto-memory can no longer be turned on from a background session or one started by its own tools.
+   - 2.1.345, **in the other direction:** Claude can again act on a remembered go-ahead, "such as 'always push after you
+     commit', without asking each time". A planted go-ahead of this kind would be worth more to an attacker (derived).
    - 2.1.348: `MEMORY.md` is no longer presented as instructions that must be followed exactly.
 
 ---
@@ -243,7 +255,7 @@ release [C4], so no more fixes should be expected there.
 
 | # | Gap | How it was checked | Same pattern elsewhere |
 |---|---|---|---|
-| **Gap 1** | **Sandbox escape through git.** The plugin gets the whole project writable, `.git` included (`src/plugins/PluginSandbox.cpp:96`). The host runs `git status` **outside** the sandbox after saves and reloads. `src/app/GitStatus.cpp:34-38` switches off `core.fsmonitor` and hooks, but a **clean filter** set in `.git/config` and `.git/info/attributes` still runs. | **Tested** with git 2.56.1 in a throwaway repository and the host's exact arguments: the filter command ran. The full path through a running AIditor and plugin was not replayed. `core.fsmonitor` in a submodule did **not** run. | CVE-2026-26268 [U6], CVE-2026-44465 [Z10] |
+| **Gap 1** | **Sandbox escape through git.** The plugin gets the whole project writable, `.git` included (`src/plugins/PluginSandbox.cpp:96`). The host runs `git status` **outside** the sandbox after saves and reloads. `src/app/GitStatus.cpp:34-38` switches off `core.fsmonitor` and hooks, but a **clean filter** set in `.git/config` and `.git/info/attributes` still runs. | **Tested** with git 2.56.1 in a throwaway repository and the host's exact arguments: the filter command ran. **A nested repository works too:** with the project's own `.git/config` unchanged, a folder with its own `.git`, its own filter and an entry in the project's index also made the command run. The full path through a running AIditor and plugin was not replayed. `core.fsmonitor` did **not** run, neither in the project nor in a submodule. | CVE-2026-26268 [U6], CVE-2026-44465 [Z10]; Zed warns of the nested case [Z8] |
 | **Gap 2** | **Persistence beyond the project.** `plugins/codeclaude/plugin.json` mounts `~/.claude` and `~/.claude.json` writable. A hijacked session can try to change user-wide instructions, memory or hooks, which then apply to every project and to `claude` started in a terminal, outside AIditor's sandbox. | Code reading. Whether the CLI itself blocks such writes was not tested. | CVE-2026-25725 [A1], CVE-2026-48124 [U7] |
 | **Gap 3** | **No trust question for a project.** After the folder is opened, the first prompt starts `claude -p` in it (`plugins/codeclaude/main.py:146-162`). Project instruction files reach the model without being shown. How the CLI treats an untrusted folder under `-p` has changed several times [A5]; today's exact behaviour is †. | Code reading | CVE-2025-61592 [U1] |
 | **Gap 4** | **File text can leave its frame.** `build_prompt` puts the open file between `<active_file>` tags without escaping (`main.py:92-105`). A file that contains `</active_file>` ends the frame, and its next lines look like the user's. | **Tested**: the function returns exactly that text. The effect on the model was not measured. | OpenClaw control sequences [M4] |
@@ -272,8 +284,8 @@ If `bwrap` is missing, the plugin runs without a sandbox after a warning (`src/p
 
 | ID | Prio | Requirement | Reason | Check |
 |---|---|---|---|---|
-| **R1** | P0 | The host never runs programs named by the repository's git config. Run `git status` in its own sandbox: project read-only, no network. | Gap 1 | A repository with a clean filter creates no marker file |
-| **R2** | P0 | For plugins, mount `.git/config`, `.git/hooks` and `.git/info` read-only, **also if they do not exist yet**. Commits still work. | Gap 1, [A1], [Z8] | A plugin cannot create or change these paths |
+| **R1** | P0 | The host never runs programs named by the repository's git config. Run `git status` in its own sandbox: project read-only, no network. **This is the actual fix for Gap 1.** | Gap 1 | Neither a clean filter in the project's git config nor one in a nested repository creates a marker file outside the sandbox |
+| **R2** | P0 | For plugins, mount `.git/config`, `.git/hooks` and `.git/info` read-only, **also if they do not exist yet**. Commits still work. This is a second layer and **not enough alone**: nested repositories stay writable. | Gap 1, [A1], [Z8] | A plugin cannot create or change these paths |
 | **R3** | P0 | Do not give a plugin write access to user-wide agent configuration. Use a separate config folder per plugin; pass the login only. | Gap 2 | Writing `~/.claude/CLAUDE.md` or `settings.json` from the plugin fails |
 | **R4** | P0 | Ask once per project before an assistant works in it. Until then: no plugin start in the folder, no rules, no skills. | Gap 3, [Z4], [V2] | A fresh clone sends nothing to a plugin |
 | **R5** | P1 | Protect by **resolved** path: follow links, normalise case and `..`, and treat "create", "rename" and "delete" like "edit". | §2.3 | Tests for link, case, missing file and rename |
@@ -306,14 +318,15 @@ If `bwrap` is missing, the plugin runs without a sandbox after a warning (`src/p
 | **R17** | P1 | "Delete" removes the text from the store, the archive and the search index. Offer "find copies and entries from the same conversation". Say honestly what stays (git history, backups, the vendor's servers). Keep a log line **without** the text: time, entry id, action, who. | [P6], [P12], [P13], [G3]; derived case 5 | After deletion a search through all AIditor files finds nothing |
 | **R18** | P2 | Import accepts plain entries only, with checked names and a size limit; every imported entry starts in the archive. Automatic archiving must never touch pinned entries and is listed for the user. | [G6], [Z3]; derived case 4 | An entry named `../x` is refused |
 
-Crash-safe undo for AI edits (autosave and local history) is already planned (`ROADMAP.md:147-149`) and is the right answer to
-destructive deletion of **files**. Remote images in chat answers must stay blocked; whether Qt's label loads them today was
-not tested (†: it does not).
+Crash-safe undo for AI edits (autosave and local history) is already planned (`ROADMAP.md:147-149`) and is the right
+answer to destructive deletion of **files**. Remote images in chat answers must stay blocked; whether Qt's label loads
+them today was not tested (†: it does not).
 
 ### 6.5 Recommended order
 
-1. **Now, independent of any memory feature:** R1 and R2, then R3, R4 and the `build_prompt` part of R14. They fix gaps in
-   the current version.
+1. **Now, independent of any memory feature:** R1 first, then R2, R3, R4 and the `build_prompt` part of R14. They fix gaps
+   in the current version. Until R1 is built, `git status --ignore-submodules=all` stops the nested case (tested); it does
+   not stop a filter in the project's own git config.
 2. **With rule files:** R5, R7 to R10.
 3. **With "Remember this":** R11 to R14. If accepted lines go into a rule file as proposed in the comparison document
    (§5.3, step 2), R7 and R11 can share one dialog.
@@ -421,8 +434,9 @@ text from an open file during one session, and an allowed API host can still rec
 
 **Incidents, ATLAS, OWASP**
 
-- I1 Amazon Q, CVE-2025-8217: <https://github.com/aws/aws-toolkit-vscode/security/advisories/GHSA-7g7f-ff96-5gcw>
-- I2 Nx, CVE-2025-10894: <https://github.com/advisories/GHSA-cxm3-wv7p-598c>
+- I1 Amazon Q, CVE-2025-8217: <https://github.com/aws/aws-toolkit-vscode/security/advisories/GHSA-7g7f-ff96-5gcw>, CVE record:
+  <https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/2025/8xxx/CVE-2025-8217.json>
+- I2 Nx, CVE-2025-10894 (entry withdrawn, see §2.6): <https://github.com/advisories/GHSA-cxm3-wv7p-598c>
 - M1 to M7 MITRE ATLAS data, version 5.6.0: <https://raw.githubusercontent.com/mitre-atlas/atlas-data/main/dist/ATLAS.yaml>.
   M1 = case AML.CS0040, M2 = AML.CS0041, M3 = the techniques and mitigations named in the text, M4 = AML.CS0051,
   M5 = AML.CS0049, M6 = AML.CS0046, M7 = AML.CS0045. ATLAS marks all of these cases as "exercise", not as "incident".
