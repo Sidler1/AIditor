@@ -6,6 +6,7 @@
 #include "lsp/LspFrameParser.h"
 
 #include <optional>
+#include <utility>
 
 using State = LspClient::State;
 using Kind = LspError::Kind;
@@ -91,6 +92,8 @@ private slots:
     void serverEndFailsPendingRequests_data();
     void serverEndFailsPendingRequests();
     void restartOpensDocumentsAgain();
+    void restartFromStateSlot();
+    void stopFromStateSlot();
     void silentServerTimesOutAndRecovers();
     void serverThatStopsReadingFails();
     void startFailures_data();
@@ -512,6 +515,35 @@ void TstLspClient::restartOpensDocumentsAgain()
     client.hover(m_file, {0, 0}, hovers.handler());
     QTRY_COMPARE(hovers.list.size(), 1);
     QCOMPARE(hovers.list.at(0)->text, QStringLiteral("after"));
+}
+
+void TstLspClient::restartFromStateSlot()
+{
+    LspClient client(config({QStringLiteral("--mute")}));
+    client.start();
+    QTRY_COMPARE(received().size(), 1); // "initialize", which stays open
+    bool restarted = false;
+    connect(&client, &LspClient::stateChanged, &client, [&](State state) {
+        if (state == State::Stopped && !std::exchange(restarted, true))
+            client.start();
+    });
+    client.stop();
+    // The end of the first server must not count for the second one.
+    QCOMPARE(client.errorString(), QString());
+    QCOMPARE(client.state(), State::Starting);
+    QTRY_COMPARE(received().size(), 2);
+}
+
+void TstLspClient::stopFromStateSlot()
+{
+    LspClient client(config());
+    connect(&client, &LspClient::stateChanged, &client, [&client](State state) {
+        if (state == State::Starting)
+            client.stop();
+    });
+    client.start();
+    QCOMPARE(client.state(), State::Stopped);
+    QVERIFY(client.errorString().isEmpty());
 }
 
 void TstLspClient::silentServerTimesOutAndRecovers()
