@@ -31,6 +31,7 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 | `tst_findinfiles` | `tests/tst_findinfiles.cpp` | Search across project files |
 | `tst_settings` | `tests/tst_settings.cpp` | Saved keyboard shortcut overrides |
 | `tst_pathconfinement` | `tests/tst_pathconfinement.cpp` | Keeping plugin paths inside the project |
+| `tst_networkproxy` | `tests/tst_networkproxy.cpp` | The [proxy for host lists](features/plugin-permissions.md#network-proxy): listed and unlisted hosts, names that lead to local addresses, malformed requests, and the tunnel |
 | `tst_pluginhost` | `tests/tst_pluginhost.cpp` | The assistant API of the plugin host (`assistant.toolCall`) and the rights the user confirms |
 | `tst_editapproval` | `tests/tst_editapproval.cpp` | Holding, accepting and rejecting suggested changes, conflicts, and the line diff |
 | `tst_diffpreview` | `tests/tst_diffpreview.cpp` | The panel for suggested changes and the way of an accepted change into the editor |
@@ -64,7 +65,8 @@ Without `python3` in the `PATH`, `tst_aipackage` skips what needs a plugin and t
 everything. `tst_contextbuilder` skips its two cases with a language
 server if CMake found no Python 3.
 `realSandboxHidesMemoryAndSettings` in `tst_memorymodes` is skipped where `bwrap` is missing or may
-not create a sandbox, for example inside of another one.
+not create a sandbox, for example inside of another one. `listeningSocketServes` and
+`failedListenIsReported` in `tst_networkproxy` are skipped where Unix sockets are not allowed.
 Without tree-sitter grammars, `tst_treesitter` only checks that the syntax layer
 returns nothing, `tst_editorsyntax` that the regex rules stay in use, and
 `tst_structuredcontext` that the parts from the server are still there. `tst_aieval` is
@@ -82,6 +84,8 @@ skipped if the C++ or the Python grammar is missing.
 - `tst_languagefeatures` uses the same server with the real main window. It never
   starts an installed server such as clangd.
 - `tst_structuredcontext` and `tst_contextbuilder` use the same server without any window.
+- `tst_networkproxy` uses real sockets, but no name leaves the machine: the test says what
+  a name resolves to, and "public" addresses end at a server on loopback.
 - `tst_pluginhost` starts the plugins in `tests/fixtures/hostapi*`, which relay
   tool calls to the host. It checks reading and listing, refused escapes, that
   edits are only proposed, that memory suggestions reach the core, and the
