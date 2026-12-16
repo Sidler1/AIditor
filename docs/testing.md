@@ -33,12 +33,15 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 | `tst_editapproval` | `tests/tst_editapproval.cpp` | Holding, accepting and rejecting suggested changes, conflicts, and the line diff |
 | `tst_diffpreview` | `tests/tst_diffpreview.cpp` | The panel for suggested changes and the way of an accepted change into the editor |
 | `bench_editor` | `tests/bench_editor.cpp` | Time limits for search, typing and bracket matching in a 200,000-line file |
+| `tst_treesitter` | `tests/tst_treesitter.cpp` | Parsing a C++ and a Python snippet with tree-sitter |
 | `tst_pluginprocess` | `tests/tst_pluginprocess.cpp` | JSON-RPC between the host and a plugin process |
 | `tst_codeclaude` | `tests/test_codeclaude.py` | Prompt, model alias and usage helpers, cancel and session handling of the codeclaude plugin |
 
 `tst_pluginprocess` and `tst_codeclaude` need Python 3. If CMake finds no
 interpreter, it prints a warning and does not register them. `tst_pluginhost`
 is always registered, but skips itself if there is no `python3` in the `PATH`.
+`tst_treesitter` is only registered if a [tree-sitter grammar](features/syntax.md)
+is available.
 
 - `tst_pluginprocess` starts `tests/fixtures/echo_plugin.py` as a real child
   process. It checks that responses reach the right request, that notifications
