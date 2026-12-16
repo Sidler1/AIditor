@@ -26,6 +26,10 @@ struct PluginManifest {
     struct AssistantProtocol {
         bool readsProject = false; // "workspace": "read"; otherwise it is not mounted
         bool tools = false;        // can carry tool calls
+        // Only what the plugin says about itself. AIditor shows it and is more
+        // careful, but gives no right for it.
+        bool ownTools = false;  // its vendor's tools may read outside content
+        bool ownMemory = false; // its vendor keeps notes AIditor does not control
     };
     std::optional<AssistantProtocol> assistant;
     QString error;            // why fromFile refused the manifest

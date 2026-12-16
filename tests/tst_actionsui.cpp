@@ -108,6 +108,7 @@ private slots:
         // Neither read nor change the settings and actions of the user.
         QVERIFY(m_environment.isValid());
         qputenv("XDG_CONFIG_HOME", QFile::encodeName(m_environment.path()));
+        qputenv("XDG_DATA_HOME", QFile::encodeName(m_environment.path()));
         QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, m_environment.path());
         QCoreApplication::setOrganizationName(QStringLiteral("AIditorTest"));
         QCoreApplication::setApplicationName(QStringLiteral("tst_actionsui"));

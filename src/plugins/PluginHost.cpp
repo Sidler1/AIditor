@@ -128,6 +128,14 @@ bool PluginHost::startPlugin(const QString &id, QWidget *dialogParent)
     // A copy: what starts must be what the user saw, even if the plugins are
     // read again while the dialog is open.
     const PluginManifest manifest = *found;
+    if (PluginSandbox::containsAppFolders(manifest.directory)) {
+        // It would see the settings and the memory, whatever the sandbox hides.
+        if (m_services) {
+            m_services->showMessage(
+                tr("%1 cannot start: its folder contains the data of AIditor.").arg(manifest.name));
+        }
+        return false;
+    }
     const std::optional<QStringList> confirmed = confirmedRights(manifest, dialogParent);
     if (!confirmed)
         return false;
@@ -137,6 +145,8 @@ bool PluginHost::startPlugin(const QString &id, QWidget *dialogParent)
     const QString projectRoot = m_services ? m_services->projectRootPath() : QString();
     plugin->setProjectRoot(projectRoot);
     if (PluginSandbox::available()) {
+        PluginSandbox::createAppFolders();
+        m_sandboxed.insert(plugin);
         plugin->setLaunchCommand(
             PluginSandbox::wrap(manifest, projectRoot, PluginSandbox::userExtraPaths()));
     } else {
@@ -155,6 +165,7 @@ bool PluginHost::startPlugin(const QString &id, QWidget *dialogParent)
     connect(plugin, &PluginProcess::stopped, this, [this, plugin] {
         m_running.remove(plugin->manifest().id);
         m_confirmed.remove(plugin);
+        m_sandboxed.remove(plugin);
         endRunsOf(plugin->manifest().id);
         emit pluginStopped(plugin);
         plugin->deleteLater();
@@ -247,6 +258,10 @@ std::optional<qint64> PluginHost::startRun(const QString &pluginId, const RunPac
         QStringLiteral("assistant.run"), package.params,
         [this, runId = package.run, onFinished = std::move(onFinished)](const QJsonValue &result,
                                                                         const QJsonObject &error) {
+            const auto run = m_runs.find(runId);
+            if (run != m_runs.end() &&
+                result[QStringLiteral("outsideContent")][QStringLiteral("seen")].toBool())
+                run->outsideContentSeen = true;
             endRun(runId);
             if (onFinished)
                 onFinished(result, error);
@@ -287,13 +302,13 @@ void PluginHost::endRun(const QString &runId)
     m_runs.erase(it);
     *run.ended = true;
 
-    PluginProcess *plugin = m_running.value(run.pluginId);
-    if (!plugin)
-        return;
-    for (const ToolCall &call : run.calls) {
-        for (const QJsonValue &id : call.waiting)
-            plugin->respondError(id, kRunUnknown, QStringLiteral("the run has ended"));
+    if (PluginProcess *plugin = m_running.value(run.pluginId)) {
+        for (const ToolCall &call : run.calls) {
+            for (const QJsonValue &id : call.waiting)
+                plugin->respondError(id, kRunUnknown, QStringLiteral("the run has ended"));
+        }
     }
+    emit runEnded(runId, run.outsideContentSeen);
 }
 
 void PluginHost::endRunsOf(const QString &pluginId)
@@ -373,11 +388,13 @@ void PluginHost::handleToolCall(PluginProcess *plugin, const QJsonValue &id,
 void PluginHost::finishToolCall(const QString &runId, const QString &callId,
                                 const ToolOutcome &outcome)
 {
+    if (outcome.memory) {
+        deliverMemory(runId, callId, *outcome.memory);
+        return;
+    }
     std::optional<ToolResult> result = outcome.result;
     if (outcome.edit)
         result = deliverEdit(runId, callId, *outcome.edit);
-    else if (outcome.memory)
-        result = deliverMemory(runId, *outcome.memory);
     if (result)
         answerToolCall(runId, callId, *result);
 }
@@ -439,16 +456,23 @@ std::optional<ToolResult> PluginHost::deliverEdit(const QString &runId, const QS
     return ToolResult::suggested(proposal.path);
 }
 
-ToolResult PluginHost::deliverMemory(const QString &runId, MemoryProposal proposal)
+void PluginHost::deliverMemory(const QString &runId, const QString &callId,
+                               MemoryProposal proposal)
 {
-    if (!m_memoryHandler)
-        return ToolResult::error(QStringLiteral("memory_off"),
-                                 QStringLiteral("The memory is switched off."));
     const Run &run = m_runs[runId];
+    const MemoryAnswer answer = [this, runId, callId, ended = run.ended](const ToolResult &result) {
+        if (!*ended) // also true once this object is gone
+            answerToolCall(runId, callId, result);
+    };
+    if (!m_memoryHandler) {
+        answer(ToolResult::error(QStringLiteral("memory_off"),
+                                 QStringLiteral("The memory is switched off.")));
+        return;
+    }
     proposal.pluginId = run.pluginId;
     proposal.runId = runId;
     proposal.outsideContentSeen = run.outsideContentSeen;
-    return m_memoryHandler(proposal);
+    m_memoryHandler(proposal, answer);
 }
 
 void PluginHost::handleRequest(PluginProcess *plugin, const QJsonObject &message)

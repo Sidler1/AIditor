@@ -144,7 +144,14 @@ QString readAssistant(const QJsonValue &value, PluginManifest *manifest)
         return QStringLiteral("assistant.workspace must be \"read\" or \"none\"");
     if (!tools.isUndefined() && !tools.isBool())
         return QStringLiteral("assistant.tools must be true or false");
-    manifest->assistant = {.readsProject = readsProject, .tools = tools.toBool()};
+    // Anything unexpected counts as yes, which is the careful reading.
+    const QJsonValue ownTools = value[QStringLiteral("ownTools")];
+    const QJsonValue ownMemory = value[QStringLiteral("ownMemory")];
+    manifest->assistant = {.readsProject = readsProject,
+                           .tools = tools.toBool(),
+                           .ownTools = !ownTools.isUndefined() &&
+                                       (!ownTools.isArray() || !ownTools.toArray().isEmpty()),
+                           .ownMemory = !ownMemory.isUndefined() && ownMemory.toBool(true)};
     return {};
 }
 

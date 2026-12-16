@@ -55,7 +55,9 @@ new plugin and no change in the core. `plugins/codeclaude` (the `claude` CLI) an
 | `workspace` | `read`: the sandbox mounts the project read-only. `none` (default): not at all. |
 | `tools` | The plugin can carry tool calls. Without it no tool is offered. Default `false`. |
 
-`conversations`, `ownTools`, `ownMemory` and `ownInstructions` from the
+With `ownTools` (a list that is not empty) or `ownMemory` (`true`) a plugin says that its vendor
+has tools or a memory of its own. They give no right; the [memory](ai-memory.md) warns about
+both. `conversations` and `ownInstructions` from the
 [design](../design/ai-actions-and-memory.md#42-manifest) are allowed but not used yet.
 A plugin without the `assistant` object gets the request `assistant.prompt` with
 the typed `text` only, and no tools.
@@ -126,7 +128,8 @@ project changes. The notification `assistant.status` is optional: `models`, `mod
 - A plugin that has seen web, MCP or shell output says so with
   `"outsideContent": {"seen": true}` in `params`. That holds for the rest of the run.
 - If the action may only change one file, `propose_edit` refuses all others.
-- The memory itself is not built yet, so the memory tools are never offered.
+- The memory tools are only offered for a [memory](ai-memory.md#modes) that is not off. The user
+  alone sets its mode; a plugin has no method for it.
 
 ## Errors
 

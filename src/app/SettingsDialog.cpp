@@ -7,6 +7,8 @@
 #include "plugins/PluginProcess.h"
 #include "plugins/PluginSandbox.h"
 #include "ui/ActionsPage.h"
+#include "ui/MemoryPage.h"
+#include "ui/PageWidgets.h"
 
 #include <QAction>
 #include <QCheckBox>
@@ -50,25 +52,6 @@ QLabel *pageTitle(const QString &text, QWidget *parent)
     return label;
 }
 
-// Titled separator between settings groups (IntelliJ style): a 13px title
-// with a 1px hairline filling the rest of the row.
-QWidget *sectionHeader(const QString &text, QWidget *parent)
-{
-    auto *row = new QWidget(parent);
-    auto *label = new QLabel(text, row);
-    label->setObjectName(QStringLiteral("settingsSectionTitle"));
-    auto *line = new QFrame(row);
-    line->setObjectName(QStringLiteral("settingsSectionLine"));
-    line->setFrameShape(QFrame::NoFrame);
-    line->setFixedHeight(1);
-    auto *layout = new QHBoxLayout(row);
-    layout->setContentsMargins(0, 4, 0, 0);
-    layout->setSpacing(10);
-    layout->addWidget(label);
-    layout->addWidget(line, 1);
-    return row;
-}
-
 QLabel *mutedCaption(const QString &text, QWidget *parent)
 {
     auto *label = new QLabel(text, parent);
@@ -105,6 +88,7 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     , m_categories(new QListWidget(this))
     , m_pages(new QStackedWidget(this))
     , m_actionsPage(new ActionsPage(this))
+    , m_memoryPage(new MemoryPage(this))
     , m_fontBox(new QFontComboBox(this))
     , m_fontSize(new QSpinBox(this))
     , m_tabWidth(new QSpinBox(this))
@@ -112,7 +96,7 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     , m_paths(new QListWidget(this))
 {
     setWindowTitle(tr("Settings"));
-    resize(880, 660); // the page "AI actions" needs the room
+    resize(880, 700); // the pages of the assistants need the room
 
     m_categories->setObjectName(QStringLiteral("settingsSidebar"));
     m_categories->setFrameShape(QFrame::NoFrame);
@@ -123,6 +107,7 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     m_categories->addItem(tr("Plugins"));
     m_categories->addItem(tr("Language servers"));
     m_categories->addItem(tr("AI actions"));
+    m_categories->addItem(tr("AI memory"));
 
     m_pages->addWidget(createAppearancePage());
     m_pages->addWidget(createKeyboardPage());
@@ -130,6 +115,7 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     m_pages->addWidget(createPluginsPage());
     m_pages->addWidget(createLanguageServersPage());
     m_pages->addWidget(m_actionsPage);
+    m_pages->addWidget(m_memoryPage);
     connect(m_categories, &QListWidget::currentRowChanged, m_pages,
             &QStackedWidget::setCurrentIndex);
     m_categories->setCurrentRow(0);
@@ -617,6 +603,17 @@ void SettingsDialog::setActionContext(const TemplateContext &context)
     m_actionsPage->setContext(context);
 }
 
+void SettingsDialog::setMemory(MemoryService *memory)
+{
+    m_memoryPage->setService(memory);
+}
+
+void SettingsDialog::showMemory()
+{
+    m_memoryPage->showSuggestions();
+    setCurrentPage(m_pages->indexOf(m_memoryPage));
+}
+
 void SettingsDialog::setCurrentPage(int index)
 {
     m_categories->setCurrentRow(index);
@@ -674,11 +671,18 @@ void SettingsDialog::applySettings(bool close)
 
     emit applied();
 
+    // If one of them cannot save, it says why.
     m_actionsPage->save([this, close, showActions](bool saved) {
-        if (!saved)
-            showActions(); // the page says why
-        else if (close)
-            QDialog::accept();
+        if (!saved) {
+            showActions();
+            return;
+        }
+        m_memoryPage->save([this, close](bool notesSaved) {
+            if (!notesSaved)
+                setCurrentPage(m_pages->indexOf(m_memoryPage));
+            else if (close)
+                QDialog::accept();
+        });
     });
 }
 

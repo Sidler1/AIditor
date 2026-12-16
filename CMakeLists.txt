@@ -18,8 +18,12 @@ qt_add_library(aiditor_lib STATIC
     src/ai/Memory.h
     src/ai/MemoryLog.cpp
     src/ai/MemoryLog.h
+    src/ai/MemoryModes.cpp
+    src/ai/MemoryModes.h
     src/ai/MemoryPolicy.cpp
     src/ai/MemoryPolicy.h
+    src/ai/MemoryService.cpp
+    src/ai/MemoryService.h
     src/ai/MemoryStore.cpp
     src/ai/MemoryStore.h
     src/ai/PackageBuilder.cpp
@@ -114,6 +118,12 @@ qt_add_library(aiditor_lib STATIC
     src/ui/DiffPreview.h
     src/ui/LocationsPanel.cpp
     src/ui/LocationsPanel.h
+    src/ui/MemoryDialogs.cpp
+    src/ui/MemoryDialogs.h
+    src/ui/MemoryPage.cpp
+    src/ui/MemoryPage.h
+    src/ui/PageWidgets.cpp
+    src/ui/PageWidgets.h
 )
 target_include_directories(aiditor_lib PUBLIC src)
 target_link_libraries(aiditor_lib PUBLIC Qt6::Widgets)

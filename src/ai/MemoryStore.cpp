@@ -1,6 +1,5 @@
 #include "MemoryStore.h"
 
-#include "MemoryLog.h"
 #include "PackageBuilder.h"
 #include "TemplateStore.h"
 
@@ -399,6 +398,11 @@ public:
             target->needsConfirmation = !result.ok;
             return result;
         });
+    }
+
+    QList<MemoryLogLine> readLog(qsizetype limit) const
+    {
+        return MemoryLog::read(logPath(), limit);
     }
 
 private:
@@ -886,11 +890,11 @@ void MemoryStore::refresh()
     });
 }
 
-void MemoryStore::assistantCall(const MemoryProposal &call, const MemoryRun &run,
+void MemoryStore::assistantCall(const MemoryProposal &call, const RunSource &run,
                                 const Answer &answer)
 {
     post([call, run, answer](Worker &worker) -> std::function<void()> {
-        const ToolResult result = worker.call(call, run);
+        const ToolResult result = worker.call(call, run());
         return [answer, result] {
             if (answer)
                 answer(result);
@@ -1038,4 +1042,12 @@ void MemoryStore::rejectSuggestion(const QString &id, const Done &done)
 void MemoryStore::confirmProject(const Done &done)
 {
     postChange([](Worker &worker) { return worker.confirmProject(); }, done);
+}
+
+void MemoryStore::readLog(qsizetype limit,
+                          const std::function<void(const QList<MemoryLogLine> &lines)> &done)
+{
+    post([limit, done](Worker &worker) -> std::function<void()> {
+        return [done, lines = worker.readLog(limit)] { done(lines); };
+    });
 }

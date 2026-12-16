@@ -1,6 +1,8 @@
 #include "MemoryPolicy.h"
 
 #include <algorithm>
+#include <tuple>
+#include <utility>
 
 using Operation = MemoryProposal::Operation;
 
@@ -31,6 +33,20 @@ bool isFromOther(const MemoryEntry &entry, const QString &plugin)
         std::find_if(entry.history.crbegin(), entry.history.crend(),
                      [](const MemoryVersion &version) { return !version.by.isUser(); });
     return last != entry.history.crend() && last->by.plugin != plugin;
+}
+
+// Whether the user wrote what the entry says now.
+bool isTextByUser(const MemoryEntry &entry)
+{
+    const auto changesText = [](const MemoryVersion &version) {
+        return version.op == MemoryOp::Create || version.op == MemoryOp::Update ||
+               version.op == MemoryOp::Revert;
+    };
+    if (changesText(entry.current))
+        return entry.current.by.isUser();
+    const auto last = std::find_if(entry.history.crbegin(), entry.history.crend(), changesText);
+    return last != entry.history.crend() ? last->by.isUser()
+                                         : entry.origin.channel != QLatin1String("assistant");
 }
 
 } // namespace
@@ -87,4 +103,49 @@ MemoryDecision MemoryPolicy::decide(const MemoryProposal &call, const MemoryDocu
     if (facts.savedInRun >= kMaxSavedPerRun)
         return suggest("too_many");
     return {Kind::Save, {}, {}};
+}
+
+MemoryChoice MemoryPolicy::choose(const QList<const MemoryDocument *> &documents)
+{
+    struct Candidate {
+        MemoryScope scope;
+        const MemoryEntry *entry;
+    };
+    QList<Candidate> all;
+    for (const MemoryDocument *document : documents) {
+        for (const MemoryEntry &entry : document->entries) {
+            if (!entry.current.archived)
+                all.append({document->scope, &entry});
+        }
+    }
+
+    std::stable_sort(all.begin(), all.end(), [](const Candidate &a, const Candidate &b) {
+        if (a.entry->current.pinned != b.entry->current.pinned)
+            return a.entry->current.pinned;
+        if (a.scope != b.scope)
+            return a.scope == MemoryScope::Project;
+        return a.entry->current.at > b.entry->current.at;
+    });
+    qsizetype bytes = 0;
+    const auto firstOmitted = std::find_if(all.cbegin(), all.cend(), [&bytes](const Candidate &c) {
+        bytes += c.entry->current.text.toUtf8().size();
+        return !c.entry->current.pinned && bytes > kMaxSentBytes;
+    });
+    MemoryChoice choice;
+    choice.omitted = int(all.cend() - firstOmitted);
+    all.erase(firstOmitted, all.cend());
+
+    // An order that rarely changes, so that the provider can reuse its cache.
+    std::sort(all.begin(), all.end(), [](const Candidate &a, const Candidate &b) {
+        const auto key = [](const Candidate &c) {
+            return std::tuple(c.scope, !c.entry->current.pinned, c.entry->createdAt, c.entry->id);
+        };
+        return key(a) < key(b);
+    });
+    for (const Candidate &chosen : std::as_const(all)) {
+        choice.notes.append({chosen.entry->id, chosen.entry->current.version,
+                             MemoryNames::of(chosen.scope), isTextByUser(*chosen.entry),
+                             chosen.entry->current.text});
+    }
+    return choice;
 }

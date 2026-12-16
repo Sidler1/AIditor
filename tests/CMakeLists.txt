@@ -28,6 +28,9 @@ aiditor_test(tst_editorsyntax)
 aiditor_test(tst_codemarks)
 aiditor_test(tst_actions)
 aiditor_test(tst_memory)
+aiditor_test(tst_memorymodes)
+target_compile_definitions(tst_memorymodes PRIVATE
+    AIDITOR_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 aiditor_test(tst_aipackage)
 target_compile_definitions(tst_aipackage PRIVATE
     AIDITOR_PLUGINS="${CMAKE_CURRENT_SOURCE_DIR}/../plugins"

@@ -1189,7 +1189,9 @@ QLabel#assistantEmptyBody {
     font-size: 12px;
 }
 
-/* Link-styled empty-state action; underline on hover only. */
+/* Link-styled empty-state action and the link about the memory; underline on
+ * hover only. */
+QPushButton#assistantMemoryLink,
 QPushButton#assistantEmptyAction {
     background: transparent;
     border: none;
@@ -1199,6 +1201,8 @@ QPushButton#assistantEmptyAction {
     text-decoration: none;
 }
 
+QPushButton#assistantMemoryLink:hover,
+QPushButton#assistantMemoryLink:focus,
 QPushButton#assistantEmptyAction:hover {
     text-decoration: underline;
 }
@@ -1478,16 +1482,19 @@ QPushButton#actionOrigin:disabled {
     color: #6272a4;
 }
 
+QLabel#memoryProblem,
 QLabel#actionProblem {
     color: #ff5555;
     font-size: 12px;
 }
 
+QLabel#memoryNotice,
 QLabel#actionNote {
     color: #9a9db2;
     font-size: 12px;
 }
 
+QLabel#memoryNotice[warning="true"],
 QLabel#actionNote[warning="true"] {
     color: #ffb86c;
 }
@@ -1496,6 +1503,57 @@ QLabel#actionImportTitle {
     color: #e8e8e2;
     font-size: 13px;
     font-weight: 600;
+}
+
+/* Settings → AI memory: a note is a recessed field. One that cannot be edited
+ * here sits on the same surface without the states of a field. */
+QPlainTextEdit[memoryText="true"] {
+    background: #1a1b23;
+    color: #e8e8e2;
+    border: 1px solid #2b2d3a;
+    border-radius: 5px;
+    padding: 2px 4px;
+}
+
+QPlainTextEdit[memoryText="true"]:hover {
+    border-color: #44475a;
+}
+
+QPlainTextEdit[memoryText="true"]:focus {
+    border-color: #bd93f9;
+}
+
+QPlainTextEdit[memoryText="true"][fixed="true"] {
+    border-color: #2f3142;
+    color: #c5c7d4;
+}
+
+QWidget#memoryDetailsBody {
+    background: transparent;
+}
+
+QLabel#memoryState,
+QLabel#memoryDialogText,
+QLabel#memoryAutoText {
+    color: #e8e8e2;
+    font-size: 13px;
+}
+
+QLabel#memoryBefore,
+QLabel#memoryInfo {
+    color: #9a9db2;
+    font-size: 12px;
+}
+
+QLabel#memoryModeWarning,
+QLabel#memoryOutside {
+    color: #ffb86c;
+    font-size: 12px;
+}
+
+QLabel#memoryAutoCloud {
+    color: #ffb86c;
+    font-size: 13px;
 }
 
 QFrame#settingsFooter {

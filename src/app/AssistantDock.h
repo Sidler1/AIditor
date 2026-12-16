@@ -21,6 +21,7 @@ class QTimer;
 class QToolButton;
 class QVBoxLayout;
 class AssistantMessageWidget;
+class MemoryService;
 class PluginHost;
 class PluginProcess;
 
@@ -46,6 +47,9 @@ public:
         m_chatSource = std::move(source);
     }
 
+    // Where the notes of a run come from. Without it an assistant gets none.
+    void setMemory(MemoryService *memory);
+
     // Shows the dock with the instruction of this action in the input, ready to be
     // changed and sent. Sending uses the context and rights given here, unless the
     // user empties the input first.
@@ -55,6 +59,8 @@ signals:
     // Empty-state "Enable an assistant plugin" link: the window owns the
     // Plugins menu, so it pops it up.
     void pluginsMenuRequested();
+    // The link about waiting suggestions: the window owns the settings.
+    void memoryRequested();
 
 protected:
     // Enter in the input sends; Shift+Enter inserts a newline.
@@ -82,6 +88,7 @@ private:
     void resetStatus();        // forget everything (plugin changed/stopped)
     void updateStatusStrip();  // re-render combo + labels from the cached state
     void startNewConversation();
+    void updateMemoryLink();
     // Appends a message widget (before the trailing stretch) and makes it the
     // streaming target; caps the transcript length.
     AssistantMessageWidget *addMessage(const QString &role, bool accent);
@@ -111,6 +118,7 @@ private:
     QPlainTextEdit *m_input;
     QPushButton *m_sendButton;
     QPushButton *m_stopButton; // enabled only while a prompt is running
+    QPushButton *m_memoryLink; // hidden while the memory has nothing to say
 
     // Status strip between transcript and input, fed by "assistant.status".
     QWidget *m_statusBar;
@@ -145,6 +153,7 @@ private:
     qint64 m_activeRequestId = -1;
 
     ChatSource m_chatSource;
+    MemoryService *m_memory = nullptr;
     std::optional<PackageInput> m_prepared; // the action the input came from
     int m_preparedUndoSteps = 0;            // of the input, right after it came
     QString m_run;                          // empty for a plain prompt

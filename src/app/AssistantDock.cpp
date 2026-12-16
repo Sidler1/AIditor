@@ -2,6 +2,7 @@
 
 #include "DockTitleBar.h"
 #include "SettingsDialog.h"
+#include "ai/MemoryService.h"
 #include "editor/Language.h"
 #include "editor/MarkdownHtml.h"
 #include "editor/SyntaxHighlighter.h"
@@ -390,6 +391,7 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     , m_input(new QPlainTextEdit(this))
     , m_sendButton(new QPushButton(this))
     , m_stopButton(new QPushButton(this))
+    , m_memoryLink(new QPushButton(this))
     , m_statusBar(new QWidget(this))
     , m_modelBox(new QComboBox(this))
     , m_contextLabel(new QLabel(this))
@@ -480,6 +482,7 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     connect(m_pluginBox, &QComboBox::activated, this, [this] {
         if (m_pluginBox->currentData().toString() != m_statusPluginId)
             resetStatus();
+        updateMemoryLink();
     });
 
     // Until the first message, the transcript area shows a centered hint —
@@ -572,6 +575,12 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     statusLayout->addWidget(m_costLabel);
     m_statusBar->hide();
 
+    m_memoryLink->setObjectName(QStringLiteral("assistantMemoryLink"));
+    m_memoryLink->setCursor(Qt::PointingHandCursor);
+    m_memoryLink->setFocusPolicy(Qt::TabFocus);
+    m_memoryLink->hide();
+    connect(m_memoryLink, &QPushButton::clicked, this, &AssistantDock::memoryRequested);
+
     // The island wrapper paints the rounded panel surface.
     auto *body = new QWidget(this);
     body->setObjectName(QStringLiteral("dockIsland"));
@@ -590,6 +599,7 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     // above (the same horizontal edges — both live in the island's margins).
     auto *bottom = new QVBoxLayout;
     bottom->setSpacing(4);
+    bottom->addWidget(m_memoryLink, 0, Qt::AlignLeft);
     bottom->addWidget(m_statusBar);
     bottom->addLayout(inputRow);
     layout->addLayout(bottom);
@@ -704,6 +714,28 @@ void AssistantDock::refreshPlugins()
     m_emptyBody->setVisible(any);
     m_promptChip->setVisible(ready);
     m_emptyAction->setVisible(!any);
+    updateMemoryLink();
+}
+
+void AssistantDock::setMemory(MemoryService *memory)
+{
+    m_memory = memory;
+    connect(memory, &MemoryService::changed, this, &AssistantDock::updateMemoryLink);
+    updateMemoryLink();
+}
+
+void AssistantDock::updateMemoryLink()
+{
+    QStringList parts;
+    if (m_memory) {
+        if (const int count = int(m_memory->suggestionCount()); count > 0)
+            parts << (count == 1 ? tr("1 memory suggestion")
+                                 : tr("%1 memory suggestions").arg(count));
+        if (m_memory->savesWithoutAsking(m_pluginBox->currentData().toString()))
+            parts << tr("Memory: Auto");
+    }
+    m_memoryLink->setText(parts.join(QStringLiteral("  ·  ")));
+    m_memoryLink->setVisible(!parts.isEmpty());
 }
 
 void AssistantDock::setPrompt(const PackageInput &prepared)
@@ -781,6 +813,8 @@ bool AssistantDock::startRun(PluginProcess *plugin, const QString &text)
     input->turn = m_turn + 1;
     input->model = m_pickedModel;
     input->rights = m_host->runRights(pluginId);
+    if (m_memory)
+        m_memory->fillPackage(pluginId, *input);
     const std::expected<RunPackage, QString> package = PackageBuilder::build(*input);
     if (!package)
         return refuse(package.error());
@@ -805,6 +839,8 @@ bool AssistantDock::startRun(PluginProcess *plugin, const QString &text)
     if (!request)
         return refuse(tr("This plugin may not receive your prompt. Its plugin.json does not ask "
                          "for the right \"assistant.context\"."));
+    if (m_memory)
+        m_memory->beginRun(pluginId, *input);
     m_activeRequestId = *request;
     m_run = package->run;
     ++m_turn;

@@ -9,7 +9,8 @@ struct PluginManifest;
 // system dirs read-only, a private /tmp, an empty home, the plugin directory
 // read-only, and the open project folder read/write. Anything else must come
 // from the manifest's "paths" (":ro" suffix = read-only) or the user's
-// additional paths in settings; network only if the manifest asks for it
+// additional paths in settings, and never shows the app's own data and settings;
+// network only if the manifest asks for it
 // (a host list does not limit the connection yet).
 class PluginSandbox {
 public:
@@ -18,6 +19,13 @@ public:
     // Full launch argv (starting with bwrap). projectRoot may be empty.
     static QStringList wrap(const PluginManifest &manifest, const QString &projectRoot,
                             const QStringList &extraPaths);
+
+    // The folders of the app with the memory, the modes and the confirmed rights.
+    // wrap() hides them from every plugin, whatever is mounted around them. They
+    // must exist for that, or a plugin could create them in a granted folder.
+    static void createAppFolders();
+    // Whether a plugin in this folder would carry one of them into its sandbox.
+    static bool containsAppFolders(const QString &path);
 
     // What a child process gets of the host's environment. Not all of it: a shell
     // that exported secrets (API keys, tokens) would leak them to the child. This

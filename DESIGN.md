@@ -418,6 +418,11 @@ selection. A page that edits a list of things ("AI actions") puts the list left 
 form right. Its form is one grid: label, value, and where the value comes from (muted text, or a
 cyan "Reset" link if it was changed). Problems stand in red below their field.
 
+"AI memory" has the same two parts under a row of mode selectors. Its buttons stay below the
+scrolling details, so that they are always in view. Warnings about modes, servers and outside
+text are `#ffb86c`. A choice that lets an assistant act without asking opens a dialog whose
+default button is Cancel; for all projects its confirm button needs a ticked checkbox first.
+
 ### 8.12 Popups (menus, palette, tooltips)
 Popup chrome `#21222c` with 1px `#44475a` border. Menus: radius 6px, 4px padding, item
 radius 4px, selection `#44475a`, disabled `#5a5d72`, separators `#2f3142`. The editor's context
