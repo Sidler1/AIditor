@@ -25,7 +25,7 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 
 | Test | Source | Covers |
 |---|---|---|
-| `tst_manifest` | `tests/tst_manifest.cpp` | Which plugin ids are safe to install, and which rights a manifest may ask for |
+| `tst_manifest` | `tests/tst_manifest.cpp` | Which plugin ids are safe to install, which rights a manifest may ask for, and that no right shares the network of the host |
 | `tst_encoding` | `tests/tst_encoding.cpp` | Encodings, line endings and large files in the editor |
 | `tst_search` | `tests/tst_search.cpp` | Find and replace in the editor |
 | `tst_findinfiles` | `tests/tst_findinfiles.cpp` | Search across project files |
@@ -60,7 +60,8 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 
 `tst_pluginprocess`, `tst_lspclient`, `tst_languagefeatures`, `tst_structuredcontext`,
 `tst_pluginsandbox` and `tst_codeclaude` need Python 3. If CMake finds no
-interpreter, it prints a warning and does not register them. `tst_pluginhost`,
+interpreter, it prints a warning and does not register them. `tst_pluginsandbox` is also
+registered on Linux only. `tst_pluginhost`,
 `tst_aipackage`, `tst_actionsui`, `tst_memorymodes` and `tst_refactorflow` are always registered.
 Without `python3` in the `PATH`, `tst_aipackage` skips what needs a plugin and the others skip
 everything. `tst_contextbuilder` skips its two cases with a language
@@ -78,6 +79,14 @@ sandbox of some coding agents, these cases are skipped:
 | `tst_pluginsandbox` | `bridgeConnectsToTheSocket`, `processBringsItsProxy`, `realSandboxReachesOnlyListedHosts` |
 | `tst_memorymodes` | `pageWarnsAboutCloudPlugins` |
 | `tst_refactorflow` | the three rows with `codeclaude` |
+
+**Open for QA:** `realSandboxReachesOnlyListedHosts` was skipped where it was written, so the
+network of a plugin has not been checked in a real sandbox yet. On a machine where `bwrap` may
+create a sandbox, this must show `PASS` for it and no `SKIP`:
+
+```sh
+ctest --test-dir build -R tst_pluginsandbox -V
+```
 
 Without tree-sitter grammars, `tst_treesitter` only checks that the syntax layer
 returns nothing, `tst_editorsyntax` that the regex rules stay in use, and
@@ -97,7 +106,8 @@ skipped if the C++ or the Python grammar is missing.
   starts an installed server such as clangd.
 - `tst_structuredcontext` and `tst_contextbuilder` use the same server without any window.
 - `tst_networkproxy` uses real sockets, but no name leaves the machine: the test says what
-  a name resolves to, and "public" addresses end at a server on loopback.
+  a name resolves to, and "public" addresses end at a server on loopback. Only `localhost` is
+  looked up for real.
 - `tst_pluginsandbox` runs the relay without a sandbox. A script in place of `bwrap` asks the
   proxy of a plugin for a host. Only `realSandboxReachesOnlyListedHosts` uses the real `bwrap`.
 - `tst_pluginhost` starts the plugins in `tests/fixtures/hostapi*`, which relay

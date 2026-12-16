@@ -38,8 +38,9 @@ A plugin with an `assistant` object may not ask for `editor.read` or
 With `"userHosts": true`, `hosts` may be empty. It is meant for hosts the user
 adds in the settings. That setting does not exist yet, so it gives no access.
 
-No sandbox has the network of the host. A plugin with a network right reaches the proxy
-below and nothing else. **Without `bwrap` the list is not enforced,** and the dialog says so.
+No plugin sandbox shares the network of the host: `bwrap` gets `--unshare-all`, and with a
+network right also `--unshare-net` by name. The only way out is the proxy below, which checks
+each host. [Limits](#limits) names the exceptions.
 
 ### From the plugin to the proxy
 
@@ -77,8 +78,15 @@ With `"network": true` every host, port and IP address counts as listed. Local a
 refused all the same.
 
 The proxy resolves the name itself and connects to exactly the address it checked. Every
-refusal is a line in the log. The proxy sees names, not content: a listed host can still
-receive whatever the plugin can read.
+refusal is a line in the log.
+
+### Limits
+
+- **Without `bwrap` the list is not enforced,** and the dialog says so.
+- A granted path that contains a Unix socket, for example in `/run`, can lead around the proxy.
+  Such paths are not refused. The dialog shows the paths a manifest asks for.
+- The proxy sees names, not content: a listed host can still receive whatever the plugin can read.
+- The check in a real sandbox is still open, see [Testing](../testing.md#skipped-cases).
 
 ## Confirmation
 
