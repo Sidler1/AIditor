@@ -133,6 +133,13 @@ private:
     bool m_hover = false;
 };
 
+// Bundled monochrome icons keep the chrome consistent across platforms
+// (system icon themes are colorful and clash with the flat dark chrome).
+QIcon themeIcon(const char *name)
+{
+    return QIcon(QStringLiteral(":/theme/icons/") + QLatin1String(name) + QStringLiteral(".svg"));
+}
+
 } // namespace
 
 MainWindow::MainWindow(QWidget *parent)
@@ -147,6 +154,36 @@ MainWindow::MainWindow(QWidget *parent)
     , m_assistant(nullptr)
     , m_editApproval(new EditApproval(this, this))
     , m_languageFeatures(new LanguageFeatures(this))
+{
+    createCentralArea();
+    connectFindBar();
+    createTabShortcuts();
+    createLeftDocks();
+    QMenu *fileMenu = createFileMenu();
+    QMenu *editMenu = createEditMenu();
+    createAssistant();
+    connectAssistant();
+    createLocationsPanel();
+    QMenu *viewMenu = createViewMenu();
+    createCommandPalette();
+    createPluginsMenu();
+    createToolBar({fileMenu, editMenu, viewMenu, m_pluginsMenu});
+    createLanguageBox();
+    createEolButton();
+    createStatusBar();
+    setAcceptDrops(true);
+    restoreLayout();
+    syncToCurrentEditor(); // hides the file-state status items (no editor yet)
+    updateCentralView();   // welcome page until a tab is opened/restored
+
+    // Apply persisted keyboard-shortcut overrides now that all actions exist.
+    SettingsDialog::applyShortcutOverrides(menuCommands());
+
+    // Restore plugins the user had enabled last session.
+    m_pluginHost->startEnabledPlugins(this);
+}
+
+void MainWindow::createCentralArea()
 {
     configureGroup(m_tabs); // m_tabs is the first (and active) editor group
     m_groups.append(m_tabs);
@@ -186,7 +223,10 @@ MainWindow::MainWindow(QWidget *parent)
     m_centralStack->addWidget(m_editorSplitter); // index 1
 
     setCentralWidget(m_centralStack);
+}
 
+void MainWindow::connectFindBar()
+{
     connect(m_findBar, &FindBar::searchChanged, this,
             [this](const QString &term, bool caseSensitive, bool wholeWord, bool regex) {
                 if (auto *editor = currentEditor()) {
@@ -218,7 +258,10 @@ MainWindow::MainWindow(QWidget *parent)
         }
     });
     connect(m_findBar, &FindBar::closeRequested, this, &MainWindow::hideFindBar);
+}
 
+void MainWindow::createTabShortcuts()
+{
     // Ctrl+PgDown / Ctrl+PgUp cycle tabs within the active group.
     const auto cycleTab = [this](int delta) {
         const int count = m_tabs->count();
@@ -233,7 +276,10 @@ MainWindow::MainWindow(QWidget *parent)
     prevTab->setShortcut(QKeySequence(QStringLiteral("Ctrl+PgUp")));
     connect(prevTab, &QAction::triggered, this, [cycleTab] { cycleTab(-1); });
     addAction(prevTab);
+}
 
+void MainWindow::createLeftDocks()
+{
     addDockWidget(Qt::LeftDockWidgetArea, m_fileTree);
     m_fileTree->setMinimumWidth(200);
     m_fileTree->hide();
@@ -252,6 +298,21 @@ MainWindow::MainWindow(QWidget *parent)
                 if (auto *editor = currentEditor())
                     editor->gotoLine(line);
             });
+    createDockSwitcherHide();
+    connect(m_fileTree, &FileTreeDock::branchChanged, this, [this](const QString &branch) {
+        // Rich text so the themed 12px branch icon precedes the name.
+        m_branchLabel->setText(
+            branch.isEmpty()
+                ? QString()
+                : QStringLiteral(
+                      "<img src=':/theme/icons/branch.svg' width='12' height='12'/> %1")
+                      .arg(branch.toHtmlEscaped()));
+        m_branchLabel->setVisible(!branch.isEmpty());
+    });
+}
+
+void MainWindow::createDockSwitcherHide()
+{
     // Hide chevron for the tabified left island: while the Explorer|Search
     // switcher is the island's (single) header, the docks' own title bars
     // collapse and this button takes over on the switcher row's right edge.
@@ -294,24 +355,10 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_fileTree, &QDockWidget::visibilityChanged, this, updateDockCorners);
     connect(m_findInFiles, &QDockWidget::visibilityChanged, this, updateDockCorners);
     updateDockCorners();
-    connect(m_fileTree, &FileTreeDock::branchChanged, this, [this](const QString &branch) {
-        // Rich text so the themed 12px branch icon precedes the name.
-        m_branchLabel->setText(
-            branch.isEmpty()
-                ? QString()
-                : QStringLiteral(
-                      "<img src=':/theme/icons/branch.svg' width='12' height='12'/> %1")
-                      .arg(branch.toHtmlEscaped()));
-        m_branchLabel->setVisible(!branch.isEmpty());
-    });
+}
 
-    // Bundled monochrome icons keep the chrome consistent across platforms
-    // (system icon themes are colorful and clash with the flat dark chrome).
-    const auto themeIcon = [](const char *name) {
-        return QIcon(QStringLiteral(":/theme/icons/") + QLatin1String(name) +
-                     QStringLiteral(".svg"));
-    };
-
+QMenu *MainWindow::createFileMenu()
+{
     auto *actionNew = new QAction(themeIcon("new-file"), tr("&New"), this);
     actionNew->setShortcut(QKeySequence::New);
     connect(actionNew, &QAction::triggered, this, &MainWindow::newFile);
@@ -320,10 +367,10 @@ MainWindow::MainWindow(QWidget *parent)
     actionOpen->setShortcut(QKeySequence::Open);
     connect(actionOpen, &QAction::triggered, this, &MainWindow::open);
 
-    auto *actionOpenFolder = new QAction(themeIcon("folder-open"), tr("Open &folder…"), this);
+    m_actionOpenFolder = new QAction(themeIcon("folder-open"), tr("Open &folder…"), this);
     // VSCode's Open Folder chord; Ctrl+Shift+O is reserved for Go to Symbol.
-    actionOpenFolder->setShortcut(QKeySequence(QStringLiteral("Ctrl+K, Ctrl+O")));
-    connect(actionOpenFolder, &QAction::triggered, this, &MainWindow::openFolder);
+    m_actionOpenFolder->setShortcut(QKeySequence(QStringLiteral("Ctrl+K, Ctrl+O")));
+    connect(m_actionOpenFolder, &QAction::triggered, this, &MainWindow::openFolder);
 
     auto *actionSave = new QAction(themeIcon("save"), tr("&Save"), this);
     actionSave->setShortcut(QKeySequence::Save);
@@ -350,11 +397,11 @@ MainWindow::MainWindow(QWidget *parent)
     connect(actionReopenTab, &QAction::triggered, this, &MainWindow::reopenClosedTab);
     addAction(actionReopenTab);
 
-    auto *actionSettings = new QAction(themeIcon("gear"), tr("Se&ttings…"), this);
+    m_actionSettings = new QAction(themeIcon("gear"), tr("Se&ttings…"), this);
     // Preferences resolves to a media key on Linux; Ctrl+, is the convention.
-    actionSettings->setShortcuts(
+    m_actionSettings->setShortcuts(
         {QKeySequence(QStringLiteral("Ctrl+,")), QKeySequence(QKeySequence::Preferences)});
-    connect(actionSettings, &QAction::triggered, this, &MainWindow::openSettings);
+    connect(m_actionSettings, &QAction::triggered, this, &MainWindow::openSettings);
 
     auto *actionQuit = new QAction(tr("&Quit"), this);
     actionQuit->setShortcuts(
@@ -365,7 +412,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_actionInstallPlugin, &QAction::triggered, this, &MainWindow::installPlugin);
 
     auto *fileMenu = menuBar()->addMenu(tr("&File"));
-    fileMenu->addActions({actionNew, actionOpen, actionOpenFolder});
+    fileMenu->addActions({actionNew, actionOpen, m_actionOpenFolder});
     m_recentFilesMenu = fileMenu->addMenu(tr("Recent f&iles"));
     m_recentFoldersMenu = fileMenu->addMenu(tr("Recent fo&lders"));
     fileMenu->addActions({actionSave, actionSaveAs, actionSaveAll});
@@ -373,9 +420,13 @@ MainWindow::MainWindow(QWidget *parent)
     fileMenu->addAction(actionCloseTab);
     rebuildRecentMenus();
     fileMenu->addSeparator();
-    fileMenu->addAction(actionSettings);
+    fileMenu->addAction(m_actionSettings);
     fileMenu->addAction(actionQuit);
+    return fileMenu;
+}
 
+QMenu *MainWindow::createEditMenu()
+{
     // Edit actions act on the focused editor; QPlainTextEdit already binds the
     // standard shortcuts itself, so the menu entries skip shortcut ownership
     // (menu shortcuts would fire instead of the widget and steal them from
@@ -433,6 +484,27 @@ MainWindow::MainWindow(QWidget *parent)
     actionGotoLine->setShortcut(QKeySequence(QStringLiteral("Ctrl+G")));
     connect(actionGotoLine, &QAction::triggered, this, &MainWindow::gotoLine);
 
+    createCodeActions();
+    auto *actionRestartServers = new QAction(tr("Restart &language servers"), this);
+    connect(actionRestartServers, &QAction::triggered, m_languageFeatures,
+            &LanguageFeatures::restart);
+
+    auto *editMenu = menuBar()->addMenu(tr("&Edit"));
+    editMenu->addActions({actionUndo, actionRedo});
+    editMenu->addSeparator();
+    editMenu->addActions({actionCut, actionCopy, actionPaste, actionSelectAll});
+    editMenu->addSeparator();
+    editMenu->addActions({actionFind, actionReplace, actionFindNext, actionFindPrevious});
+    editMenu->addAction(actionFindInFiles);
+    editMenu->addSeparator();
+    editMenu->addAction(actionGotoLine);
+    editMenu->addActions(m_codeActions);
+    editMenu->addAction(actionRestartServers);
+    return editMenu;
+}
+
+void MainWindow::createCodeActions()
+{
     // JetBrains keys first (the menu shows them), then those of VSCode.
     const auto searchAtCaret = [this](LanguageFeatures::Search what) {
         if (auto *editor = currentEditor())
@@ -462,22 +534,10 @@ MainWindow::MainWindow(QWidget *parent)
                                  8000);
     });
     m_codeActions = {actionDefinition, actionReferences, actionNextProblem};
-    auto *actionRestartServers = new QAction(tr("Restart &language servers"), this);
-    connect(actionRestartServers, &QAction::triggered, m_languageFeatures,
-            &LanguageFeatures::restart);
+}
 
-    auto *editMenu = menuBar()->addMenu(tr("&Edit"));
-    editMenu->addActions({actionUndo, actionRedo});
-    editMenu->addSeparator();
-    editMenu->addActions({actionCut, actionCopy, actionPaste, actionSelectAll});
-    editMenu->addSeparator();
-    editMenu->addActions({actionFind, actionReplace, actionFindNext, actionFindPrevious});
-    editMenu->addAction(actionFindInFiles);
-    editMenu->addSeparator();
-    editMenu->addAction(actionGotoLine);
-    editMenu->addActions(m_codeActions);
-    editMenu->addAction(actionRestartServers);
-
+void MainWindow::createAssistant()
+{
     m_pluginHost->discoverPlugins();
     m_memory = new MemoryService(m_pluginHost, MemoryStore::defaultDataDir(), this);
     m_assistant = new AssistantDock(m_pluginHost, this);
@@ -494,6 +554,10 @@ MainWindow::MainWindow(QWidget *parent)
     m_diffPreview = new DiffPreview(m_editApproval, this);
     addDockWidget(Qt::BottomDockWidgetArea, m_diffPreview);
     m_diffPreview->hide();
+}
+
+void MainWindow::connectAssistant()
+{
     connect(m_pluginHost, &PluginHost::editProposed, this, [this](const EditProposal &proposal) {
         m_editApproval->propose(proposal, m_pluginHost->takeEditAnswer());
     });
@@ -512,7 +576,10 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_actionCommands, &ActionCommands::message, this, &MainWindow::showMessage);
     connect(m_pluginHost, &PluginHost::pluginStarted, this, &MainWindow::updateAiAvailability);
     connect(m_pluginHost, &PluginHost::pluginStopped, this, &MainWindow::updateAiAvailability);
+}
 
+void MainWindow::createLocationsPanel()
+{
     m_locations = new LocationsPanel(this);
     addDockWidget(Qt::BottomDockWidgetArea, m_locations);
     m_locations->hide();
@@ -539,7 +606,10 @@ MainWindow::MainWindow(QWidget *parent)
                     (definition ? tr("Definitions of “%1”") : tr("References to “%1”")).arg(symbol),
                     places, openTexts);
             });
+}
 
+QMenu *MainWindow::createViewMenu()
+{
     // Dock toggles carry a brighter QIcon::On variant: checked state reads as
     // a lit icon + accent underline (styled by objectName), not a filled pill.
     QAction *explorerToggle = m_fileTree->toggleViewAction();
@@ -583,6 +653,14 @@ MainWindow::MainWindow(QWidget *parent)
     });
     viewMenu->addAction(actionWordWrap);
     viewMenu->addSeparator();
+    addZoomActions(viewMenu);
+    viewMenu->addSeparator();
+    addSplitActions(viewMenu);
+    return viewMenu;
+}
+
+void MainWindow::addZoomActions(QMenu *menu)
+{
     // Zoom is window-wide (like VSCode/Sublime): all tabs share one level and
     // new tabs inherit it. m_zoom holds the point-size delta over the base.
     const auto zoomBy = [this](int delta) {
@@ -602,13 +680,15 @@ MainWindow::MainWindow(QWidget *parent)
         m_zoom = 0;
         applyZoom();
     });
-    viewMenu->addActions({actionZoomIn, actionZoomOut, actionZoomReset});
-    viewMenu->addSeparator();
+    menu->addActions({actionZoomIn, actionZoomOut, actionZoomReset});
+}
 
+void MainWindow::addSplitActions(QMenu *menu)
+{
     auto *actionSplit = new QAction(tr("Split editor &right"), this);
     actionSplit->setShortcut(QKeySequence(QStringLiteral("Ctrl+\\")));
     connect(actionSplit, &QAction::triggered, this, &MainWindow::splitEditorRight);
-    viewMenu->addAction(actionSplit);
+    menu->addAction(actionSplit);
     // Ctrl+1 / Ctrl+2 focus the left / right editor group.
     const auto focusGroup = [this](int i) {
         if (i < m_groups.size()) {
@@ -625,13 +705,19 @@ MainWindow::MainWindow(QWidget *parent)
     focusRight->setShortcut(QKeySequence(QStringLiteral("Ctrl+2")));
     connect(focusRight, &QAction::triggered, this, [focusGroup] { focusGroup(1); });
     addAction(focusRight);
+}
 
+void MainWindow::createCommandPalette()
+{
     m_commandPalette = new CommandPalette(this);
     auto *actionCommandPalette = new QAction(tr("Command &palette…"), this);
     actionCommandPalette->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+P")));
     connect(actionCommandPalette, &QAction::triggered, this, &MainWindow::showCommandPalette);
     addAction(actionCommandPalette);
+}
 
+void MainWindow::createPluginsMenu()
+{
     m_pluginsMenu = menuBar()->addMenu(tr("&Plugins"));
     connect(m_pluginHost, &PluginHost::pluginStarted, this, [this](PluginProcess *plugin) {
         if (QAction *action = m_pluginActions.value(plugin->manifest().id)) {
@@ -647,7 +733,10 @@ MainWindow::MainWindow(QWidget *parent)
         statusBar()->showMessage(tr("Plugin %1 stopped").arg(plugin->manifest().name), 5000);
     });
     rebuildPluginsMenu();
+}
 
+void MainWindow::createToolBar(const QList<QMenu *> &menus)
+{
     auto *toolbar = addToolBar(tr("Main"));
     toolbar->setObjectName(QStringLiteral("MainToolbar"));
     toolbar->setMovable(false);
@@ -660,10 +749,8 @@ MainWindow::MainWindow(QWidget *parent)
     menuButton->setPopupMode(QToolButton::InstantPopup);
     menuButton->setToolTip(tr("Menu"));
     auto *hamburgerMenu = new QMenu(menuButton);
-    hamburgerMenu->addMenu(fileMenu);
-    hamburgerMenu->addMenu(editMenu);
-    hamburgerMenu->addMenu(viewMenu);
-    hamburgerMenu->addMenu(m_pluginsMenu);
+    for (QMenu *menu : menus)
+        hamburgerMenu->addMenu(menu);
     menuButton->setMenu(hamburgerMenu);
     toolbar->addWidget(menuButton);
     menuBar()->hide();
@@ -677,7 +764,7 @@ MainWindow::MainWindow(QWidget *parent)
     m_projectButton->setPopupMode(QToolButton::InstantPopup);
     m_projectButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
     auto *projectMenu = new QMenu(m_projectButton);
-    projectMenu->addAction(actionOpenFolder);
+    projectMenu->addAction(m_actionOpenFolder);
     projectMenu->addMenu(m_recentFoldersMenu);
     m_projectButton->setMenu(projectMenu);
     toolbar->addWidget(m_projectButton);
@@ -686,6 +773,23 @@ MainWindow::MainWindow(QWidget *parent)
     auto *toolbarSpacer = new QWidget(toolbar);
     toolbarSpacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     toolbar->addWidget(toolbarSpacer);
+    toolbar->addWidget(createSearchButton(toolbar));
+    QAction *explorerToggle = m_fileTree->toggleViewAction();
+    QAction *assistantToggle = m_assistant->toggleViewAction();
+    toolbar->addAction(explorerToggle);
+    toolbar->addAction(assistantToggle);
+    // Dedicated objectName: checked dock toggles get the quiet lit-icon +
+    // underline style without touching other checkable tool buttons.
+    for (QAction *toggle : {explorerToggle, assistantToggle}) {
+        if (QWidget *button = toolbar->widgetForAction(toggle))
+            button->setObjectName(QStringLiteral("toolbarDockToggle"));
+    }
+    toolbar->addSeparator();
+    toolbar->addAction(m_actionSettings);
+}
+
+QPushButton *MainWindow::createSearchButton(QToolBar *toolbar)
+{
     // QPushButton, not QToolButton: the pill is wider than its text and only
     // push buttons support text-align:left in the stylesheet.
     auto *searchButton = new QPushButton(toolbar);
@@ -704,18 +808,11 @@ MainWindow::MainWindow(QWidget *parent)
     searchHintLayout->addStretch(1);
     searchHintLayout->addWidget(searchHint);
     connect(searchButton, &QPushButton::clicked, this, &MainWindow::showCommandPalette);
-    toolbar->addWidget(searchButton);
-    toolbar->addAction(explorerToggle);
-    toolbar->addAction(assistantToggle);
-    // Dedicated objectName: checked dock toggles get the quiet lit-icon +
-    // underline style without touching other checkable tool buttons.
-    for (QAction *toggle : {explorerToggle, assistantToggle}) {
-        if (QWidget *button = toolbar->widgetForAction(toggle))
-            button->setObjectName(QStringLiteral("toolbarDockToggle"));
-    }
-    toolbar->addSeparator();
-    toolbar->addAction(actionSettings);
+    return searchButton;
+}
 
+void MainWindow::createLanguageBox()
+{
     // Size to the current language name so the hover pill hugs the text
     // (the chevron is suppressed in the stylesheet).
     m_languageBox->setSizeAdjustPolicy(QComboBox::AdjustToContents);
@@ -727,7 +824,10 @@ MainWindow::MainWindow(QWidget *parent)
                 LanguageRegistry::instance().byId(m_languageBox->itemData(index).toString()));
         }
     });
+}
 
+void MainWindow::createEolButton()
+{
     m_eolButton = new QToolButton(this);
     m_eolButton->setObjectName(QStringLiteral("statusEolButton"));
     m_eolButton->setPopupMode(QToolButton::InstantPopup);
@@ -750,7 +850,10 @@ MainWindow::MainWindow(QWidget *parent)
         }
     });
     m_eolButton->setMenu(eolMenu);
+}
 
+void MainWindow::createStatusBar()
+{
     m_encodingLabel = new QLabel(QStringLiteral("UTF-8"), this);
     m_encodingLabel->setObjectName(QStringLiteral("statusEncodingLabel"));
     m_encodingLabel->setToolTip(tr("File encoding"));
@@ -785,33 +888,24 @@ MainWindow::MainWindow(QWidget *parent)
     statusBar()->addPermanentWidget(m_languageBox);
     updateEolButton();
     updateEncodingLabel();
+}
 
-    setAcceptDrops(true);
-
-    {
-        const QSettings settings;
-        if (!restoreGeometry(settings.value(QStringLiteral("session/geometry")).toByteArray()))
-            resize(1200, 800);
-        if (!restoreState(settings.value(QStringLiteral("session/windowState")).toByteArray()))
-            applyDefaultDockSizes();
-        // A state saved before Explorer/Search were tabified restores them
-        // stacked — re-tabify so the left edge is always one switchable panel.
-        if (!tabifiedDockWidgets(m_fileTree).contains(m_findInFiles))
-            tabifyDockWidget(m_fileTree, m_findInFiles);
-        // The state may re-show the Explorer; without a root it would list
-        // the whole filesystem. restoreSession() re-shows it with one.
-        m_fileTree->hide();
-        m_diffPreview->hide(); // nothing is suggested yet
-        m_locations->hide();   // nor searched for
-    }
-    syncToCurrentEditor(); // hides the file-state status items (no editor yet)
-    updateCentralView();   // welcome page until a tab is opened/restored
-
-    // Apply persisted keyboard-shortcut overrides now that all actions exist.
-    SettingsDialog::applyShortcutOverrides(menuCommands());
-
-    // Restore plugins the user had enabled last session.
-    m_pluginHost->startEnabledPlugins(this);
+void MainWindow::restoreLayout()
+{
+    const QSettings settings;
+    if (!restoreGeometry(settings.value(QStringLiteral("session/geometry")).toByteArray()))
+        resize(1200, 800);
+    if (!restoreState(settings.value(QStringLiteral("session/windowState")).toByteArray()))
+        applyDefaultDockSizes();
+    // A state saved before Explorer/Search were tabified restores them
+    // stacked — re-tabify so the left edge is always one switchable panel.
+    if (!tabifiedDockWidgets(m_fileTree).contains(m_findInFiles))
+        tabifyDockWidget(m_fileTree, m_findInFiles);
+    // The state may re-show the Explorer; without a root it would list
+    // the whole filesystem. restoreSession() re-shows it with one.
+    m_fileTree->hide();
+    m_diffPreview->hide(); // nothing is suggested yet
+    m_locations->hide();   // nor searched for
 }
 
 MainWindow::~MainWindow()
