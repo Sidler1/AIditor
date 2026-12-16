@@ -13,10 +13,12 @@ struct LspLocation;
 class QAction;
 class QComboBox;
 class QLabel;
+class QPushButton;
 class QSplitter;
 class QStackedWidget;
 class QTabBar;
 class QTabWidget;
+class QToolBar;
 class QToolButton;
 class ActionCommands;
 class AssistantDock;
@@ -106,6 +108,30 @@ private slots:
     void updatePathLabel();
 
 private:
+    // Steps of the constructor, in this order. Later ones use what earlier ones create.
+    void createCentralArea(); // welcome page, editor groups and find bar
+    void connectFindBar();
+    void createTabShortcuts();
+    void createLeftDocks(); // Explorer and Search
+    void createDockSwitcherHide();
+    QMenu *createFileMenu();
+    QMenu *createEditMenu();
+    void createCodeActions(); // part of the Edit menu
+    void createAssistant();   // plugins, memory, Assistant dock and suggested changes
+    void connectAssistant();
+    void createLocationsPanel(); // and what else the language servers report
+    QMenu *createViewMenu();
+    void addZoomActions(QMenu *menu);
+    void addSplitActions(QMenu *menu);
+    void createCommandPalette();
+    void createPluginsMenu();
+    void createToolBar(const QList<QMenu *> &menus); // menus: behind the hamburger button
+    QPushButton *createSearchButton(QToolBar *toolbar);
+    void createLanguageBox();
+    void createEolButton();
+    void createStatusBar();
+    void restoreLayout(); // window geometry and docks of the last session
+
     // EditBuffers (changes the user has accepted)
     std::optional<QString> bufferText(const QString &absolutePath) const override;
     bool applyEdit(const AcceptedEdit &edit) override;
@@ -202,6 +228,8 @@ private:
     QMenu *m_pluginsMenu = nullptr;
     QMenu *m_recentFilesMenu = nullptr;
     QMenu *m_recentFoldersMenu = nullptr;
+    QAction *m_actionOpenFolder = nullptr;
+    QAction *m_actionSettings = nullptr;
     QAction *m_actionInstallPlugin = nullptr;
     QHash<QString, QAction *> m_pluginActions;
     // Commands currently registered on the window (see registerWindowCommands).
