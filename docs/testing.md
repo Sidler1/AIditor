@@ -23,13 +23,13 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 
 | Test | Source | Covers |
 |---|---|---|
-| `tst_manifest` | `tests/tst_manifest.cpp` | Which plugin ids are safe to install |
+| `tst_manifest` | `tests/tst_manifest.cpp` | Which plugin ids are safe to install, and which rights a manifest may ask for |
 | `tst_encoding` | `tests/tst_encoding.cpp` | Encodings, line endings and large files in the editor |
 | `tst_search` | `tests/tst_search.cpp` | Find and replace in the editor |
 | `tst_findinfiles` | `tests/tst_findinfiles.cpp` | Search across project files |
 | `tst_settings` | `tests/tst_settings.cpp` | Saved keyboard shortcut overrides |
 | `tst_pathconfinement` | `tests/tst_pathconfinement.cpp` | Keeping plugin paths inside the project |
-| `tst_pluginhost` | `tests/tst_pluginhost.cpp` | The assistant API of the plugin host (`assistant.toolCall`) |
+| `tst_pluginhost` | `tests/tst_pluginhost.cpp` | The assistant API of the plugin host (`assistant.toolCall`) and the rights the user confirms |
 | `bench_editor` | `tests/bench_editor.cpp` | Time limits for search, typing and bracket matching in a 200,000-line file |
 | `tst_pluginprocess` | `tests/tst_pluginprocess.cpp` | JSON-RPC between the host and a plugin process |
 | `tst_codeclaude` | `tests/test_codeclaude.py` | Prompt, model alias and usage helpers of the codeclaude plugin |
@@ -45,7 +45,8 @@ is always registered, but skips itself if there is no `python3` in the `PATH`.
 - `tst_pluginhost` starts the plugins in `tests/fixtures/hostapi*`, which relay
   tool calls to the host. It checks reading and listing, refused escapes, that
   edits are only proposed, that memory suggestions reach the core, and the
-  limits. It runs them without `bwrap`, so it does not test the sandbox.
+  limits. It also answers the dialog for [plugin rights](features/plugin-permissions.md)
+  and checks that rights the user did not confirm are refused. It runs them without `bwrap`, so it does not test the sandbox.
 - `tst_codeclaude` is a Python `unittest` file for `build_prompt`, `alias_for`
   and `handle_result_event` in `plugins/codeclaude/main.py`. It never starts the
   `claude` CLI.

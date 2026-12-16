@@ -10,6 +10,8 @@ function(aiditor_test name)
 endfunction()
 
 aiditor_test(tst_manifest)
+target_compile_definitions(tst_manifest PRIVATE
+    AIDITOR_PLUGINS="${CMAKE_CURRENT_SOURCE_DIR}/../plugins")
 aiditor_test(tst_encoding)
 aiditor_test(tst_search)
 aiditor_test(tst_findinfiles)

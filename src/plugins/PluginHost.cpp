@@ -1,6 +1,7 @@
 #include "PluginHost.h"
 
 #include "HostServices.h"
+#include "PermissionDialog.h"
 #include "PluginProcess.h"
 #include "PluginSandbox.h"
 
@@ -8,7 +9,6 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonObject>
-#include <QMessageBox>
 #include <QMetaMethod>
 #include <QSet>
 
@@ -104,7 +104,10 @@ void PluginHost::discoverPlugins()
                 continue;
             const PluginManifest manifest = PluginManifest::fromFile(manifestPath);
             if (!manifest.isValid()) {
-                qWarning("Ignoring invalid plugin manifest: %s", qPrintable(manifestPath));
+                qWarning("Ignoring invalid plugin manifest %s: %s", qPrintable(manifestPath),
+                         qPrintable(manifest.error.isEmpty()
+                                        ? QStringLiteral("needs a safe id, a name and a command")
+                                        : manifest.error));
                 continue;
             }
             if (seen.contains(manifest.id))
@@ -119,18 +122,23 @@ bool PluginHost::startPlugin(const QString &id, QWidget *dialogParent)
 {
     if (m_running.contains(id))
         return true;
-    const PluginManifest *manifest = manifestById(id);
-    if (!manifest)
+    const PluginManifest *found = manifestById(id);
+    if (!found)
         return false;
-    if (!ensurePermissions(*manifest, dialogParent))
+    // A copy: what starts must be what the user saw, even if the plugins are
+    // read again while the dialog is open.
+    const PluginManifest manifest = *found;
+    const std::optional<QStringList> confirmed = confirmedRights(manifest, dialogParent);
+    if (!confirmed)
         return false;
 
-    auto *plugin = new PluginProcess(*manifest, this);
+    auto *plugin = new PluginProcess(manifest, this);
+    m_confirmed.insert(plugin, *confirmed);
     const QString projectRoot = m_services ? m_services->projectRootPath() : QString();
     plugin->setProjectRoot(projectRoot);
     if (PluginSandbox::available()) {
         plugin->setLaunchCommand(
-            PluginSandbox::wrap(*manifest, projectRoot, PluginSandbox::userExtraPaths()));
+            PluginSandbox::wrap(manifest, projectRoot, PluginSandbox::userExtraPaths()));
     } else {
         qWarning("bwrap not found: plugin %s runs without filesystem sandboxing", qPrintable(id));
     }
@@ -146,6 +154,7 @@ bool PluginHost::startPlugin(const QString &id, QWidget *dialogParent)
     });
     connect(plugin, &PluginProcess::stopped, this, [this, plugin] {
         m_running.remove(plugin->manifest().id);
+        m_confirmed.remove(plugin);
         endRunsOf(plugin->manifest().id);
         emit pluginStopped(plugin);
         plugin->deleteLater();
@@ -185,18 +194,10 @@ void PluginHost::notifyProjectChanged(const QString &projectRoot)
     }
 }
 
-bool PluginHost::ensurePermissions(const PluginManifest &manifest, QWidget *dialogParent)
+std::optional<QStringList> PluginHost::confirmedRights(const PluginManifest &manifest,
+                                                       QWidget *dialogParent)
 {
-    // Everything the user is asked to approve, as one stable signature; a
-    // manifest change (new permission, path, or network) re-prompts.
-    QStringList grants = manifest.permissions;
-    for (const QString &path : manifest.sandboxPaths)
-        grants << QStringLiteral("path:") + path;
-    if (manifest.network)
-        grants << QStringLiteral("network");
-    if (grants.isEmpty())
-        return true;
-
+    const QStringList grants = manifest.grants();
     QSettings settings;
     const QString key = QStringLiteral("plugins/%1/approvedPermissions").arg(manifest.id);
     const QStringList approved = settings.value(key).toStringList();
@@ -204,57 +205,23 @@ bool PluginHost::ensurePermissions(const PluginManifest &manifest, QWidget *dial
         std::all_of(grants.cbegin(), grants.cend(),
                     [&approved](const QString &grant) { return approved.contains(grant); });
     if (allApproved)
-        return true;
+        return grants;
 
-    QStringList lines;
-    for (const QString &permission : manifest.permissions)
-        lines << QStringLiteral("•  ") + describePermission(permission);
-    for (const QString &entry : manifest.sandboxPaths) {
-        bool readOnly = false;
-        const QString path = PluginSandbox::expandPath(entry, &readOnly);
-        lines << tr("•  Access %1 (%2)").arg(path, readOnly ? tr("read-only") : tr("read/write"));
-    }
-    if (manifest.network)
-        lines << tr("•  Access the network");
-
-    const QString sandboxNote =
-        PluginSandbox::available()
-            ? tr("The plugin runs sandboxed: besides the items above it can only "
-                 "access the open project folder and a private /tmp.")
-            : tr("WARNING: bubblewrap (bwrap) is not installed — the plugin will "
-                 "run WITHOUT filesystem sandboxing.");
-
-    const auto choice = QMessageBox::question(
-        dialogParent, tr("Enable %1?").arg(manifest.name),
-        tr("The plugin \"%1\" (%2) requests:\n\n%3\n\n%4\n\nAllow and start the plugin?")
-            .arg(manifest.name, manifest.version, lines.join(QLatin1Char('\n')), sandboxNote),
-        QMessageBox::Yes | QMessageBox::Cancel);
-    if (choice != QMessageBox::Yes)
-        return false;
-
+    PermissionDialog dialog(manifest, approved, PluginSandbox::available(), dialogParent);
+    if (dialog.exec() != QDialog::Accepted)
+        return std::nullopt;
     settings.setValue(key, grants);
-    return true;
+    return grants;
 }
 
-QString PluginHost::describePermission(const QString &permission)
+bool PluginHost::checkRight(PluginProcess *plugin, const QJsonValue &id,
+                            const QString &permission) const
 {
-    if (permission == QLatin1String("editor.read")) {
-        return tr("Read the active file, its path, and the selection "
-                  "(contents may be sent to external services)");
-    }
-    if (permission == QLatin1String("editor.write"))
-        return tr("Insert and modify text in the active editor");
-    if (permission == QLatin1String("ui"))
-        return tr("Show messages in the status bar");
-    if (permission == QLatin1String("assistant.context")) {
-        return tr("Receive your prompt and the attached files, and read project files "
-                  "(contents may be sent to external services)");
-    }
-    if (permission == QLatin1String("assistant.edit"))
-        return tr("Suggest changes to project files");
-    if (permission == QLatin1String("assistant.memory"))
-        return tr("Use notes from the memory, if you switch it on");
-    return permission;
+    if (m_confirmed.value(plugin).contains(permission))
+        return true;
+    plugin->respondError(id, kPermissionMissing,
+                         QStringLiteral("permission '%1' not granted").arg(permission));
+    return false;
 }
 
 bool PluginHost::beginRun(const QString &pluginId, const QString &runId, const QStringList &tools)
@@ -324,11 +291,8 @@ void PluginHost::handleToolCall(PluginProcess *plugin, const QJsonValue &id,
                              QStringLiteral("tool '%1' is not offered").arg(tool.left(kMaxLabel)));
         return;
     }
-    if (!plugin->manifest().permissions.contains(permission)) {
-        plugin->respondError(id, kPermissionMissing,
-                             QStringLiteral("permission '%1' not granted").arg(permission));
+    if (!checkRight(plugin, id, permission))
         return;
-    }
     // Never goes back to false within a run (§3.7).
     if (outside[QStringLiteral("seen")].toBool())
         run->outsideContentSeen = true;
@@ -451,12 +415,8 @@ void PluginHost::handleRequest(PluginProcess *plugin, const QJsonObject &message
         plugin->respondError(id, -32601, QStringLiteral("unknown method '%1'").arg(method));
         return;
     }
-    const QString permission = requiredPermission.value(method);
-    if (!plugin->manifest().permissions.contains(permission)) {
-        plugin->respondError(id, -32001,
-                             QStringLiteral("permission '%1' not granted").arg(permission));
+    if (!checkRight(plugin, id, requiredPermission.value(method)))
         return;
-    }
     if (!m_services) {
         plugin->respondError(id, -32002, QStringLiteral("host services unavailable"));
         return;

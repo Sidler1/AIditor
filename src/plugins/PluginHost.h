@@ -19,7 +19,8 @@ class HostServices;
 class PluginProcess;
 
 // Discovers plugins, manages their lifecycle, and answers their JSON-RPC
-// requests subject to manifest permissions the user approved.
+// requests subject to the rights the user confirmed. A plugin cannot change
+// them: no method does, and a changed manifest is asked about again.
 class PluginHost : public QObject {
     Q_OBJECT
 
@@ -46,7 +47,8 @@ public:
         return m_running.value(id);
     }
 
-    // Prompts the user to approve manifest permissions on first start.
+    // Asks the user to confirm the manifest's rights on the first start and
+    // whenever it asks for more (PermissionDialog). False if they decline.
     // A successful start marks the plugin enabled (persisted); stopPlugin
     // marks it disabled. startEnabledPlugins restores the set on launch.
     bool startPlugin(const QString &id, QWidget *dialogParent);
@@ -108,12 +110,18 @@ private:
     ToolResult deliverEdit(const QString &runId, EditProposal proposal);
     ToolResult deliverMemory(const QString &runId, MemoryProposal proposal);
     void endRunsOf(const QString &pluginId);
-    bool ensurePermissions(const PluginManifest &manifest, QWidget *dialogParent);
-    static QString describePermission(const QString &permission);
+    // The manifest's rights if the user confirmed all of them, now or earlier.
+    static std::optional<QStringList> confirmedRights(const PluginManifest &manifest,
+                                                      QWidget *dialogParent);
+    // Answers the request with an error unless the user confirmed the right.
+    bool checkRight(PluginProcess *plugin, const QJsonValue &id, const QString &permission) const;
 
     HostServices *m_services;
     QList<PluginManifest> m_manifests;
     QHash<QString, PluginProcess *> m_running;
+    // What the user confirmed when the plugin started. Requests are checked
+    // against this and never against the manifest.
+    QHash<const PluginProcess *, QStringList> m_confirmed;
     QHash<QString, Run> m_runs;
     MemoryHandler m_memoryHandler;
     // One thread, so that calls are handled in the order they arrive.

@@ -1,10 +1,15 @@
-// Tests for the assistant API of PluginHost (assistant.toolCall). A Python
-// plugin relays the calls, so they take the way of a real plugin: process,
-// JSON-RPC, permission check, worker thread and back.
+// Tests for PluginHost: the assistant API (assistant.toolCall) and the rights
+// the user confirms. A Python plugin relays the calls, so they take the way of
+// a real plugin: process, JSON-RPC, permission check, worker thread and back.
 #include <QtTest>
 
+#include <QApplication>
+#include <QDialog>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
+#include <QLabel>
+#include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
 
@@ -15,17 +20,21 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <memory>
 
 namespace {
 
 const QString kPlugin = QStringLiteral("hostapi");
 const QString kReadOnlyPlugin = QStringLiteral("hostapi-readonly");
+const QString kRightsPlugin = QStringLiteral("rights"); // written by the test itself
 const QString kRun = QStringLiteral("r-1");
 const QString kSecret = QStringLiteral("TOP-SECRET");
 
 struct FakeServices : HostServices {
     QString root;
+    QStringList inserted;
+    QStringList messages;
 
     QString projectRootPath() const override
     {
@@ -37,14 +46,20 @@ struct FakeServices : HostServices {
     }
     QString activeFileText() const override
     {
-        return {};
+        return kSecret;
     }
     QString selectedText() const override
     {
         return {};
     }
-    void insertAtCursor(const QString &) override {}
-    void showMessage(const QString &) override {}
+    void insertAtCursor(const QString &text) override
+    {
+        inserted << text;
+    }
+    void showMessage(const QString &text) override
+    {
+        messages << text;
+    }
 };
 
 QString codeOf(const QJsonObject &reply)
@@ -114,6 +129,18 @@ private slots:
     void projectChangeEndsRun();
     void handlerMayEndRun();
 
+    void firstStartNeedsConfirmation();
+    void changedRightsAskAgain_data();
+    void changedRightsAskAgain();
+    void sameOrFewerRightsDoNotAsk();
+    void invalidManifestIsNotOffered();
+    void hostMethodsNeedConfirmedRight_data();
+    void hostMethodsNeedConfirmedRight();
+    void changedManifestGivesRunningPluginNothing();
+    void dialogShowsEveryRight();
+    void dialogShowsManifestTextAsIs();
+    void enterDoesNotConfirm();
+
 private:
     using Reply = std::shared_ptr<QJsonObject>; // empty until the host answered
 
@@ -124,6 +151,15 @@ private:
     QJsonObject callParams(const QString &tool, const QJsonObject &arguments);
     QJsonObject wait(const Reply &reply);
     QJsonObject call(const QString &tool, const QJsonObject &arguments);
+    Reply sendMethod(const QString &method, const QJsonObject &params, const QString &plugin);
+
+    // Writes the manifest of kRightsPlugin with these rights and reads it.
+    void writeRightsPlugin(const QJsonObject &rights);
+    // Starts kRightsPlugin, presses the button if the dialog appears and keeps
+    // its texts in m_dialogTexts (empty: there was no dialog).
+    enum class Answer { Cancel, Allow, Enter };
+    bool startRightsPlugin(Answer answer);
+    static QStringList approvedRights();
 
     QTemporaryDir m_environment;
     std::unique_ptr<QTemporaryDir> m_dir; // holds proj/ and outside/
@@ -131,6 +167,7 @@ private:
     FakeServices m_services;
     std::unique_ptr<PluginHost> m_host;
     QList<EditProposal> m_edits;
+    QStringList m_dialogTexts;
     int m_nextCall = 0;
 };
 
@@ -172,6 +209,8 @@ void TstPluginHost::init()
     writeFile(QStringLiteral("../outside/secret.txt"), kSecret.toUtf8());
 
     m_services.root = m_root;
+    m_services.inserted.clear();
+    m_services.messages.clear();
     m_edits.clear();
     m_host = std::make_unique<PluginHost>(&m_services);
     m_host->discoverPlugins();
@@ -189,6 +228,8 @@ void TstPluginHost::cleanup()
 {
     m_host.reset();
     m_dir.reset();
+    QDir(PluginHost::installRoot() + QLatin1Char('/') + kRightsPlugin).removeRecursively();
+    QSettings().remove(QStringLiteral("plugins/") + kRightsPlugin);
 }
 
 void TstPluginHost::writeFile(const QString &relative, const QByteArray &content)
@@ -219,11 +260,16 @@ QStringList TstPluginHost::projectFiles() const
 
 TstPluginHost::Reply TstPluginHost::sendParams(const QJsonObject &params, const QString &plugin)
 {
+    return sendMethod(QStringLiteral("assistant.toolCall"), params, plugin);
+}
+
+TstPluginHost::Reply TstPluginHost::sendMethod(const QString &method, const QJsonObject &params,
+                                               const QString &plugin)
+{
     const auto reply = std::make_shared<QJsonObject>();
     m_host->runningPlugin(plugin)->sendRequest(
         QStringLiteral("fixture.call"),
-        {{QStringLiteral("method"), QStringLiteral("assistant.toolCall")},
-         {QStringLiteral("params"), params}},
+        {{QStringLiteral("method"), method}, {QStringLiteral("params"), params}},
         [reply](const QJsonValue &result, const QJsonObject &) { *reply = result.toObject(); });
     return reply;
 }
@@ -246,6 +292,65 @@ QJsonObject TstPluginHost::wait(const Reply &reply)
 QJsonObject TstPluginHost::call(const QString &tool, const QJsonObject &arguments)
 {
     return wait(sendParams(callParams(tool, arguments)));
+}
+
+void TstPluginHost::writeRightsPlugin(const QJsonObject &rights)
+{
+    QJsonObject manifest = rights;
+    manifest.insert(QStringLiteral("id"), kRightsPlugin);
+    if (!manifest.contains(QStringLiteral("name")))
+        manifest.insert(QStringLiteral("name"), QStringLiteral("Rights"));
+    manifest.insert(
+        QStringLiteral("command"),
+        QJsonArray{QStringLiteral("python3"), QStringLiteral(AIDITOR_FIXTURES "/hostapi/main.py")});
+    const QString dir = PluginHost::installRoot() + QLatin1Char('/') + kRightsPlugin;
+    QVERIFY(QDir().mkpath(dir));
+    QFile file(dir + QStringLiteral("/plugin.json"));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QVERIFY(file.write(QJsonDocument(manifest).toJson()) > 0);
+    file.close();
+    m_host->discoverPlugins();
+}
+
+bool TstPluginHost::startRightsPlugin(Answer answer)
+{
+    m_dialogTexts.clear();
+    // Runs in the event loop of the dialog, or not at all.
+    QTimer timer;
+    timer.setSingleShot(true);
+    connect(&timer, &QTimer::timeout, this, [this, answer] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        for (const QLabel *label : dialog->findChildren<QLabel *>())
+            m_dialogTexts << label->text().remove(QChar(0x200B)); // only there for line breaks
+        if (answer == Answer::Enter) {
+            QTest::keyClick(dialog, Qt::Key_Return);
+            QTest::keyClick(dialog->focusWidget(), Qt::Key_Return);
+            dialog->reject(); // without effect if Enter has confirmed
+            return;
+        }
+        const QString text =
+            answer == Answer::Allow ? QStringLiteral("Allow and start") : QStringLiteral("Cancel");
+        for (QPushButton *button : dialog->findChildren<QPushButton *>()) {
+            if (button->text() == text)
+                button->click();
+        }
+    });
+    timer.start(0);
+    if (!m_host->startPlugin(kRightsPlugin, nullptr))
+        return false;
+    return QTest::qWaitFor([this] {
+        const PluginProcess *plugin = m_host->runningPlugin(kRightsPlugin);
+        return plugin && plugin->isRunning();
+    });
+}
+
+QStringList TstPluginHost::approvedRights()
+{
+    return QSettings()
+        .value(QStringLiteral("plugins/%1/approvedPermissions").arg(kRightsPlugin))
+        .toStringList();
 }
 
 void TstPluginHost::readsFile()
@@ -813,6 +918,228 @@ void TstPluginHost::handlerMayEndRun()
     const QJsonObject reply =
         call(QStringLiteral("memory_add"), {{"text", "A note"}, {"scope", "user"}, {"reason", ""}});
     QCOMPARE(rpcErrorOf(reply), -32010);
+}
+
+void TstPluginHost::firstStartNeedsConfirmation()
+{
+    writeRightsPlugin({{"permissions", QJsonArray{"assistant.context"}},
+                       {"network", QJsonObject{{"hosts", QJsonArray{"a.example.org"}}}}});
+
+    QVERIFY(!startRightsPlugin(Answer::Cancel));
+    QVERIFY(!m_dialogTexts.isEmpty());
+    QVERIFY(!m_host->runningPlugin(kRightsPlugin));
+    QCOMPARE(approvedRights(), QStringList{});
+
+    QVERIFY(startRightsPlugin(Answer::Allow)); // asked again
+    QVERIFY(!m_dialogTexts.isEmpty());
+    const QStringList approved{QStringLiteral("assistant.context"),
+                               QStringLiteral("network:a.example.org:443")};
+    QCOMPARE(approvedRights(), approved);
+
+    // The answer outlives the host.
+    m_host = std::make_unique<PluginHost>(&m_services);
+    m_host->discoverPlugins();
+    QVERIFY(startRightsPlugin(Answer::Cancel));
+    QCOMPARE(m_dialogTexts, QStringList{});
+}
+
+void TstPluginHost::changedRightsAskAgain_data()
+{
+    QTest::addColumn<QJsonObject>("rights");
+    QTest::addColumn<QString>("newRight"); // the only line that is marked
+
+    const auto network = [](const QJsonArray &hosts) { return QJsonObject{{"hosts", hosts}}; };
+    const QJsonArray context{"assistant.context"};
+    const QJsonObject host = network({"a.example.org"});
+    QTest::newRow("permission") << QJsonObject{{"permissions",
+                                                QJsonArray{"assistant.context", "assistant.edit"}},
+                                               {"network", host}}
+                                << "Suggest changes to project files (new)";
+    QTest::newRow("host") << QJsonObject{{"permissions", context},
+                                         {"network", network({"a.example.org", "b.example.org"})}}
+                          << "Connect to b.example.org:443 (new)";
+    QTest::newRow("port") << QJsonObject{{"permissions", context},
+                                         {"network", network({"a.example.org:444"})}}
+                          << "Connect to a.example.org:444 (new)";
+    QTest::newRow("all hosts") << QJsonObject{{"permissions", context}, {"network", true}}
+                               << "Access every server on the network (new)";
+    QTest::newRow("path") << QJsonObject{{"permissions", context},
+                                         {"network", host},
+                                         {"paths", QJsonArray{"/opt/x:ro"}}}
+                          << "Read /opt/x (new)";
+}
+
+void TstPluginHost::changedRightsAskAgain()
+{
+    QFETCH(QJsonObject, rights);
+    QFETCH(QString, newRight);
+    const QStringList before{QStringLiteral("assistant.context"),
+                             QStringLiteral("network:a.example.org:443"),
+                             QStringLiteral("network")};
+    // "network" from a version before the host list must not cover a host; where
+    // the manifest asks for all hosts it would, so it is left out there.
+    QSettings().setValue(QStringLiteral("plugins/%1/approvedPermissions").arg(kRightsPlugin),
+                         rights.value(QStringLiteral("network")).isBool() ? before.mid(0, 2)
+                                                                          : before);
+    const QStringList stored = approvedRights();
+    writeRightsPlugin(rights);
+
+    QVERIFY(!startRightsPlugin(Answer::Cancel));
+    QCOMPARE(m_dialogTexts.filter(QStringLiteral("(new)")), QStringList{newRight});
+    QVERIFY(!m_host->runningPlugin(kRightsPlugin));
+    QCOMPARE(approvedRights(), stored);
+
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    QVERIFY(!m_dialogTexts.isEmpty());
+    QVERIFY(approvedRights() != stored);
+}
+
+void TstPluginHost::sameOrFewerRightsDoNotAsk()
+{
+    writeRightsPlugin({{"permissions", QJsonArray{"ui", "assistant.context"}}});
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    m_host->stopPlugin(kRightsPlugin);
+    QTRY_VERIFY(!m_host->runningPlugin(kRightsPlugin));
+
+    writeRightsPlugin({{"permissions", QJsonArray{"ui"}}});
+    QVERIFY(startRightsPlugin(Answer::Cancel));
+    QCOMPARE(m_dialogTexts, QStringList{});
+
+    // What the manifest no longer asks for is gone, although it was confirmed.
+    const QString run = QStringLiteral("r-rights");
+    QVERIFY(m_host->beginRun(kRightsPlugin, run, {QStringLiteral("read_file")}));
+    QJsonObject params = callParams(QStringLiteral("read_file"), {{"path", "main.cpp"}});
+    params.insert(QStringLiteral("run"), run);
+    QCOMPARE(rpcErrorOf(wait(sendParams(params, kRightsPlugin))), -32001);
+}
+
+void TstPluginHost::invalidManifestIsNotOffered()
+{
+    QTest::ignoreMessage(QtWarningMsg,
+                         QRegularExpression(QStringLiteral("unknown permission 'root'")));
+    writeRightsPlugin({{"permissions", QJsonArray{"root"}}});
+    QVERIFY(!m_host->manifestById(kRightsPlugin));
+    QVERIFY(!startRightsPlugin(Answer::Allow));
+    QCOMPARE(m_dialogTexts, QStringList{});
+}
+
+void TstPluginHost::hostMethodsNeedConfirmedRight_data()
+{
+    QTest::addColumn<QString>("method");
+    QTest::addColumn<QString>("right");
+
+    QTest::newRow("activeFile") << "editor.activeFile" << "editor.read";
+    QTest::newRow("insert") << "editor.insert" << "editor.write";
+    QTest::newRow("message") << "ui.message" << "ui";
+}
+
+void TstPluginHost::hostMethodsNeedConfirmedRight()
+{
+    QFETCH(QString, method);
+    QFETCH(QString, right);
+    const QJsonObject params{{"text", "hello"}};
+    const auto effects = [this] { return m_services.inserted + m_services.messages; };
+
+    // A plugin with every right but this one.
+    QJsonArray others;
+    for (const QString &permission : PluginManifest::knownPermissions()) {
+        if (permission != right)
+            others.append(permission);
+    }
+    writeRightsPlugin({{"permissions", others}});
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    QJsonObject reply = wait(sendMethod(method, params, kRightsPlugin));
+    QCOMPARE(rpcErrorOf(reply), -32001);
+    QVERIFY(!QJsonDocument(reply).toJson().contains(kSecret.toUtf8()));
+    QCOMPARE(effects(), QStringList{});
+    m_host->stopPlugin(kRightsPlugin);
+    QTRY_VERIFY(!m_host->runningPlugin(kRightsPlugin));
+
+    // A plugin with only this one.
+    writeRightsPlugin({{"permissions", QJsonArray{right}}});
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    reply = wait(sendMethod(method, params, kRightsPlugin));
+    QCOMPARE(rpcErrorOf(reply), 0);
+    if (method == QLatin1String("editor.activeFile"))
+        QCOMPARE(textOf(reply), kSecret);
+    else
+        QCOMPARE(effects(), QStringList{QStringLiteral("hello")});
+}
+
+void TstPluginHost::changedManifestGivesRunningPluginNothing()
+{
+    writeRightsPlugin({{"permissions", QJsonArray{"assistant.context"}}});
+    QVERIFY(startRightsPlugin(Answer::Allow));
+
+    // The plugin rewrites its own manifest, and the host reads it again.
+    writeRightsPlugin({{"permissions", QJsonArray{"assistant.context", "editor.read", "ui"}}});
+    QVERIFY(m_host->manifestById(kRightsPlugin)->permissions.contains(QStringLiteral("ui")));
+    for (const char *method : {"editor.activeFile", "ui.message"}) {
+        const QJsonObject reply =
+            wait(sendMethod(QString::fromUtf8(method), {{"text", "x"}}, kRightsPlugin));
+        QCOMPARE(rpcErrorOf(reply), -32001);
+    }
+    QCOMPARE(m_services.messages, QStringList{});
+    QCOMPARE(approvedRights(), QStringList{QStringLiteral("assistant.context")});
+}
+
+void TstPluginHost::dialogShowsEveryRight()
+{
+    QJsonArray permissions;
+    for (const QString &permission : PluginManifest::knownPermissions())
+        permissions.append(permission);
+    writeRightsPlugin(
+        {{"permissions", permissions},
+         {"paths", QJsonArray{"/opt/a", "/opt/b:ro"}},
+         {"network", QJsonObject{{"hosts", QJsonArray{"a.example.org", "b.example.org:8443"}}}}});
+    QVERIFY(!startRightsPlugin(Answer::Cancel));
+
+    for (const char *text :
+         {"Enable Rights?", "Insert and modify text in the active editor",
+          "Show messages in the status bar", "Suggest changes to project files",
+          "Use notes from the memory, if you switch it on", "Read and change /opt/a", "Read /opt/b",
+          "Connect to a.example.org:443", "Connect to b.example.org:8443",
+          "These servers can receive everything the plugin can read."})
+        QVERIFY2(m_dialogTexts.contains(QString::fromUtf8(text)), text);
+    for (const char *start :
+         {"Read the active file", "Receive your prompt", "AIditor cannot enforce this list",
+          "Bubblewrap (bwrap) is not installed"}) { // the test hides bwrap
+        QCOMPARE(m_dialogTexts
+                     .filter(QRegularExpression(
+                         QLatin1Char('^') + QRegularExpression::escape(QString::fromUtf8(start))))
+                     .size(),
+                 1);
+    }
+    QVERIFY(m_dialogTexts.filter(QStringLiteral("(new)")).isEmpty()); // all of them are
+}
+
+void TstPluginHost::dialogShowsManifestTextAsIs()
+{
+    // Markup stays text, and what could disguise a path becomes visible.
+    const QString reversed = QStringLiteral("/opt/") + QChar(0x202E) + QStringLiteral("x\ny");
+    writeRightsPlugin({{"name", "<b>Safe</b>"}, {"paths", QJsonArray{reversed}}});
+    bool plain = false;
+    QTimer::singleShot(0, this, [&plain] {
+        const QWidget *dialog = QApplication::activeModalWidget();
+        const QList<QLabel *> labels =
+            dialog ? dialog->findChildren<QLabel *>() : QList<QLabel *>{};
+        plain = !labels.isEmpty() &&
+                std::all_of(labels.cbegin(), labels.cend(), [](const QLabel *label) {
+                    return label->textFormat() == Qt::PlainText;
+                });
+    });
+    QVERIFY(!startRightsPlugin(Answer::Cancel));
+    QVERIFY(plain);
+    QVERIFY(m_dialogTexts.contains(QStringLiteral("Enable <b>Safe</b>?")));
+    QVERIFY(m_dialogTexts.contains(QStringLiteral("Read and change /opt/\uFFFDx\uFFFDy")));
+}
+
+void TstPluginHost::enterDoesNotConfirm()
+{
+    writeRightsPlugin({{"permissions", QJsonArray{"ui"}}});
+    QVERIFY(!startRightsPlugin(Answer::Enter));
+    QVERIFY(!m_dialogTexts.isEmpty());
+    QCOMPARE(approvedRights(), QStringList{});
 }
 
 QTEST_MAIN(TstPluginHost)
