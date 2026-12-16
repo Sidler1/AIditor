@@ -2,6 +2,7 @@
 
 #include "SyntaxTree.h"
 
+#include <QList>
 #include <QObject>
 #include <QThreadPool>
 #include <QTimer>
@@ -37,12 +38,20 @@ signals:
     void parsed();
 
 private:
+    struct Edit {
+        int position;
+        int removed;
+        QString added;
+    };
+
     void schedule(int delayMs);
     void startParse();
+    void applyEdits(const QList<Edit> &edits);
     void releaseOnWorker(SyntaxTree tree);
 
     QString m_languageId;
-    QString m_text;
+    QList<Edit> m_edits; // not yet in m_text
+    QString m_text;      // only used on the worker: changing it can copy all of it
     bool m_supported = false;
     bool m_pending = false;
     SyntaxTree m_tree;

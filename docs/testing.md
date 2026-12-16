@@ -32,8 +32,9 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 | `tst_pluginhost` | `tests/tst_pluginhost.cpp` | The assistant API of the plugin host (`assistant.toolCall`) and the rights the user confirms |
 | `tst_editapproval` | `tests/tst_editapproval.cpp` | Holding, accepting and rejecting suggested changes, conflicts, and the line diff |
 | `tst_diffpreview` | `tests/tst_diffpreview.cpp` | The panel for suggested changes and the way of an accepted change into the editor |
-| `bench_editor` | `tests/bench_editor.cpp` | Time limits for search, typing and bracket matching in a 200,000-line file |
+| `bench_editor` | `tests/bench_editor.cpp` | Time limits for search, typing, bracket matching and syntax colors in a 200,000-line file |
 | `tst_treesitter` | `tests/tst_treesitter.cpp` | The [syntax layer](features/syntax.md): highlighting, functions and classes, parsing after a change and on a worker thread |
+| `tst_editorsyntax` | `tests/tst_editorsyntax.cpp` | [Colors in the editor](features/syntax.md#colors-in-the-editor): before and after a parse, after changes, only in visible lines, and without a grammar |
 | `tst_pluginprocess` | `tests/tst_pluginprocess.cpp` | JSON-RPC between the host and a plugin process |
 | `tst_codeclaude` | `tests/test_codeclaude.py` | Prompt, model alias and usage helpers, cancel and session handling of the codeclaude plugin |
 
@@ -41,7 +42,7 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 interpreter, it prints a warning and does not register them. `tst_pluginhost`
 is always registered, but skips itself if there is no `python3` in the `PATH`.
 Without tree-sitter grammars, `tst_treesitter` only checks that the syntax layer
-returns nothing.
+returns nothing, and `tst_editorsyntax` that the regex rules stay in use.
 
 - `tst_pluginprocess` starts `tests/fixtures/echo_plugin.py` as a real child
   process. It checks that responses reach the right request, that notifications

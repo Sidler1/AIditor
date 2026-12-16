@@ -24,6 +24,7 @@ aiditor_test(tst_editapproval)
 aiditor_test(tst_diffpreview)
 aiditor_test(bench_editor)
 aiditor_test(tst_treesitter)
+aiditor_test(tst_editorsyntax)
 
 # Tests that need a Python 3 interpreter: the app itself builds without one.
 find_package(Python3 COMPONENTS Interpreter)

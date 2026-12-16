@@ -1,5 +1,6 @@
 #include "SyntaxService.h"
 
+#include <limits>
 #include <utility>
 
 namespace {
@@ -27,7 +28,9 @@ void SyntaxService::setDocument(const QString &languageId, const QString &text)
         m_supported = SyntaxTree::supports(languageId);
         releaseOnWorker(std::exchange(m_tree, {}));
     }
-    m_text = m_supported ? text : QString();
+    m_edits = {{0, std::numeric_limits<int>::max(), m_supported ? text : QString()}};
+    if (!m_supported)
+        m_pool.start([this, edits = std::exchange(m_edits, {})] { applyEdits(edits); });
     schedule(0);
 }
 
@@ -35,7 +38,7 @@ void SyntaxService::edit(int position, int removed, const QString &added)
 {
     if (!m_supported)
         return;
-    m_text.replace(position, removed, added);
+    m_edits.append({position, removed, added});
     schedule(kDebounceMs);
 }
 
@@ -62,9 +65,10 @@ void SyntaxService::schedule(int delayMs)
 void SyntaxService::startParse()
 {
     m_stop = std::stop_source();
-    m_pool.start([this, languageId = m_languageId, text = m_text, previous = m_tree,
-                  stop = m_stop.get_token()] {
-        SyntaxTree tree = SyntaxTree::parse(languageId, text, previous, stop);
+    m_pool.start([this, languageId = m_languageId, edits = std::exchange(m_edits, {}),
+                  previous = m_tree, stop = m_stop.get_token()] {
+        applyEdits(edits); // even if canceled: the next parse builds on them
+        SyntaxTree tree = SyntaxTree::parse(languageId, m_text, previous, stop);
         QMetaObject::invokeMethod(
             this,
             [this, tree = std::move(tree), stop]() mutable {
@@ -78,6 +82,16 @@ void SyntaxService::startParse()
             },
             Qt::QueuedConnection);
     });
+}
+
+void SyntaxService::applyEdits(const QList<Edit> &edits)
+{
+    for (const Edit &edit : edits) {
+        if (edit.position == 0 && edit.removed >= m_text.size())
+            m_text = edit.added;
+        else
+            m_text.replace(edit.position, edit.removed, edit.added);
+    }
 }
 
 // Freeing the tree of a large file takes too long for the UI thread.

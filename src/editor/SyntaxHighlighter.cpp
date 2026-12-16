@@ -2,6 +2,26 @@
 
 #include <QGuiApplication>
 #include <QPalette>
+#include <QTextBlock>
+
+#include <algorithm>
+
+#include "syntax/SyntaxTree.h"
+
+namespace {
+
+// The colors of one block from a syntax tree, with positions in the block.
+struct TreeColors : QTextBlockUserData {
+    TreeColors(const QString &text, const QList<HighlightSpan> &spans)
+        : text(text)
+        , spans(spans)
+    {}
+
+    QString text;
+    QList<HighlightSpan> spans;
+};
+
+} // namespace
 
 SyntaxHighlighter::SyntaxHighlighter(QTextDocument *parent)
     : QSyntaxHighlighter(parent)
@@ -42,10 +62,77 @@ void SyntaxHighlighter::setLanguage(const Language *language)
     if (m_language == language)
         return;
     m_language = language;
+    m_hasTreeColors = false;
     rehighlight();
 }
 
+void SyntaxHighlighter::applyTree(const SyntaxTree &tree, const QTextBlock &first,
+                                  const QTextBlock &last)
+{
+    if (tree.isNull() || !first.isValid() || !last.isValid())
+        return;
+    m_hasTreeColors = true;
+    const QList<HighlightSpan> spans =
+        tree.highlights(first.position(), last.position() + last.length() - first.position());
+    auto next = spans.begin();
+    for (QTextBlock block = first; block.isValid() && block.position() <= last.position();
+         block = block.next()) {
+        const int blockStart = block.position();
+        const int blockEnd = blockStart + block.length() - 1;
+        while (next != spans.end() && next->start + next->length <= blockStart)
+            ++next;
+        QList<HighlightSpan> blockSpans;
+        for (auto span = next; span != spans.end() && span->start < blockEnd; ++span) {
+            const int start = qMax(span->start, blockStart);
+            const int end = qMin(span->start + span->length, blockEnd);
+            if (start < end)
+                blockSpans.append({start - blockStart, end - start, span->kind});
+        }
+        const QString text = block.text();
+        const auto *old = static_cast<const TreeColors *>(block.userData());
+        if (old && old->text == text && old->spans == blockSpans)
+            continue;
+        block.setUserData(new TreeColors(text, blockSpans));
+        rehighlightBlock(block);
+    }
+}
+
 void SyntaxHighlighter::highlightBlock(const QString &text)
+{
+    applyRules(text); // always: the rules track the state between blocks
+    if (m_hasTreeColors)
+        restoreTreeColors(text);
+    else
+        setCurrentBlockUserData(nullptr);
+}
+
+void SyntaxHighlighter::restoreTreeColors(const QString &text)
+{
+    const auto *colors = static_cast<const TreeColors *>(currentBlockUserData());
+    if (!colors)
+        return;
+    const QString &old = colors->text;
+    const int shorter = int(qMin(old.size(), text.size()));
+    const int head =
+        int(std::mismatch(old.begin(), old.begin() + shorter, text.begin()).first - old.begin());
+    const int tail =
+        int(std::mismatch(old.rbegin(), old.rbegin() + (shorter - head), text.rbegin()).first -
+            old.rbegin());
+
+    const auto restore = [&](int start, int end, int shift) {
+        setFormat(start + shift, end - start, QTextCharFormat());
+        for (const HighlightSpan &span : colors->spans) {
+            const int from = qMax(span.start, start);
+            const int to = qMin(span.start + span.length, end);
+            if (from < to)
+                setFormat(from + shift, to - from, formatFor(span.kind));
+        }
+    };
+    restore(0, head, 0);
+    restore(int(old.size()) - tail, int(old.size()), int(text.size() - old.size()));
+}
+
+void SyntaxHighlighter::applyRules(const QString &text)
 {
     setCurrentBlockState(0);
     if (!m_language)
