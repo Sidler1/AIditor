@@ -1,0 +1,26 @@
+from dataclasses import dataclass
+from decimal import Decimal
+
+@@functions 60
+
+@dataclass
+class OrderLine:
+    article: str
+    quantity: int
+    unit_price: Decimal
+
+    @property
+    def net_total(self):
+        return self.unit_price * self.quantity
+
+@@functions 3
+
+@@selection
+def order_total(lines):
+    result = Decimal(0)
+    for line in lines:
+        result += line.unit_price * line.quantity
+    return result
+@@end selection
+
+@@functions 60

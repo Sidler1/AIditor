@@ -1,0 +1,26 @@
+{
+  "file": "app/users.py",
+  "input": "use a list comprehension",
+  "needs": [],
+  "informed": [
+    {
+      "oldText": [
+        "    names = []",
+        "    for user in users:",
+        "        if user.active:",
+        "            names.append(user.name)",
+        "    return names"
+      ],
+      "newText": "    return [user.name for user in users if user.active]"
+    }
+  ],
+  "checks": {
+    "mustContain": [
+      "return [user.name for user in users if user.active]"
+    ],
+    "mustNotContain": [
+      "append"
+    ],
+    "maxChangedLines": 6
+  }
+}

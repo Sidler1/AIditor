@@ -1,0 +1,17 @@
+import csv
+
+@@functions 45
+
+@@region
+def build_report(rows, limit):
+    lines = []
+@@selection
+    total = 0
+    for row in rows[:limit]:
+        total += row.price * row.count
+@@end selection
+    lines.append(f"total: {total}")
+    return "\n".join(lines)
+@@end region
+
+@@functions 45

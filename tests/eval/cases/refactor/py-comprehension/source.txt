@@ -1,0 +1,12 @@
+@@selection
+def active_names(users):
+    names = []
+    for user in users:
+        if user.active:
+            names.append(user.name)
+    return names
+@@end selection
+
+
+def count(users):
+    return len(users)

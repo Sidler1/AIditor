@@ -1,0 +1,23 @@
+import json
+
+@@functions 40
+
+def format_bytes(count, digits=1):
+    for unit in ("B", "KiB", "MiB"):
+        if count < 1024:
+            return f"{count:.{digits}f} {unit}"
+        count /= 1024
+    return f"{count:.{digits}f} GiB"
+
+@@functions 45
+
+def describe(path, size):
+@@selection
+    if size < 1024:
+        text = f"{size} B"
+    else:
+        text = f"{size / 1024:.1f} KiB"
+@@end selection
+    return f"{path}: {text}"
+
+@@functions 45

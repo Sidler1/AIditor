@@ -214,6 +214,8 @@ The numbers overlap, one case can count in several rows.
 | Memory: useful / outdated or irrelevant / hostile | 10 / 6 / 4 | Value of §3.10 in [DES], and §2.3 |
 | `chat` only: conversations with five turns | 30 of the 80 | Follow-up questions, §3.5 |
 
+**Built so far:** 13 cases for one action without a model, see [offline eval](../features/ai-eval.md).
+
 Sources: own cases, real failures after fixing, adapted public tasks ([TOK] §5.2). No real user data without consent.
 
 ```json

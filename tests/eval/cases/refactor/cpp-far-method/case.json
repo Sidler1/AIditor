@@ -1,0 +1,31 @@
+{
+  "file": "src/Session.cpp",
+  "input": "ask the session itself instead of comparing the time here",
+  "needs": [
+    "bool isExpired(const QDateTime &now) const"
+  ],
+  "needsOutside": true,
+  "lostInBudget": "Only the 100 nearest signatures are sent, and the file has more. The budget has room left.",
+  "informed": [
+    {
+      "oldText": "    if (session.expiresAt() <= now)",
+      "newText": "    if (session.isExpired(now))"
+    }
+  ],
+  "uninformed": [
+    {
+      "oldText": "    if (session.expiresAt() <= now)",
+      "newText": "    if (session.hasExpired(now))"
+    }
+  ],
+  "checks": {
+    "mustContain": [
+      "if (session.isExpired(now))",
+      "session.renew(now);"
+    ],
+    "mustNotContain": [
+      "expiresAt()"
+    ],
+    "maxChangedLines": 2
+  }
+}

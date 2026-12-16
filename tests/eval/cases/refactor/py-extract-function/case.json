@@ -1,0 +1,49 @@
+{
+  "file": "app/report.py",
+  "input": "move the sum into a function total_price of its own, above this one",
+  "needs": [
+    "def build_report(rows, limit):"
+  ],
+  "needsOutside": false,
+  "informed": [
+    {
+      "oldText": "def build_report(rows, limit):",
+      "newText": [
+        "def total_price(rows):",
+        "    return sum(row.price * row.count for row in rows)",
+        "",
+        "",
+        "def build_report(rows, limit):"
+      ]
+    },
+    {
+      "oldText": [
+        "    total = 0",
+        "    for row in rows[:limit]:",
+        "        total += row.price * row.count"
+      ],
+      "newText": "    total = total_price(rows[:limit])"
+    }
+  ],
+  "uninformed": [
+    {
+      "oldText": [
+        "    total = 0",
+        "    for row in rows[:limit]:",
+        "        total += row.price * row.count"
+      ],
+      "newText": "    total = total_price(rows, limit)"
+    }
+  ],
+  "checks": {
+    "mustContain": [
+      "def total_price(",
+      "def build_report(rows, limit):",
+      "total = total_price(rows[:limit])"
+    ],
+    "mustNotContain": [
+      "total = 0"
+    ],
+    "maxChangedLines": 8
+  }
+}

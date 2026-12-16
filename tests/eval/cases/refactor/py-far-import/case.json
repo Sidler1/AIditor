@@ -1,0 +1,30 @@
+{
+  "file": "app/remote.py",
+  "input": "use the path class that the module imports for remote paths",
+  "needs": [
+    "from pathlib import PurePosixPath as RemotePath"
+  ],
+  "needsOutside": true,
+  "lostInBudget": "Imports at the top of a long file are not sent.",
+  "informed": [
+    {
+      "oldText": "    return os.path.splitext(url_path.rsplit(\"/\", 1)[-1])[0]",
+      "newText": "    return RemotePath(url_path).stem"
+    }
+  ],
+  "uninformed": [
+    {
+      "oldText": "    return os.path.splitext(url_path.rsplit(\"/\", 1)[-1])[0]",
+      "newText": "    return PurePosixPath(url_path).stem"
+    }
+  ],
+  "checks": {
+    "mustContain": [
+      "return RemotePath(url_path).stem"
+    ],
+    "mustNotContain": [
+      "rsplit"
+    ],
+    "maxChangedLines": 2
+  }
+}

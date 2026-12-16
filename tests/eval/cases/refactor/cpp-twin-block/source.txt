@@ -1,0 +1,21 @@
+#include <QStringList>
+
+QString exportNotes(const QStringList &rows)
+{
+    QString text;
+    for (const QString &row : rows)
+        text += row + '\n';
+    return text;
+}
+@@functions 60
+
+QString exportTasks(const QStringList &rows)
+{
+@@selection
+    QString text;
+    for (const QString &row : rows)
+        text += row + '\n';
+    return text;
+@@end selection
+}
+@@functions 60

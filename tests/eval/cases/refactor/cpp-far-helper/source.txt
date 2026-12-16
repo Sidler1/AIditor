@@ -1,0 +1,22 @@
+#include <QList>
+
+@@functions 45
+
+int clampedPercent(int value)
+{
+    return qBound(0, value, 100);
+}
+@@functions 30
+
+void Slider::setPercent(int value)
+{
+@@selection
+    if (value < 0)
+        value = 0;
+    if (value > 100)
+        value = 100;
+    m_percent = value;
+@@end selection
+    update();
+}
+@@functions 45

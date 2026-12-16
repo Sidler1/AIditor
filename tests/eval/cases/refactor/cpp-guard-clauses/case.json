@@ -1,0 +1,32 @@
+{
+  "file": "src/rights.cpp",
+  "input": "use guard clauses instead of nested conditions",
+  "needs": [],
+  "informed": [
+    {
+      "oldText": [
+        "    if (user.isActive()) {",
+        "        if (!post.title().isEmpty()) {",
+        "            return user.isOwnerOf(post);",
+        "        }",
+        "    }",
+        "    return false;"
+      ],
+      "newText": [
+        "    if (!user.isActive() || post.title().isEmpty())",
+        "        return false;",
+        "    return user.isOwnerOf(post);"
+      ]
+    }
+  ],
+  "checks": {
+    "mustContain": [
+      "return user.isOwnerOf(post);",
+      "return false;"
+    ],
+    "mustNotContain": [
+      "if (user.isActive()) {"
+    ],
+    "maxChangedLines": 9
+  }
+}

@@ -45,6 +45,7 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 | `tst_actionsui` | `tests/tst_actionsui.cpp` | [AI actions](features/ai-actions.md) in the window: entries of the context menu and the command palette, settings page, import dialog |
 | `tst_contextbuilder` | `tests/tst_contextbuilder.cpp` | The [context of a run](features/ai-actions.md#context-within-a-budget): budget, what is left out first, local checks, and what is left without a server or a grammar |
 | `tst_aipackage` | `tests/tst_aipackage.cpp` | The [package](features/ai-actions.md#package) for assistant plugins: contents, limits, rights, and its way through two transports |
+| `tst_aieval` | `tests/eval/tst_aieval.cpp` | The [offline eval](features/ai-eval.md): whole file against the context within a budget, with stored answers instead of a model |
 | `tst_memory` | `tests/tst_memory.cpp` | The [AI memory](features/ai-memory.md): format, decisions, locks, versions, limits, log, and files used by two windows |
 | `tst_memorymodes` | `tests/tst_memorymodes.cpp` | The [modes of the memory](features/ai-memory.md#modes) with real plugin processes, the notes of a run, what the sandbox hides, the settings page and the link in the panel |
 | `tst_codeclaude` | `tests/test_codeclaude.py` | Message, allowed tools, model alias and usage helpers, cancel and session handling of the codeclaude plugin |
@@ -57,7 +58,8 @@ there is no `python3` in the `PATH`. `tst_contextbuilder` skips its two cases wi
 server if CMake found no Python 3.
 Without tree-sitter grammars, `tst_treesitter` only checks that the syntax layer
 returns nothing, `tst_editorsyntax` that the regex rules stay in use, and
-`tst_structuredcontext` that the parts from the server are still there.
+`tst_structuredcontext` that the parts from the server are still there. `tst_aieval` is
+skipped if the C++ or the Python grammar is missing.
 
 - `tst_pluginprocess` starts `tests/fixtures/echo_plugin.py` as a real child
   process. It checks that responses reach the right request, that notifications
