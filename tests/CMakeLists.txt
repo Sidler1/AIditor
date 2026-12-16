@@ -15,3 +15,10 @@ aiditor_test(tst_search)
 aiditor_test(tst_findinfiles)
 aiditor_test(tst_settings)
 aiditor_test(bench_editor)
+
+# Python unit tests for the CodeClaude plugin (stdlib unittest, fake claude).
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME tst_codeclaude
+             COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/test_codeclaude.py)
+endif()
