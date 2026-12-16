@@ -4,6 +4,12 @@
 
 #include <QJsonDocument>
 
+#include <utility>
+
+namespace {
+constexpr int kMaxOversizedLines = 3; // in a row
+}
+
 PluginProcess::PluginProcess(const PluginManifest &manifest, QObject *parent)
     : QObject(parent)
     , m_manifest(manifest)
@@ -38,6 +44,8 @@ void PluginProcess::start()
         return;
     m_stopNotified = false;
     m_buffer.clear();
+    m_discarding = false;
+    m_oversizedLines = 0;
     const QStringList argv = m_launchCommand.isEmpty() ? m_manifest.command : m_launchCommand;
     QProcessEnvironment env = PluginSandbox::environment();
     if (!m_projectRoot.isEmpty())
@@ -98,14 +106,39 @@ void PluginProcess::writeMessage(QJsonObject message)
 
 void PluginProcess::onReadyRead()
 {
-    m_buffer.append(m_process.readAllStandardOutput());
-    qsizetype newline;
-    while ((newline = m_buffer.indexOf('\n')) >= 0) {
-        const QByteArray line = m_buffer.left(newline).trimmed();
-        m_buffer.remove(0, newline + 1);
-        if (!line.isEmpty())
+    // A handler may wait for the process and end up here again, so the state
+    // stays in members. The buffer never gets longer than one allowed line.
+    while (m_oversizedLines < kMaxOversizedLines && m_process.bytesAvailable() > 0) {
+        m_buffer.append(m_process.read(m_maxLineLength - m_buffer.size()));
+        qsizetype newline;
+        while ((newline = m_buffer.indexOf('\n')) >= 0) {
+            const QByteArray line = m_buffer.left(newline).trimmed();
+            m_buffer.remove(0, newline + 1);
+            if (std::exchange(m_discarding, false) || line.isEmpty())
+                continue;
+            m_oversizedLines = 0;
             handleLine(line);
+        }
+        if (m_discarding)
+            m_buffer.clear();
+        else if (m_buffer.size() >= m_maxLineLength)
+            dropOversizedLine();
     }
+}
+
+void PluginProcess::dropOversizedLine()
+{
+    qWarning("[plugin %s] dropped a line of more than %lld bytes", qPrintable(m_manifest.id),
+             static_cast<long long>(m_maxLineLength));
+    m_buffer.clear();
+    m_discarding = true;
+    if (++m_oversizedLines < kMaxOversizedLines)
+        return;
+    qWarning("[plugin %s] stopped after %d oversized lines in a row", qPrintable(m_manifest.id),
+             m_oversizedLines);
+    // Not stop(): it waits, and the plugin could go on writing meanwhile.
+    m_process.closeReadChannel(QProcess::StandardOutput);
+    m_process.kill();
 }
 
 void PluginProcess::handleLine(const QByteArray &line)

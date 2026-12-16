@@ -37,7 +37,7 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 | `bench_editor` | `tests/bench_editor.cpp` | Time limits for search, typing, bracket matching, syntax colors and diagnostics in a 200,000-line file, without an assistant ([limits](features/ai-actions.md#guardrails)) |
 | `tst_treesitter` | `tests/tst_treesitter.cpp` | The [syntax layer](features/syntax.md): highlighting, functions and classes, parsing after a change and on a worker thread |
 | `tst_editorsyntax` | `tests/tst_editorsyntax.cpp` | [Colors in the editor](features/syntax.md#colors-in-the-editor): before and after a parse, after changes, only in visible lines, and without a grammar |
-| `tst_pluginprocess` | `tests/tst_pluginprocess.cpp` | JSON-RPC between the host and a plugin process |
+| `tst_pluginprocess` | `tests/tst_pluginprocess.cpp` | JSON-RPC between the host and a plugin process, and the limit for a line |
 | `tst_lspclient` | `tests/tst_lspclient.cpp` | The [client for language servers](features/lsp.md): message framing, requests, diagnostics, sandbox arguments and servers that fail |
 | `tst_codemarks` | `tests/tst_codemarks.cpp` | [Language features](features/lsp.md) without a server: UTF-16 positions, problems that move with the text, tooltips, and the choice of a server |
 | `tst_languagefeatures` | `tests/tst_languagefeatures.cpp` | [Language features](features/lsp.md) in the main window: problems, hover, definition, references, late answers, and the editor without a server or with a failed one |
@@ -73,7 +73,9 @@ skipped if the C++ or the Python grammar is missing.
 - `tst_pluginprocess` starts `tests/fixtures/echo_plugin.py` as a real child
   process. It checks that responses reach the right request, that notifications
   arrive, that open requests fail when the plugin exits, and that incomplete
-  lines are buffered, also when one line comes in many pieces.
+  lines are buffered, also when one line comes in many pieces. With a lowered limit
+  it checks that oversized lines are dropped without filling the buffer, and that
+  three in a row stop the plugin.
 - `tst_lspclient` starts `tests/fixtures/fake_lsp_server.py`, a small language
   server that can also crash, stay silent or stop reading. It runs the server
   without `bwrap`. The sandbox test only checks the arguments for `bwrap`.

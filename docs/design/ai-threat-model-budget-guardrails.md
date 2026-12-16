@@ -627,4 +627,4 @@ The column "Build this" applies until somebody decides otherwise.
 | §4.3 contract test | **Built** as `tst_aipackage`, with `codeclaude` and a small test plugin. No second real vendor yet. |
 | §4.4 network per host | The manifest and the dialog name the hosts. **Nothing enforces them,** there is no proxy. |
 | §4.5 other systems | Not built. Without `bwrap` an assistant plugin starts on every system, and the dialog for its rights warns; its memory is Off. |
-| §2.4, X-H1 | Not built: no limit for the length of a line from a plugin |
+| §2.4, X-H1; §5, line limit; §6.2, case 14 | **Built** with other values: a line over 16 MiB is dropped, and three in a row stop the plugin, see [limits](../features/plugins.md#limits). The rendering limit is not built. |

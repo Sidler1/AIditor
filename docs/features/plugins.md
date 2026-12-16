@@ -173,6 +173,7 @@ mode Auto, or `duplicate` for a note that exists already.
 
 | What | Limit |
 |---|---|
+| Line from the plugin | 16 MiB with its newline. A longer one is dropped with a warning in the log. After three in a row the plugin is stopped. |
 | Tool calls in a run | 100 |
 | Arguments of a call | 256 KiB |
 | `read_file` | 2,000 lines and 64 KiB per call, files up to 8 MiB. A cut answer names the line to go on with. |
@@ -181,8 +182,11 @@ mode Auto, or `duplicate` for a note that exists already.
 | Text and reason of a note | 600 and 200 characters |
 | `call`, `glob` and the `id` of a note | 200 characters |
 
-There is no limit for `editor.insert`, `ui.message`, the length of a message or
-the number of requests outside of a run.
+A dropped line gets no error: a request in it is not answered, and an answer in it
+does not arrive.
+
+There is no further limit for `editor.insert` and `ui.message`, and none for the number
+of requests outside of a run.
 
 ## Paths
 
@@ -242,7 +246,7 @@ cmake --build build && ctest --test-dir build
 | `tst_pathconfinement` | Links, `..`, absolute paths and other ways out of the project |
 | `tst_pluginhost` | Tools, errors, limits, runs and the dialog for rights |
 | `tst_editapproval`, `tst_diffpreview` | Approval of suggested changes |
-| `tst_pluginprocess` | The JSON-RPC connection |
+| `tst_pluginprocess` | The JSON-RPC connection and the limit for a line |
 | `tst_aipackage` | `assistant.run` from the panel to two transports and back |
 | `tst_memorymodes` | Memory tools in each mode, and what the sandbox hides |
 
