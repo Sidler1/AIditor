@@ -18,6 +18,23 @@ To run one test and see its output:
 ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 ```
 
+## CI
+
+`.github/workflows/ci.yml` runs on every push and pull request, on Ubuntu 26.04. Ubuntu 24.04 has
+only Qt 6.4. The workflow installs the packages, configures and builds as above, and then runs:
+
+```sh
+QT_QPA_PLATFORM=offscreen ./build/AIditor --version
+QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+```
+
+- The first command checks that the app starts without a display. It is not a `ctest` test.
+- The second one runs all [registered tests](#registered-tests). `tst_codeclaude`, the Python test
+  of the plugin, is one of them, so it has no step of its own.
+- `libtree-sitter-dev` and `pkg-config` are installed for the tests that need a grammar, and
+  `bubblewrap` for those that use a real sandbox. If the runner does not allow a sandbox, these
+  cases are [skipped](#skipped-cases) and CI still passes.
+
 ## Registered tests
 
 `tests/CMakeLists.txt` registers these tests with `ctest`, `tst_aieval` through
