@@ -37,6 +37,7 @@ struct PackageInput {
     std::optional<QString> instruction;
 
     QString text; // of the open file, with "\n" at line ends
+    QString languageId; // of the open file, an id of LanguageRegistry
     // The selection as indexes in text; both are the cursor if there is none.
     qsizetype selectionStart = 0;
     qsizetype selectionEnd = 0;

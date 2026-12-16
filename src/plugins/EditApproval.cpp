@@ -232,6 +232,15 @@ void EditApproval::propose(const EditProposal &proposal, Answer answer)
         entry.change.pluginId = proposal.pluginId;
         entry.change.affectsTools = affectsTools(proposal.path);
         entry.absolutePath = proposal.absolutePath;
+        if (!known || known->runId != proposal.runId) {
+            std::shared_ptr<Entry> before;
+            if (known) {
+                before = std::make_shared<Entry>(*known);
+                before->before.reset(); // one step back is enough
+            }
+            entry.before = before;
+            entry.runId = proposal.runId;
+        }
         const std::optional<QString> buffer =
             startOver ? m_buffers->bufferText(proposal.absolutePath) : std::nullopt;
 
@@ -355,6 +364,27 @@ void EditApproval::reject(const QString &path)
 {
     enqueue([this, path]() -> Work {
         remove(path);
+        return {};
+    });
+}
+
+void EditApproval::discardRun(const QString &runId)
+{
+    // In the queue, so that suggestions which are still being compared go as well.
+    enqueue([this, runId]() -> Work {
+        bool found = false;
+        for (Entry &entry : m_entries) {
+            if (entry.runId != runId)
+                continue;
+            found = true;
+            if (const std::shared_ptr<const Entry> before = entry.before) {
+                entry = *before;
+                entry.change.revision = ++m_lastRevision;
+            }
+        }
+        m_entries.removeIf([&runId](const Entry &entry) { return entry.runId == runId; });
+        if (found)
+            emit changed();
         return {};
     });
 }

@@ -387,6 +387,8 @@ existing `SyntaxHighlighter` keyed on the fence tag. Streaming appends increment
 the last segment re-renders); autoscroll only when already pinned at bottom; 200-message cap;
 busy state = animated `·/··/···` in the pending message. Input: auto-growing `QPlainTextEdit`
 (1→6 lines), Enter sends / Shift+Enter newline, bottom-aligned icon send button (accent).
+Why a prompt was not sent stands above the input (`#assistantNotice`, 12px `#ffb86c`, gone
+with the next edit), never in a dialog.
 Test hook: `AIDITOR_FAKE_TRANSCRIPT=1` (canned conversation + populated status strip) /
 `=2` (empty state).
 

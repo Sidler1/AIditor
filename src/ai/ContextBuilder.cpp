@@ -565,6 +565,11 @@ ContextBuilder::~ContextBuilder()
     m_pool.waitForDone(); // the worker posts its result to this object
 }
 
+bool ContextBuilder::isUsedBy(const Action &action)
+{
+    return action.context.contains(ContextKind::Surroundings);
+}
+
 QString ContextBuilder::check(const PackageInput &input)
 {
     return planFor(input).problem;

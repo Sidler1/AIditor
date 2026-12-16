@@ -149,6 +149,9 @@ std::expected<RunPackage, QString> EvalRun::package(const EvalCase &evalCase,
         if (!built)
             return std::unexpected(built.error());
         input.builtContext = built->items;
+    } else {
+        input.action.context.removeAll(Action::ContextKind::Surroundings);
+        input.action.context.append(Action::ContextKind::File);
     }
     return PackageBuilder::build(input);
 }

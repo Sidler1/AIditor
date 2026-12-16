@@ -107,7 +107,7 @@ private slots:
             QVERIFY(entry.builtIn);
             ids << entry.action.id;
         }
-        QCOMPARE(ids, QStringList({"chat", "explain", "fix", "tests", "document"}));
+        QCOMPARE(ids, QStringList({"chat", "explain", "fix", "refactor", "tests", "document"}));
 
         const Action fix = actions.action("fix").value();
         QCOMPARE(fix.title, "Fix");
@@ -121,6 +121,16 @@ private slots:
         QCOMPARE(fix.edit, Action::EditRight::File);
         QCOMPARE(fix.memory, Action::MemoryRight::Propose);
         QCOMPARE(fix.menus,
+                 QList({Action::Menu::Editor, Action::Menu::Dock, Action::Menu::Palette}));
+
+        const Action refactor = actions.action("refactor").value();
+        QCOMPARE(refactor.title, "Refactor with AI");
+        QCOMPARE(refactor.needs, Action::Needs::SelectionOrFile);
+        QCOMPARE(refactor.context, QList({Kind::Selection, Kind::Surroundings}));
+        QCOMPARE(refactor.output, Action::OutputKind::Diff);
+        QCOMPARE(refactor.edit, Action::EditRight::File);
+        QCOMPARE(refactor.memory, Action::MemoryRight::Read);
+        QCOMPARE(refactor.menus,
                  QList({Action::Menu::Editor, Action::Menu::Dock, Action::Menu::Palette}));
         QVERIFY(actions.warnings().isEmpty());
     }

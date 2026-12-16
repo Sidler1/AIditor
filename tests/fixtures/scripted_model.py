@@ -1,8 +1,11 @@
-"""Stand-in for an AI model, shared by the transports of tst_aipackage.
+"""Stand-in for an AI model, shared by the transports of the tests.
 
 The task, the last paragraph of the user message, is a script:
   {"calls": [[<tool>, <arguments>], ...]}  calls these tools
-  {"wait": true}                           never answers; the run must be cancelled
+and then, instead of an answer,
+  {"wait": true}                           never ends; the run must be cancelled
+  {"error": <message>}                     fails with this message
+  {"exit": true}                           ends the process (plaintransport only)
 The answer is a JSON text with everything the model got to see.
 """
 import json

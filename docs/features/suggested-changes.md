@@ -38,6 +38,8 @@ The panel warns about files that can change how tools behave, such as
 - For files that may contain secrets, such as `.env`, only a complete new text
   can be suggested. Otherwise the answer would tell the plugin what is in them.
 - Opening another project drops all suggestions.
+- If a run is stopped or fails, what it has suggested and the user has not decided yet is
+  taken back. Suggestions of earlier runs stay.
 
 Accepting single parts of a diff is not possible yet.
 
@@ -51,4 +53,4 @@ Accepting single parts of a diff is not possible yet.
 | `MainWindow` | Implements `EditBuffers`, the way into the editor |
 
 Tests: `tst_editapproval` for the rules, `tst_diffpreview` for the way through
-the window.
+the window, `tst_refactorflow` for a whole run with an assistant.

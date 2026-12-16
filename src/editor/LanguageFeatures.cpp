@@ -235,6 +235,17 @@ bool LanguageFeatures::isAvailable(const EditorWidget *editor) const
     return isServing(m_documents.value(const_cast<EditorWidget *>(editor)).client);
 }
 
+LspClient *LanguageFeatures::clientFor(const QString &path, const QString &text)
+{
+    sendChanges();
+    const QString cleanPath = QDir::cleanPath(path);
+    for (auto it = m_documents.cbegin(); it != m_documents.cend(); ++it) {
+        if (it->path == cleanPath && isServing(it->client) && it.key()->exactText() == text)
+            return it->client;
+    }
+    return nullptr;
+}
+
 void LanguageFeatures::search(Search what, EditorWidget *editor, int offset)
 {
     if (!isAvailable(editor))

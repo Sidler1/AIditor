@@ -1068,6 +1068,12 @@ QFrame#assistantCodeBlock QPlainTextEdit {
     color: #f8f8f2;
 }
 
+/* Why the text in the input was not sent. */
+QLabel#assistantNotice {
+    color: #ffb86c;
+    font-size: 12px;
+}
+
 /* Auto-growing prompt input: recessed like every other field, 6px radius. */
 QPlainTextEdit#assistantInput {
     background: #1a1b23;

@@ -9,6 +9,7 @@
 #include "FindInFilesDock.h"
 #include "SettingsDialog.h"
 #include "WelcomeWidget.h"
+#include "ai/ContextBuilder.h"
 #include "ai/MemoryService.h"
 #include "editor/EditorWidget.h"
 #include "editor/Language.h"
@@ -142,6 +143,7 @@ MainWindow::MainWindow(QWidget *parent)
     , m_fileTree(new FileTreeDock(this))
     , m_pluginHost(new PluginHost(this, this))
     , m_actionCommands(new ActionCommands(this))
+    , m_contextBuilder(new ContextBuilder(this))
     , m_assistant(nullptr)
     , m_editApproval(new EditApproval(this, this))
     , m_languageFeatures(new LanguageFeatures(this))
@@ -501,6 +503,12 @@ MainWindow::MainWindow(QWidget *parent)
         const std::optional<Action> chat = m_actionCommands->action(QStringLiteral("chat"));
         return chat ? std::optional(packageInput(*chat, text)) : std::nullopt;
     });
+    m_assistant->setContextSource(
+        [this](const PackageInput &input, const ContextBuilder::Handler &handler) {
+            LspClient *server = m_languageFeatures->clientFor(input.context.filePath, input.text);
+            m_contextBuilder->request(input, input.languageId, server, handler);
+        });
+    connect(m_assistant, &AssistantDock::runDiscarded, m_editApproval, &EditApproval::discardRun);
     connect(m_actionCommands, &ActionCommands::message, this, &MainWindow::showMessage);
     connect(m_pluginHost, &PluginHost::pluginStarted, this, &MainWindow::updateAiAvailability);
     connect(m_pluginHost, &PluginHost::pluginStopped, this, &MainWindow::updateAiAvailability);
@@ -980,6 +988,7 @@ PackageInput MainWindow::packageInput(const Action &action, const QString &input
     if (const EditorWidget *editor = currentEditor()) {
         const QTextCursor cursor = editor->textCursor();
         result.text = editor->exactText(); // proposed edits must match it
+        result.languageId = editor->language()->id;
         result.selectionStart = cursor.selectionStart();
         result.selectionEnd = cursor.selectionEnd();
     }
