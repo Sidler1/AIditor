@@ -1,6 +1,5 @@
 #include "PackageBuilder.h"
 
-#include <QJsonArray>
 #include <QJsonDocument>
 #include <QRandomGenerator>
 #include <QRegularExpression>
@@ -109,7 +108,7 @@ EffectiveRights effectiveRights(const PackageInput &input)
     return result;
 }
 
-QString systemText(const EffectiveRights &rights, bool withNotes)
+QString systemText(const EffectiveRights &rights, bool withNotes, bool withHunks)
 {
     QStringList paragraphs{
         QStringLiteral("You are the assistant in the code editor AIditor."),
@@ -126,6 +125,12 @@ QString systemText(const EffectiveRights &rights, bool withNotes)
         paragraphs << QStringLiteral(
             "Notes can be outdated. If a note contradicts the code, trust the code.");
     }
+    if (withHunks) {
+        paragraphs << QStringLiteral(
+            "Files are shown in part: a line such as \"@@ -12,8 +12,8 @@\" stands above lines "
+            "12 to 19 of the file, which follow unchanged. Lines of the selection are not "
+            "repeated there.");
+    }
     if (rights.edit == EditRight::None) {
         paragraphs << QStringLiteral("You cannot change files in this task.");
     } else {
@@ -133,6 +138,10 @@ QString systemText(const EffectiveRights &rights, bool withNotes)
             "To change a file, call propose_edit. Do not write files in any other way. Your edits "
             "are suggestions: the user reviews them after your answer, so never say that a file "
             "has been changed.");
+        if (withHunks) {
+            paragraphs << QStringLiteral(
+                "Change an existing file with edits. Give content only for a new file.");
+        }
     }
     if (rights.suggestNotes) {
         paragraphs << QStringLiteral(
@@ -257,24 +266,13 @@ QJsonArray contextItems(const PackageInput &input, const QList<ContextKind> &kin
             reduced = kind == ContextKind::File;
         }
 
-        const QString id = QStringLiteral("ctx-%1").arg(items.size() + 1);
-        const QString path = TemplateRenderer::shownPath(input.context);
-        const QString frame =
-            QStringLiteral("<aiditor-context id=\"%1\" kind=\"%2\" path=\"%3\" lines=\"%4-%5\"%6>")
-                .arg(id, name, PackageBuilder::escapeAttribute(path),
-                     QString::number(part.firstLine), QString::number(part.lastLine),
-                     reduced ? QStringLiteral(" reduced=\"true\"") : QString());
-        items.append(
-            QJsonObject{{QStringLiteral("id"), id},
-                        {QStringLiteral("kind"), name},
-                        {QStringLiteral("path"), path},
-                        {QStringLiteral("language"), input.context.language},
-                        {QStringLiteral("lines"), QJsonArray{part.firstLine, part.lastLine}},
-                        {QStringLiteral("reduced"), reduced},
-                        {QStringLiteral("unchanged"), false},
-                        {QStringLiteral("text"), frame + QLatin1Char('\n') +
-                                                     PackageBuilder::escapeText(part.text) +
-                                                     QLatin1String("\n</aiditor-context>")}});
+        items.append(PackageBuilder::contextItem({.number = int(items.size()) + 1,
+                                                  .kind = name,
+                                                  .firstLine = part.firstLine,
+                                                  .lastLine = part.lastLine,
+                                                  .reduced = reduced,
+                                                  .text = part.text},
+                                                 input.context));
     }
     return items;
 }
@@ -309,16 +307,11 @@ QJsonArray offeredTools(const EffectiveRights &rights, const QStringList &memory
 // Why this cannot be sent; empty if it can.
 QString problemOf(const PackageInput &input, const QString &task)
 {
-    const Action &action = input.action;
-    const TemplateContext &context = input.context;
-    if (!action.needsMet(context.hasFile, context.hasSelection)) {
-        return action.needs == Action::Needs::Selection
-                   ? QStringLiteral("\"%1\" needs selected text.").arg(action.title)
-                   : QStringLiteral("\"%1\" needs an open file.").arg(action.title);
-    }
+    if (const QString problem = PackageBuilder::unmetNeed(input); !problem.isEmpty())
+        return problem;
     if (task.trimmed().isEmpty())
         return QStringLiteral("The request is empty.");
-    if (const qsizetype size = utf8Size(context.input); size > kMaxInput)
+    if (const qsizetype size = utf8Size(input.context.input); size > kMaxInput)
         return tooLarge(QStringLiteral("The request"), size, kMaxInput);
     if (const qsizetype size = utf8Size(task); size > kMaxInstruction)
         return tooLarge(QStringLiteral("The request"), size, kMaxInstruction);
@@ -361,6 +354,10 @@ std::expected<RunPackage, QString> PackageBuilder::build(const PackageInput &inp
     const QList<PackageNote> notes = rights.notes ? input.notes : QList<PackageNote>();
     const QJsonArray tools = offeredTools(rights, input.memoryScopes);
 
+    const bool withHunks = input.builtContext && !input.builtContext->isEmpty();
+    const QJsonArray context =
+        input.builtContext ? *input.builtContext : contextItems(input, rendered.context);
+
     RunPackage package;
     package.run = input.run;
     for (const QJsonValue &tool : tools)
@@ -377,13 +374,13 @@ std::expected<RunPackage, QString> PackageBuilder::build(const PackageInput &inp
         {QStringLiteral("action"), QJsonObject{{QStringLiteral("id"), input.action.id},
                                                {QStringLiteral("title"), input.action.title}}},
         {QStringLiteral("instruction"),
-         QJsonObject{{QStringLiteral("system"), systemText(rights, !notes.isEmpty())},
+         QJsonObject{{QStringLiteral("system"), systemText(rights, !notes.isEmpty(), withHunks)},
                      {QStringLiteral("task"), task}}},
         {QStringLiteral("memory"),
          QJsonObject{{QStringLiteral("included"), !notes.isEmpty()},
                      {QStringLiteral("omitted"), rights.notes ? input.omittedNotes : 0},
                      {QStringLiteral("text"), memoryText(notes)}}},
-        {QStringLiteral("context"), contextItems(input, rendered.context)},
+        {QStringLiteral("context"), context},
         {QStringLiteral("tools"), tools},
         {QStringLiteral("output"), QJsonObject{{QStringLiteral("kind"), output}}},
         {QStringLiteral("limits"),
@@ -391,6 +388,36 @@ std::expected<RunPackage, QString> PackageBuilder::build(const PackageInput &inp
     if (!input.model.isEmpty())
         package.params.insert(QStringLiteral("model"), input.model);
     return package;
+}
+
+QString PackageBuilder::unmetNeed(const PackageInput &input)
+{
+    const Action &action = input.action;
+    if (action.needsMet(input.context.hasFile, input.context.hasSelection))
+        return {};
+    return action.needs == Action::Needs::Selection
+               ? QStringLiteral("\"%1\" needs selected text.").arg(action.title)
+               : QStringLiteral("\"%1\" needs an open file.").arg(action.title);
+}
+
+QJsonObject PackageBuilder::contextItem(const ContextPart &part, const TemplateContext &context)
+{
+    const QString id = QStringLiteral("ctx-%1").arg(part.number);
+    const QString path = TemplateRenderer::shownPath(context);
+    const QString frame =
+        QStringLiteral("<aiditor-context id=\"%1\" kind=\"%2\" path=\"%3\" lines=\"%4-%5\"%6>")
+            .arg(id, part.kind, escapeAttribute(path), QString::number(part.firstLine),
+                 QString::number(part.lastLine),
+                 part.reduced ? QStringLiteral(" reduced=\"true\"") : QString());
+    return {{QStringLiteral("id"), id},
+            {QStringLiteral("kind"), part.kind},
+            {QStringLiteral("path"), path},
+            {QStringLiteral("language"), context.language},
+            {QStringLiteral("lines"), QJsonArray{part.firstLine, part.lastLine}},
+            {QStringLiteral("reduced"), part.reduced},
+            {QStringLiteral("unchanged"), false},
+            {QStringLiteral("text"), frame + QLatin1Char('\n') + escapeText(part.text) +
+                                         QLatin1String("\n</aiditor-context>")}};
 }
 
 QString PackageBuilder::newId(QLatin1Char prefix)

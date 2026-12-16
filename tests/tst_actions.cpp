@@ -115,6 +115,7 @@ private slots:
         QCOMPARE(fix.inputMode, Action::InputMode::Optional);
         QCOMPARE(fix.inputLabel, "What is wrong?");
         QCOMPARE(fix.context, QList({Kind::Selection, Kind::File}));
+        QCOMPARE(fix.contextTokens, 6000);
         QCOMPARE(fix.output, Action::OutputKind::Diff);
         QCOMPARE(fix.read, Action::ReadRight::Project);
         QCOMPARE(fix.edit, Action::EditRight::File);
@@ -290,6 +291,9 @@ private slots:
         row("rights no object", R"({"rights": true})", "rights");
         row("order too large", R"({"order": 10000})", "order");
         row("order no integer", R"({"order": 1.5})", "order");
+        row("context budget too small", R"({"contextTokens": 199})", "contextTokens");
+        row("context budget too large", R"({"contextTokens": 100001})", "contextTokens");
+        row("context budget no integer", R"({"contextTokens": "4000"})", "contextTokens");
         row("enabled no boolean", R"({"enabled": "yes"})", "enabled");
         row("text with edits",
             R"({"rights": {"read": "project", "edit": "file", "memory": "read"}})", "rights.edit");
@@ -319,6 +323,17 @@ private slots:
         ActionRegistry actions = registry();
         QCOMPARE(fieldsOf(actions.setFields(ActionLayer::Global, id, fields)), QStringList(field));
         QVERIFY(!QFile::exists(globalFile()));
+    }
+
+    void contextBudgetIsActionData()
+    {
+        ActionRegistry actions = registry();
+        QVERIFY(actions.setFields(ActionLayer::Global, "review", object(kReview)).isEmpty());
+        QCOMPARE(actions.action("review")->contextTokens, 4000); // the default
+        QVERIFY(
+            actions.setFields(ActionLayer::Project, "fix", {{"contextTokens", 1500}}).isEmpty());
+        QCOMPARE(registry().action("fix")->contextTokens, 1500);
+        QCOMPARE(ActionRegistry({}, m_config->path()).action("fix")->contextTokens, 6000);
     }
 
     void templateLimitIsInBytes()

@@ -35,6 +35,7 @@ aiditor_test(tst_aipackage)
 target_compile_definitions(tst_aipackage PRIVATE
     AIDITOR_PLUGINS="${CMAKE_CURRENT_SOURCE_DIR}/../plugins"
     AIDITOR_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+aiditor_test(tst_contextbuilder)
 aiditor_test(tst_actionsui)
 target_compile_definitions(tst_actionsui PRIVATE
     AIDITOR_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
@@ -48,6 +49,11 @@ if(Python3_Interpreter_FOUND)
             PYTHON3_EXECUTABLE="${Python3_EXECUTABLE}"
             FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
     endforeach()
+
+    # The other cases of this test need no interpreter.
+    target_compile_definitions(tst_contextbuilder PRIVATE
+        PYTHON3_EXECUTABLE="${Python3_EXECUTABLE}"
+        FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
     add_test(NAME tst_codeclaude
         COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/test_codeclaude.py -v)
