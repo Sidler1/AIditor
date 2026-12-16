@@ -187,8 +187,10 @@ void LspClient::start()
     const QStringList argv = launchCommand(executable);
     m_process->setProcessEnvironment(PluginSandbox::environment());
     m_process->setWorkingDirectory(m_config.projectRoot);
+    QProcess *process = m_process;
     setState(State::Starting);
-    m_process->start(argv.first(), argv.mid(1));
+    if (m_process == process) // else a slot called stop()
+        process->start(argv.first(), argv.mid(1));
 }
 
 QStringList LspClient::launchCommand(const QString &executable) const
@@ -319,8 +321,8 @@ void LspClient::initialize()
         {QStringLiteral("capabilities"), capabilities}};
     sendRequest(
         QStringLiteral("initialize"), params,
-        [this](const LspResult<QJsonValue> &result) {
-            if (m_state != State::Starting)
+        [this, process = m_process](const LspResult<QJsonValue> &result) {
+            if (m_process != process) // ended, and a slot may have started the next one
                 return;
             if (result)
                 onInitialized((*result)[QStringLiteral("capabilities")].toObject());
