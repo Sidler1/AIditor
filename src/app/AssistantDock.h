@@ -22,6 +22,7 @@ class QTimer;
 class QToolButton;
 class QVBoxLayout;
 class AssistantMessageWidget;
+class DockTitleBar;
 class MemoryService;
 class PluginHost;
 class PluginProcess;
@@ -79,6 +80,19 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
+    // Steps of the constructor, in this order.
+    void setupBusyTimer();
+    DockTitleBar *createTitleBar();
+    void setupButtons(); // Send and Stop
+    void setupTranscript();
+    void fillTitleBar(DockTitleBar *titleBar); // "New conversation" and the plugin selector
+    void setupEmptyState();
+    void setupInput();
+    void setupStatusStrip();
+    void setupNotices(); // the notice and the memory link above the input
+    void createLayout();
+    void connectSignals();
+
     void onPluginStarted(PluginProcess *plugin);
     void refreshPlugins();
     void sendPrompt();
