@@ -42,12 +42,14 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 | `tst_languagefeatures` | `tests/tst_languagefeatures.cpp` | [Language features](features/lsp.md) in the main window: problems, hover, definition, references, late answers, and the editor without a server or with a failed one |
 | `tst_structuredcontext` | `tests/tst_structuredcontext.cpp` | The [structured context](features/structured-context.md): all parts together, and what is left without a server or a grammar |
 | `tst_actions` | `tests/tst_actions.cpp` | [AI actions](features/ai-actions.md): layers, reset, checks, preview, export and import |
+| `tst_actionsui` | `tests/tst_actionsui.cpp` | [AI actions](features/ai-actions.md) in the window: entries of the context menu and the command palette, settings page, import dialog |
 | `tst_codeclaude` | `tests/test_codeclaude.py` | Prompt, model alias and usage helpers, cancel and session handling of the codeclaude plugin |
 
 `tst_pluginprocess`, `tst_lspclient`, `tst_languagefeatures`, `tst_structuredcontext` and
 `tst_codeclaude` need Python 3. If CMake finds no
-interpreter, it prints a warning and does not register them. `tst_pluginhost`
-is always registered, but skips itself if there is no `python3` in the `PATH`.
+interpreter, it prints a warning and does not register them. `tst_pluginhost` and
+`tst_actionsui` are always registered, but skip themselves if there is no `python3` in the
+`PATH`.
 Without tree-sitter grammars, `tst_treesitter` only checks that the syntax layer
 returns nothing, `tst_editorsyntax` that the regex rules stay in use, and
 `tst_structuredcontext` that the parts from the server are still there.
@@ -70,6 +72,8 @@ returns nothing, `tst_editorsyntax` that the regex rules stay in use, and
 - `tst_editapproval` uses a stand-in for the editor. `tst_diffpreview` uses the
   real main window and clicks the buttons of the panel. Neither starts a plugin.
   See [suggested changes](features/suggested-changes.md).
+- `tst_actionsui` uses the real main window and settings dialog, and starts
+  `tests/fixtures/hostapi` as the assistant, without `bwrap`.
 - `tst_codeclaude` is a Python `unittest` file for `plugins/codeclaude/main.py`.
   It covers `build_prompt`, `alias_for` and `handle_result_event`. It also checks
   that `assistant.cancel` stops the running process and answers the open

@@ -94,6 +94,12 @@ qt_add_library(aiditor_lib STATIC
     src/syntax/SyntaxService.h
     src/syntax/SyntaxTree.cpp
     src/syntax/SyntaxTree.h
+    src/ui/ActionCommands.cpp
+    src/ui/ActionCommands.h
+    src/ui/ActionImportDialog.cpp
+    src/ui/ActionImportDialog.h
+    src/ui/ActionsPage.cpp
+    src/ui/ActionsPage.h
     src/ui/DiffPreview.cpp
     src/ui/DiffPreview.h
     src/ui/LocationsPanel.cpp

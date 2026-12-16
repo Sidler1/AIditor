@@ -1423,6 +1423,81 @@ QLabel#pluginRowMeta {
     font-size: 12px;
 }
 
+/* Settings → AI actions: the instruction is a recessed field, its preview sits
+ * on the same surface without the states of a field. */
+QPlainTextEdit#actionField_template,
+QPlainTextEdit#actionPreview {
+    background: #1a1b23;
+    color: #e8e8e2;
+    border: 1px solid #2b2d3a;
+    border-radius: 5px;
+    padding: 2px 4px;
+}
+
+QPlainTextEdit#actionPreview {
+    border-color: #2f3142;
+    color: #9a9db2;
+}
+
+QPlainTextEdit#actionField_template:hover {
+    border-color: #44475a;
+}
+
+QPlainTextEdit#actionField_template:focus {
+    border-color: #bd93f9;
+}
+
+QPlainTextEdit#actionField_template[invalid="true"],
+QLineEdit[invalid="true"],
+QComboBox[invalid="true"],
+QSpinBox[invalid="true"] {
+    border-color: #ff5555;
+}
+
+/* Where a value comes from (disabled), or the way back to it (a link). */
+QPushButton#actionOrigin {
+    background: transparent;
+    border: 1px solid transparent;
+    color: #8be9fd;
+    font-size: 12px;
+    padding: 4px 4px;
+    text-align: left;
+}
+
+QPushButton#actionOrigin:hover {
+    text-decoration: underline;
+}
+
+QPushButton#actionOrigin:focus {
+    border-color: #bd93f9;
+}
+
+QPushButton#actionOrigin:disabled {
+    background: transparent;
+    border-color: transparent;
+    color: #6272a4;
+}
+
+QLabel#actionProblem {
+    color: #ff5555;
+    font-size: 12px;
+}
+
+QLabel#actionNote {
+    color: #9a9db2;
+    font-size: 12px;
+}
+
+QLabel#actionNote[warning="true"] {
+    color: #ffb86c;
+}
+
+QLabel#actionImportTitle {
+    color: #e8e8e2;
+    font-size: 13px;
+    font-weight: 600;
+}
+
 QFrame#settingsFooter {
     border-top: 1px solid #2f3142; /* unified section hairline */
 }

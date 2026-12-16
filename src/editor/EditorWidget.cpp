@@ -7,6 +7,7 @@
 #include "TextPositions.h"
 #include "syntax/SyntaxService.h"
 
+#include <QContextMenuEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
@@ -14,6 +15,7 @@
 #include <QGuiApplication>
 #include <QHelpEvent>
 #include <QKeyEvent>
+#include <QMenu>
 #include <QMimeData>
 #include <QPainter>
 #include <QWheelEvent>
@@ -920,6 +922,16 @@ bool EditorWidget::viewportEvent(QEvent *event)
         break;
     }
     return QPlainTextEdit::viewportEvent(event);
+}
+
+void EditorWidget::contextMenuEvent(QContextMenuEvent *event)
+{
+    QMenu *menu = createStandardContextMenu(event->pos());
+    if (!menu)
+        return;
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    emit contextMenuRequested(menu);
+    menu->popup(event->globalPos());
 }
 
 void EditorWidget::showHover(int offset, const LspHover &hover)

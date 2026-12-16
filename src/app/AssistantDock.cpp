@@ -697,6 +697,17 @@ void AssistantDock::refreshPlugins()
     m_emptyAction->setVisible(!any);
 }
 
+void AssistantDock::setPrompt(const QString &text)
+{
+    QTextCursor cursor(m_input->document());
+    cursor.select(QTextCursor::Document);
+    cursor.insertText(text); // one undo step, so that a draft is not lost
+    m_input->setTextCursor(cursor);
+    show();
+    raise();
+    m_input->setFocus();
+}
+
 void AssistantDock::sendPrompt()
 {
     if (m_busy)

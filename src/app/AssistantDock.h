@@ -30,6 +30,9 @@ class AssistantDock : public QDockWidget {
 public:
     explicit AssistantDock(PluginHost *host, QWidget *parent = nullptr);
 
+    // Shows the dock with this text in the input, ready to be changed and sent.
+    void setPrompt(const QString &text);
+
 signals:
     // Empty-state "Enable an assistant plugin" link: the window owns the
     // Plugins menu, so it pops it up.

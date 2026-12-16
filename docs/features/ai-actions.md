@@ -3,7 +3,7 @@
 An action is one thing to ask the assistant for, such as "Explain" or "Fix". It is
 plain data: a template for the instruction, what it needs, the form of the answer and
 its rights. The classes in `src/ai/` load, change and render actions. They have no user
-interface, start no plugin and need only Qt Core. Nothing in the app uses them yet.
+interface, start no plugin and need only Qt Core. The user interface is in `src/ui/`.
 
 The [design](../design/ai-actions-and-memory.md#2-a-actions) defines all fields, limits
 and rules.
@@ -14,6 +14,48 @@ and rules.
 | `TemplateStore` | The files with the user's changes |
 | `ActionRegistry` | All actions as they apply in a project; change, reset, export, import |
 | `TemplateRenderer` | Replaces the placeholders, for a run and for the preview |
+| `ActionCommands` | The entries in the context menu and the command palette |
+| `ActionsPage` | The settings page |
+| `ActionImportDialog` | Shows the actions of a foreign file, to choose from |
+
+## Menu and command palette
+
+- The context menu of the editor has the submenu "Assistant", and the command palette has
+  entries such as "Assistant: Explain". Both are made from the registry each time they open.
+  No entry is written in the code.
+- `menus` decides where an action appears and `order` at which place. An action whose `needs`
+  are not met is gray in the menu and left out of the palette.
+- The entries exist only while a plugin with the capability `assistant` runs. The files are
+  read when the first one starts, on another thread, and again after the settings were open
+  or another folder was opened.
+- An entry puts the finished instruction into the input of the assistant panel. The user can
+  change it and sends it. Undo brings a draft back. An action with a required input asks for
+  it first.
+
+## Settings page
+
+Settings → AI actions edits the actions for all projects or for the open one.
+
+- Edits are saved with OK or Apply. Both refuse an action that is not valid and show it.
+  New, duplicate, delete, reset and import are saved at once.
+- Next to each field stands where its value comes from, or "Reset" if this layer changes it.
+  "Reset action" resets one action, "Reset all…" all built-in ones.
+- The preview shows the instruction with the open editor or with sample data, marks inserted
+  values, and marks unknown placeholders in the template.
+- If the default of a changed action is new, the page offers "Keep mine" and "Use the default".
+- Export writes the selected action or all changed and custom ones. Import first shows every
+  action of the file with its full template, its rights and any hidden characters. Nothing is
+  chosen at the start.
+- All files are read and written on another thread.
+
+## Not built yet
+
+- `context`, `output` and `rights` are stored, and the page shows the rights. Nothing
+  enforces them, and "(context ctx-2)" in an instruction names no attached data yet: the
+  plugin gets the prompt as if the user had typed it.
+- The assistant panel does not offer the actions with `/`. The page leaves `dock` in `menus`
+  as it is.
+- A comparison of an old and a new default, and a view of everything that is sent.
 
 ## Layers
 
@@ -62,4 +104,4 @@ An import has two steps, so that the user can see everything before it is saved:
    also as a built-in action, it is skipped unless the choice is to replace it or to
    import it as a copy.
 
-`tst_actions` tests all of this, see [testing](../testing.md).
+`tst_actions` tests these classes and `tst_actionsui` the user interface, see [testing](../testing.md).

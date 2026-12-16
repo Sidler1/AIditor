@@ -4,6 +4,7 @@
 #include <QMainWindow>
 #include <QPointer>
 
+#include "ai/TemplateRenderer.h"
 #include "plugins/EditApproval.h"
 #include "plugins/HostServices.h"
 
@@ -17,6 +18,7 @@ class QStackedWidget;
 class QTabBar;
 class QTabWidget;
 class QToolButton;
+class ActionCommands;
 class AssistantDock;
 class CommandPalette;
 class DiffPreview;
@@ -118,6 +120,12 @@ private:
     void setProjectRoot(const QString &root);
     // Shows a place a language server has named, in its tab or a new one.
     void openLocation(const LspLocation &location);
+    void showCommandPalette();
+    // What the placeholders of an AI action refer to now.
+    TemplateContext templateContext() const;
+    // Puts the instruction of an AI action into the assistant's input. The user sends it.
+    void startAiAction(const Action &action);
+    void updateAiAvailability();
     void updateCodeActions();
     void saveSession();
     void recordRecent(const QString &key, const QString &path);
@@ -176,6 +184,7 @@ private:
     FindInFilesDock *m_findInFiles = nullptr;
     CommandPalette *m_commandPalette = nullptr;
     PluginHost *m_pluginHost;
+    ActionCommands *m_actionCommands;
     AssistantDock *m_assistant;
     EditApproval *m_editApproval; // suggested changes waiting for the user
     DiffPreview *m_diffPreview = nullptr;
