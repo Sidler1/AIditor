@@ -808,7 +808,7 @@ content on disk beyond the vendor's own session, or ask the user questions. If i
   "command": ["python3", "main.py"],
   "capabilities": ["assistant"],
   "permissions": ["assistant.context", "assistant.edit", "assistant.memory"],
-  "network": true,
+  "network": { "hosts": ["api.anthropic.com"] },
   "paths": ["~/.local/bin:ro", "~/.local/share/claude:ro"],
   "assistant": {
     "protocol": 1,
@@ -1117,7 +1117,7 @@ knowledge and need a look at their documentation when such a plugin is written.
 | R3 no write access to the user-wide agent configuration | **Prerequisite** for `codeclaude` on protocol 1 | question 6 |
 | R4 ask once per project | **Prerequisite**. This design only needs one function, `isTrusted(root)`. Until it exists, project memory stays Off. | §3.5 |
 | R5 resolved paths | Covered for tools and edits | §2.9 |
-| R6 network per host | Not covered, later | – |
+| R6 network per host | Covered by the [guardrails design](ai-threat-model-budget-guardrails.md), built as its section 8 says | §4.4 there |
 | R7, R10 rule files | Rule files are not part of this design; R10 is applied to action and memory files | §2.1, §3.2 |
 | R8 hidden characters | Covered | §3.7 |
 | R9 rules grant no rights | Covered for actions and memory | §2.2 |
