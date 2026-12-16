@@ -110,6 +110,7 @@ private slots:
     void editIsOnlyProposed_data();
     void editIsOnlyProposed();
     void editNeedsReviewer();
+    void reviewerMayAnswerLater();
     void editLimitsPerRun();
 
     void memoryReachesCore_data();
@@ -614,6 +615,33 @@ void TstPluginHost::editNeedsReviewer()
     QVERIFY(!okOf(reply));
     QCOMPARE(codeOf(reply), QStringLiteral("not_allowed"));
     QCOMPARE(contentOf(QStringLiteral("main.cpp")), "int main()\n{\n    return 0;\n}\n");
+}
+
+void TstPluginHost::reviewerMayAnswerLater()
+{
+    PluginHost::EditAnswer answer;
+    connect(m_host.get(), &PluginHost::editProposed, this,
+            [this, &answer] { answer = m_host->takeEditAnswer(); });
+    const QJsonObject edit{{"path", "main.cpp"}, {"content", "new"}};
+    const Reply reply = sendParams(callParams(QStringLiteral("propose_edit"), edit));
+    QTRY_VERIFY(answer);
+    // A later call is answered first, so the open one was not just slow.
+    QVERIFY(okOf(call(QStringLiteral("read_file"), {{"path", "main.cpp"}})));
+    QVERIFY(reply->isEmpty());
+
+    answer(ToolResult::error(QStringLiteral("edit_no_match"), QStringLiteral("Not there.")));
+    QCOMPARE(codeOf(wait(reply)), QStringLiteral("edit_no_match"));
+    QCOMPARE(textOf(*reply), QStringLiteral("Not there."));
+
+    // Without a proposal there is nothing to answer, and after the end of the
+    // run the answer has no effect.
+    QVERIFY(!m_host->takeEditAnswer());
+    const Reply late = sendParams(callParams(QStringLiteral("propose_edit"), edit));
+    answer = {};
+    QTRY_VERIFY(answer);
+    m_host->endRun(kRun);
+    answer(ToolResult::suggested(QStringLiteral("main.cpp")));
+    QCOMPARE(rpcErrorOf(wait(late)), -32010);
 }
 
 void TstPluginHost::editLimitsPerRun()

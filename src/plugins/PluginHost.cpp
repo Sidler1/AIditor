@@ -332,12 +332,18 @@ void PluginHost::handleToolCall(PluginProcess *plugin, const QJsonValue &id,
 void PluginHost::finishToolCall(const QString &runId, const QString &callId,
                                 const ToolOutcome &outcome)
 {
-    ToolResult result = outcome.result;
+    std::optional<ToolResult> result = outcome.result;
     if (outcome.edit)
-        result = deliverEdit(runId, *outcome.edit);
+        result = deliverEdit(runId, callId, *outcome.edit);
     else if (outcome.memory)
         result = deliverMemory(runId, *outcome.memory);
+    if (result)
+        answerToolCall(runId, callId, *result);
+}
 
+void PluginHost::answerToolCall(const QString &runId, const QString &callId,
+                                const ToolResult &result)
+{
     // The receiver may have ended the run, which has answered the call already.
     const auto run = m_runs.find(runId);
     if (run == m_runs.end())
@@ -352,7 +358,8 @@ void PluginHost::finishToolCall(const QString &runId, const QString &callId,
     }
 }
 
-ToolResult PluginHost::deliverEdit(const QString &runId, EditProposal proposal)
+std::optional<ToolResult> PluginHost::deliverEdit(const QString &runId, const QString &callId,
+                                                  EditProposal proposal)
 {
     static const QMetaMethod signal = QMetaMethod::fromSignal(&PluginHost::editProposed);
     if (!isSignalConnected(signal)) {
@@ -376,10 +383,14 @@ ToolResult PluginHost::deliverEdit(const QString &runId, EditProposal proposal)
 
     proposal.pluginId = run.pluginId;
     proposal.runId = runId;
+    m_editAnswer = [this, runId, callId, ended = run.ended](const ToolResult &result) {
+        if (!*ended) // also true once this object is gone
+            answerToolCall(runId, callId, result);
+    };
     emit editProposed(proposal);
-    return ToolResult::success(
-        QStringLiteral("suggested"),
-        QStringLiteral("Suggested. The user will review the change to %1.").arg(proposal.path));
+    if (!std::exchange(m_editAnswer, {}))
+        return std::nullopt;
+    return ToolResult::suggested(proposal.path);
 }
 
 ToolResult PluginHost::deliverMemory(const QString &runId, MemoryProposal proposal)

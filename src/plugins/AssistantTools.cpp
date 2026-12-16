@@ -87,6 +87,12 @@ bool isSecretFile(const QString &name)
            name.endsWith(QLatin1StringView(".key"), Qt::CaseInsensitive);
 }
 
+bool isSecretPath(const QStringList &components)
+{
+    return std::any_of(components.cbegin(), components.cend(), isSecretFolder) ||
+           (!components.isEmpty() && isSecretFile(components.last()));
+}
+
 struct ProjectPath {
     QString absolute; // canonical
     QString relative; // to the canonical root; empty for the root itself
@@ -309,6 +315,25 @@ std::optional<qint64> lineArgument(const QJsonObject &arguments, const QString &
     return line >= 1 ? std::optional(line) : std::nullopt;
 }
 
+// Same rules as EditorWidget::decodeDiskContent, so that the model sees the
+// text its edits will be compared with.
+std::expected<QString, ToolResult> decodeText(const QByteArray &bytes, const QString &path)
+{
+    QByteArrayView encoded = bytes;
+    if (encoded.startsWith(QByteArrayView("\xEF\xBB\xBF", 3)))
+        encoded = encoded.sliced(3);
+    QStringDecoder decoder(QStringConverter::Utf8, QStringConverter::Flag::Stateless);
+    QString text = decoder.decode(encoded);
+    if (decoder.hasError() || bytes.contains('\0')) {
+        return std::unexpected(
+            ToolResult::error(QStringLiteral("not_allowed"),
+                              QStringLiteral("\"%1\" is not a UTF-8 text file.").arg(path)));
+    }
+    text.replace(QLatin1StringView("\r\n"), QLatin1StringView("\n"));
+    text.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+    return text;
+}
+
 ToolResult readFile(const QString &projectRoot, const QJsonObject &arguments)
 {
     const QString requested = arguments.value(QStringLiteral("path")).toString();
@@ -325,28 +350,16 @@ ToolResult readFile(const QString &projectRoot, const QJsonObject &arguments)
     const auto path = resolveInProject(projectRoot, requested);
     if (!path)
         return path.error();
-    const QStringList parts = path->components();
-    if (std::any_of(parts.cbegin(), parts.cend(), isSecretFolder) ||
-        (!parts.isEmpty() && isSecretFile(parts.last())))
+    if (isSecretPath(path->components()))
         return refused(QStringLiteral("\"%1\" may contain secrets.").arg(path->relative));
 
     const auto bytes = readRegularFile(*path);
     if (!bytes)
         return bytes.error();
-    // Same rules as EditorWidget::decodeDiskContent, so that the model sees the
-    // text its edits will be compared with.
-    QByteArrayView encoded = *bytes;
-    if (encoded.startsWith(QByteArrayView("\xEF\xBB\xBF", 3)))
-        encoded = encoded.sliced(3);
-    QStringDecoder decoder(QStringConverter::Utf8, QStringConverter::Flag::Stateless);
-    QString text = decoder.decode(encoded);
-    if (decoder.hasError() || bytes->contains('\0')) {
-        return ToolResult::error(
-            QStringLiteral("not_allowed"),
-            QStringLiteral("\"%1\" is not a UTF-8 text file.").arg(path->relative));
-    }
-    text.replace(QLatin1StringView("\r\n"), QLatin1StringView("\n"));
-    text.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+    auto decoded = decodeText(*bytes, path->relative);
+    if (!decoded)
+        return decoded.error();
+    QString text = std::move(*decoded);
     if (text.endsWith(QLatin1Char('\n')))
         text.chop(1);
 
@@ -592,6 +605,34 @@ const QHash<QString, Tool> &tools()
 QString AssistantTools::requiredPermission(const QString &tool)
 {
     return tools().value(tool).permission;
+}
+
+bool AssistantTools::mayContainSecrets(const QString &path)
+{
+    return isSecretPath(path.split(QLatin1Char('/'), Qt::SkipEmptyParts));
+}
+
+std::expected<ProjectText, ToolResult> AssistantTools::readForReview(const QString &projectRoot,
+                                                                     const QString &path,
+                                                                     const QString &absolutePath)
+{
+    const auto target = resolveInProject(projectRoot, path);
+    if (!target)
+        return std::unexpected(target.error());
+    if (target->absolute != absolutePath) {
+        return std::unexpected(
+            refused(QStringLiteral("\"%1\" leads to another file than before.").arg(path)));
+    }
+    const auto bytes = readRegularFile(*target);
+    if (!bytes) {
+        if (bytes.error().code == QLatin1StringView("not_found"))
+            return ProjectText{};
+        return std::unexpected(bytes.error());
+    }
+    auto text = decodeText(*bytes, path);
+    if (!text)
+        return std::unexpected(text.error());
+    return ProjectText{true, *bytes, std::move(*text)};
 }
 
 ToolOutcome AssistantTools::run(const QString &projectRoot, const QString &tool,

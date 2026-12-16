@@ -538,7 +538,13 @@ bool EditorWidget::loadFile(const QString &path)
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         return false;
-    m_diskContent = file.readAll();
+    loadContent(path, file.readAll());
+    return true;
+}
+
+void EditorWidget::loadContent(const QString &path, const QByteArray &content)
+{
+    m_diskContent = content;
     m_degraded = exceedsDegradedThreshold(m_diskContent);
     // Pick the language before inserting text: setPlainText runs a full
     // highlight pass, and detection in setFilePath() would run a second one.
@@ -549,7 +555,37 @@ bool EditorWidget::loadFile(const QString &path)
     setPlainText(decodeDiskContent());
     document()->setModified(false);
     setFilePath(QFileInfo(path).absoluteFilePath());
-    return true;
+}
+
+QString EditorWidget::exactText() const
+{
+    QString text = document()->toRawText();
+    text.replace(QChar(QChar::ParagraphSeparator), QLatin1Char('\n'));
+    return text;
+}
+
+void EditorWidget::replaceText(const QString &newText)
+{
+    const QString oldText = exactText();
+    const qsizetype shorter = qMin(oldText.size(), newText.size());
+    qsizetype head = 0;
+    while (head < shorter && oldText.at(head) == newText.at(head))
+        ++head;
+    if (head > 0 && oldText.at(head - 1).isHighSurrogate())
+        --head; // do not cut a character in two
+    qsizetype tail = 0;
+    while (tail < shorter - head &&
+           oldText.at(oldText.size() - 1 - tail) == newText.at(newText.size() - 1 - tail))
+        ++tail;
+    if (tail > 0 && oldText.at(oldText.size() - tail).isLowSurrogate())
+        --tail;
+
+    QTextCursor cursor(document());
+    cursor.beginEditBlock();
+    cursor.setPosition(int(head));
+    cursor.setPosition(int(oldText.size() - tail), QTextCursor::KeepAnchor);
+    cursor.insertText(newText.sliced(head, newText.size() - head - tail));
+    cursor.endEditBlock();
 }
 
 QString EditorWidget::decodeDiskContent()
@@ -631,6 +667,8 @@ bool EditorWidget::saveFile(const QString &path)
     // The buffer holds U+FFFD where the original had undecodable bytes;
     // writing it back would permanently corrupt the file.
     if (m_decodeError)
+        return false;
+    if (m_saveCheck && !m_saveCheck(target))
         return false;
 
     if (QSettings().value(QStringLiteral("editor/trimTrailingWhitespace"), false).toBool())
