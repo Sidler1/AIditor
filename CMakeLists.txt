@@ -4,7 +4,7 @@ project(AIditor VERSION 0.2.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Network Widgets)
 qt_standard_project_setup()
 
 # Everything except main() lives in a static lib so the test targets can link
@@ -92,6 +92,8 @@ qt_add_library(aiditor_lib STATIC
     src/plugins/HostServices.h
     src/plugins/LineDiff.cpp
     src/plugins/LineDiff.h
+    src/plugins/NetworkProxy.cpp
+    src/plugins/NetworkProxy.h
     src/plugins/PathConfinement.cpp
     src/plugins/PathConfinement.h
     src/plugins/PermissionDialog.cpp
@@ -128,7 +130,7 @@ qt_add_library(aiditor_lib STATIC
     src/ui/PageWidgets.h
 )
 target_include_directories(aiditor_lib PUBLIC src)
-target_link_libraries(aiditor_lib PUBLIC Qt6::Widgets)
+target_link_libraries(aiditor_lib PUBLIC Qt6::Network Qt6::Widgets)
 # Single source of truth for the app version: --version reads this, not a literal.
 target_compile_definitions(aiditor_lib PUBLIC AIDITOR_VERSION="${PROJECT_VERSION}")
 include(cmake/TreeSitter.cmake)
@@ -143,6 +145,15 @@ qt_add_resources(aiditor_lib "ai"
 
 qt_add_executable(AIditor src/main.cpp)
 target_link_libraries(AIditor PRIVATE aiditor_lib)
+
+# Runs in the sandbox of plugins with a network right. It must lie next to AIditor.
+# Linux only, like the sandbox.
+if(LINUX)
+    find_package(Threads REQUIRED)
+    add_executable(aiditor-netbridge src/netbridge/main.cpp)
+    set_target_properties(aiditor-netbridge PROPERTIES AUTOMOC OFF)
+    target_link_libraries(aiditor-netbridge PRIVATE Threads::Threads)
+endif()
 
 qt_add_resources(AIditor "theme"
     PREFIX "/"

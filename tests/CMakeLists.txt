@@ -17,6 +17,7 @@ aiditor_test(tst_search)
 aiditor_test(tst_findinfiles)
 aiditor_test(tst_settings)
 aiditor_test(tst_pathconfinement)
+aiditor_test(tst_networkproxy)
 aiditor_test(tst_pluginhost)
 target_compile_definitions(tst_pluginhost PRIVATE
     AIDITOR_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
@@ -59,6 +60,18 @@ if(Python3_Interpreter_FOUND)
     target_compile_definitions(tst_contextbuilder PRIVATE
         PYTHON3_EXECUTABLE="${Python3_EXECUTABLE}"
         FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+
+    if(TARGET aiditor-netbridge)
+        aiditor_test(tst_pluginsandbox)
+        target_compile_definitions(tst_pluginsandbox PRIVATE
+            PYTHON3_EXECUTABLE="${Python3_EXECUTABLE}")
+        # The app looks for the program next to itself.
+        add_dependencies(tst_pluginsandbox aiditor-netbridge)
+        add_custom_command(TARGET tst_pluginsandbox POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E create_symlink
+                $<TARGET_FILE:aiditor-netbridge>
+                ${CMAKE_CURRENT_BINARY_DIR}/aiditor-netbridge)
+    endif()
 
     add_test(NAME tst_codeclaude
         COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/test_codeclaude.py -v)

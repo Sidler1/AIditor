@@ -38,10 +38,55 @@ A plugin with an `assistant` object may not ask for `editor.read` or
 With `"userHosts": true`, `hosts` may be empty. It is meant for hosts the user
 adds in the settings. That setting does not exist yet, so it gives no access.
 
-**The host list is not enforced yet.** The sandbox can only switch the whole
-network on or off, so a plugin with a host list could reach other hosts too. The
-dialog says so. Enforcing it needs the proxy described in
-[the guardrails design](../design/ai-threat-model-budget-guardrails.md), section 4.4.
+No plugin sandbox shares the network of the host: `bwrap` gets `--unshare-all`, and with a
+network right also `--unshare-net` by name. The only way out is the proxy below, which checks
+each host. [Limits](#limits) names the exceptions.
+
+### From the plugin to the proxy
+
+| Part | Where | Job |
+|---|---|---|
+| `HTTPS_PROXY`, `HTTP_PROXY` | in the sandbox | Point to `http://127.0.0.1:3128`, also in lower case. `NO_PROXY` is empty. |
+| `aiditor-netbridge` | in the sandbox | Passes connections from there to the Unix socket. Starts the plugin and ends with it. |
+| Unix socket | mounted into the sandbox | In a folder of its own in `XDG_RUNTIME_DIR`, which only the user can open |
+| `NetworkProxy` | in AIditor | Checks the host and connects |
+
+- The relay is needed because HTTP clients cannot use a proxy on a Unix socket. It checks
+  nothing, so a plugin gains nothing by going around it. It must lie next to the `AIditor` program.
+- A program that ignores the proxy variables has no network. Names cannot be looked up in the
+  sandbox, and there is no connection to services on this machine.
+- Every plugin process has a proxy of its own, which ends with it. If the proxy cannot start,
+  the plugin does not start.
+
+### Network proxy
+
+`NetworkProxy` (`src/plugins/NetworkProxy.h`) follows
+[the guardrails design](../design/ai-threat-model-budget-guardrails.md), section 4.4. It is an
+HTTP proxy on a Unix socket that only the user can open, and runs on a thread of its own.
+
+| Request | Answer |
+|---|---|
+| `CONNECT` to a host and port in the list, in upper or lower case | `200`, then a tunnel |
+| Any other host, port or notation, also every IP address | `403` |
+| A listed host whose addresses are all on this machine or in a private network | `403` |
+| A listed host that is not found or cannot be reached | `502` |
+| Any method but `CONNECT`, so also plain HTTP | `405` |
+| Malformed / head over 8 KiB | `400` / `431` |
+| More than 64 connections at once | `503` |
+
+With `"network": true` every host, port and IP address counts as listed. Local addresses are
+refused all the same.
+
+The proxy resolves the name itself and connects to exactly the address it checked. Every
+refusal is a line in the log.
+
+### Limits
+
+- **Without `bwrap` the list is not enforced,** and the dialog says so.
+- A granted path that contains a Unix socket, for example in `/run`, can lead around the proxy.
+  Such paths are not refused. The dialog shows the paths a manifest asks for.
+- The proxy sees names, not content: a listed host can still receive whatever the plugin can read.
+- The check in a real sandbox is still open, see [Testing](../testing.md#skipped-cases).
 
 ## Confirmation
 

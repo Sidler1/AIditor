@@ -7,8 +7,12 @@
 #include <QProcess>
 
 #include <functional>
+#include <memory>
 
 #include "PluginManifest.h"
+
+class NetworkProxy;
+class QTemporaryDir;
 
 // One running plugin: a child process speaking newline-delimited JSON-RPC 2.0
 // on stdin/stdout. stderr is passed through to the application log.
@@ -35,11 +39,10 @@ public:
         return m_process.state() == QProcess::Running;
     }
 
-    // Overrides the manifest command (e.g. with a sandbox-wrapped argv).
-    void setLaunchCommand(const QStringList &argv)
-    {
-        m_launchCommand = argv;
-    }
+    // Runs the command in the sandbox, which shows the project root set before. A
+    // plugin with a network right gets a proxy that lives as long as this object.
+    // Returns why that is not possible, or an empty string.
+    QString useSandbox(const QStringList &extraPaths);
     void setProjectRoot(const QString &path)
     {
         m_projectRoot = path;
@@ -76,6 +79,8 @@ private:
     PluginManifest m_manifest;
     QStringList m_launchCommand;
     QString m_projectRoot;
+    std::unique_ptr<QTemporaryDir> m_proxyFolder; // has only the socket
+    std::unique_ptr<NetworkProxy> m_proxy;
     QProcess m_process;
     QByteArray m_buffer;
     qsizetype m_maxLineLength = kMaxLineLength;
