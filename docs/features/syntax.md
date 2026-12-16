@@ -1,9 +1,45 @@
 # Syntax parsing
 
 The editor colors code with the regex rules in `src/editor/Language.cpp`. The
-build also links [tree-sitter](https://tree-sitter.github.io/) parsers for C++
-and Python, which are meant to replace those rules. Nothing in the editor uses
-them yet.
+classes in `src/syntax/` parse C++ and Python with
+[tree-sitter](https://tree-sitter.github.io/) and are meant to replace those
+rules. Nothing in the editor uses them yet.
+
+## Syntax layer
+
+`src/syntax/` needs only Qt Core and shows no tree-sitter types in its API.
+
+| Class | Job |
+|---|---|
+| `SyntaxService` | Keeps the tree of one document up to date and emits `parsed()` |
+| `SyntaxTree` | The result for one version of a text; answers queries |
+| `Grammar` | Internal: the parsers and the highlight queries |
+
+Give `SyntaxService` the text with `setDocument()` and report each change with
+`edit()`. It parses on a worker thread:
+
+- A change is parsed after 25 ms without another one. Only the changed part is
+  parsed again.
+- A change during a parse cancels it. `parsed()` only reports the latest text.
+- While `isPending()`, `tree()` is the last finished tree, and its positions
+  refer to the older text.
+
+`SyntaxTree` has three queries. Positions are `QString` indexes.
+
+| Query | Result |
+|---|---|
+| `highlights(start, length)` | Colored parts of a range, with the `TokenKind` values of the regex rules |
+| `enclosingSymbol(position)` | The innermost function or class around a cursor |
+| `symbols()` | Name, range and signature of the functions and classes in a file, without those inside function bodies |
+
+Without a grammar for the language, `SyntaxTree::supports()` is false, trees are
+null, queries return nothing and `parsed()` is not emitted.
+
+In code with syntax errors, tree-sitter can read the broken part differently
+after a change than when it parses the whole text at once. This goes away when
+the error is fixed.
+
+To change what is colored, edit the queries in `src/syntax/Grammar.cpp`.
 
 ## Build
 
@@ -21,15 +57,9 @@ works as before.
 
 `cmake/TreeSitter.cmake` does the work. For each available grammar it links the
 parser to `aiditor_lib` and defines `AIDITOR_TREE_SITTER_CPP` or
-`AIDITOR_TREE_SITTER_PYTHON`. Code that uses a parser must:
-
-- sit inside that `#ifdef`,
-- declare the parser itself, such as `extern "C" const TSLanguage *tree_sitter_cpp();`,
-- check the result of `ts_parser_set_language`. It is `false` when an installed
-  grammar does not fit the core library.
-
-`tst_treesitter` parses a short snippet with each available grammar. It is not
-registered when there is none. See [testing](../testing.md).
+`AIDITOR_TREE_SITTER_PYTHON`. Only `src/syntax/Grammar.cpp` uses the parsers. If an
+installed grammar does not fit the core library, the language counts as not
+supported. `tst_treesitter` tests the layer, see [testing](../testing.md).
 
 ## Dependencies
 
@@ -85,4 +115,5 @@ parser ABI 15. Version 0.23.6 uses ABI 14, which core 0.20.8 can load.
 2. Set the version and the `sha256sum` in `cmake/TreeSitter.cmake`.
 3. Check `LANGUAGE_VERSION` in its `src/parser.c`. Above 14, also raise the
    minimum version of the core library.
-4. Run `tst_treesitter` and update the table above.
+4. Run `tst_treesitter`, which fails if a highlight query no longer fits, and
+   update the table above.
