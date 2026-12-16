@@ -11,11 +11,14 @@
 #include "WelcomeWidget.h"
 #include "editor/EditorWidget.h"
 #include "editor/Language.h"
+#include "editor/LanguageFeatures.h"
+#include "editor/TextPositions.h"
 #include "plugins/PathConfinement.h"
 #include "plugins/PluginHost.h"
 #include "plugins/PluginManifest.h"
 #include "plugins/PluginProcess.h"
 #include "ui/DiffPreview.h"
+#include "ui/LocationsPanel.h"
 
 #include <QCloseEvent>
 #include <QComboBox>
@@ -135,6 +138,7 @@ MainWindow::MainWindow(QWidget *parent)
     , m_pluginHost(new PluginHost(this, this))
     , m_assistant(nullptr)
     , m_editApproval(new EditApproval(this, this))
+    , m_languageFeatures(new LanguageFeatures(this))
 {
     configureGroup(m_tabs); // m_tabs is the first (and active) editor group
     m_groups.append(m_tabs);
@@ -421,6 +425,39 @@ MainWindow::MainWindow(QWidget *parent)
     actionGotoLine->setShortcut(QKeySequence(QStringLiteral("Ctrl+G")));
     connect(actionGotoLine, &QAction::triggered, this, &MainWindow::gotoLine);
 
+    // JetBrains keys first (the menu shows them), then those of VSCode.
+    const auto searchAtCaret = [this](LanguageFeatures::Search what) {
+        if (auto *editor = currentEditor())
+            m_languageFeatures->search(
+                what, editor,
+                TextPositions::symbolOffset(editor->document(), editor->textCursor().position()));
+    };
+    auto *actionDefinition = new QAction(tr("Go to &definition"), this);
+    actionDefinition->setShortcuts(
+        {QKeySequence(QStringLiteral("Ctrl+B")), QKeySequence(QStringLiteral("F12"))});
+    connect(actionDefinition, &QAction::triggered, this,
+            [searchAtCaret] { searchAtCaret(LanguageFeatures::Search::Definition); });
+    auto *actionReferences = new QAction(tr("Find r&eferences"), this);
+    actionReferences->setShortcuts(
+        {QKeySequence(QStringLiteral("Alt+F7")), QKeySequence(QStringLiteral("Shift+F12"))});
+    connect(actionReferences, &QAction::triggered, this,
+            [searchAtCaret] { searchAtCaret(LanguageFeatures::Search::References); });
+    auto *actionNextProblem = new QAction(tr("Go to next pro&blem"), this);
+    actionNextProblem->setShortcuts(
+        {QKeySequence(QStringLiteral("F2")), QKeySequence(QStringLiteral("F8"))});
+    connect(actionNextProblem, &QAction::triggered, this, [this] {
+        auto *editor = currentEditor();
+        if (!editor)
+            return;
+        const QString problem = editor->gotoNextDiagnostic().simplified();
+        statusBar()->showMessage(problem.isEmpty() ? tr("No problems in this file") : problem,
+                                 8000);
+    });
+    m_codeActions = {actionDefinition, actionReferences, actionNextProblem};
+    auto *actionRestartServers = new QAction(tr("Restart &language servers"), this);
+    connect(actionRestartServers, &QAction::triggered, m_languageFeatures,
+            &LanguageFeatures::restart);
+
     auto *editMenu = menuBar()->addMenu(tr("&Edit"));
     editMenu->addActions({actionUndo, actionRedo});
     editMenu->addSeparator();
@@ -430,6 +467,8 @@ MainWindow::MainWindow(QWidget *parent)
     editMenu->addAction(actionFindInFiles);
     editMenu->addSeparator();
     editMenu->addAction(actionGotoLine);
+    editMenu->addActions(m_codeActions);
+    editMenu->addAction(actionRestartServers);
 
     m_pluginHost->discoverPlugins();
     m_assistant = new AssistantDock(m_pluginHost, this);
@@ -447,6 +486,33 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_pluginHost, &PluginHost::editProposed, this, [this](const EditProposal &proposal) {
         m_editApproval->propose(proposal, m_pluginHost->takeEditAnswer());
     });
+
+    m_locations = new LocationsPanel(this);
+    addDockWidget(Qt::BottomDockWidgetArea, m_locations);
+    m_locations->hide();
+    connect(m_locations, &LocationsPanel::activated, this, &MainWindow::openLocation);
+    connect(m_languageFeatures, &LanguageFeatures::message, this, &MainWindow::showMessage);
+    connect(m_languageFeatures, &LanguageFeatures::availabilityChanged, this,
+            &MainWindow::updateCodeActions);
+    connect(m_languageFeatures, &LanguageFeatures::found, this,
+            [this](LanguageFeatures::Search what, EditorWidget *editor, const QString &symbol,
+                   const QList<LspLocation> &places) {
+                if (editor != currentEditor())
+                    return; // the user has gone on to another file
+                const bool definition = what == LanguageFeatures::Search::Definition;
+                if (definition && places.size() == 1) {
+                    openLocation(places.first());
+                    return;
+                }
+                QHash<QString, QString> openTexts;
+                for (const EditorWidget *open : allEditors()) {
+                    if (!open->filePath().isEmpty())
+                        openTexts.insert(QDir::cleanPath(open->filePath()), open->exactText());
+                }
+                m_locations->showLocations(
+                    (definition ? tr("Definitions of “%1”") : tr("References to “%1”")).arg(symbol),
+                    places, openTexts);
+            });
 
     // Dock toggles carry a brighter QIcon::On variant: checked state reads as
     // a lit icon + accent underline (styled by objectName), not a filled pill.
@@ -475,6 +541,7 @@ MainWindow::MainWindow(QWidget *parent)
     viewMenu->addAction(explorerToggle);
     viewMenu->addAction(assistantToggle);
     viewMenu->addAction(m_diffPreview->toggleViewAction());
+    viewMenu->addAction(m_locations->toggleViewAction());
     viewMenu->addSeparator();
     viewMenu->addAction(actionRevealActive);
     viewMenu->addSeparator();
@@ -711,6 +778,7 @@ MainWindow::MainWindow(QWidget *parent)
         // the whole filesystem. restoreSession() re-shows it with one.
         m_fileTree->hide();
         m_diffPreview->hide(); // nothing is suggested yet
+        m_locations->hide();   // nor searched for
     }
     syncToCurrentEditor(); // hides the file-state status items (no editor yet)
     updateCentralView();   // welcome page until a tab is opened/restored
@@ -736,14 +804,8 @@ int MainWindow::tabCount() const
 
 void MainWindow::showAllPanels(const QString &folder)
 {
-    if (!folder.isEmpty()) {
-        m_projectRoot = folder;
-        m_fileTree->setRootPath(folder);
-        m_findInFiles->setProjectRoot(folder);
-        m_pluginHost->notifyProjectChanged(folder);
-        m_editApproval->setProjectRoot(folder);
-        updateProjectButton();
-    }
+    if (!folder.isEmpty())
+        setProjectRoot(folder);
     m_fileTree->show();
     m_fileTree->raise(); // Explorer tab in front of the tabified Search
     m_assistant->show();
@@ -901,6 +963,7 @@ void MainWindow::applyEditorSettings()
         editor->setBaseFont(font); // re-applies the current zoom over the new base
         editor->setTabWidth(tabWidth);
     }
+    m_languageFeatures->applySettings();
 }
 
 QString MainWindow::projectRootPath() const
@@ -1041,18 +1104,58 @@ void MainWindow::openFolder()
 
 void MainWindow::openFolderPath(const QString &path)
 {
-    m_projectRoot = path;
-    m_fileTree->setRootPath(path);
+    setProjectRoot(path);
     m_fileTree->show();
     m_fileTree->raise(); // in front of the tabified Search panel
-    m_findInFiles->setProjectRoot(path);
-    m_pluginHost->notifyProjectChanged(path);
-    m_editApproval->setProjectRoot(path);
-    updateProjectButton();
     updatePathLabel(); // paths may now be project-relative
     recordRecent(QStringLiteral("recent/folders"), path);
     m_sessionTracking = true; // opening a folder makes this the workspace
     saveSession();
+}
+
+void MainWindow::setProjectRoot(const QString &root)
+{
+    m_projectRoot = root;
+    m_fileTree->setRootPath(root);
+    m_findInFiles->setProjectRoot(root);
+    m_pluginHost->notifyProjectChanged(root);
+    m_editApproval->setProjectRoot(root);
+    m_languageFeatures->setProjectRoot(root);
+    m_locations->setProjectRoot(root);
+    updateProjectButton();
+}
+
+void MainWindow::openLocation(const LspLocation &location)
+{
+    // A server may name a file by its real path while the tab has one through a
+    // link, and the other way round.
+    const auto findTab = [this, &location]() -> EditorWidget * {
+        const QString realPath = QFileInfo(location.path).canonicalFilePath();
+        for (EditorWidget *editor : allEditors()) {
+            if (editor->filePath() == location.path ||
+                (!realPath.isEmpty() && !editor->filePath().isEmpty() &&
+                 QFileInfo(editor->filePath()).canonicalFilePath() == realPath))
+                return editor;
+        }
+        return nullptr;
+    };
+    EditorWidget *editor = findTab();
+    if (!editor) {
+        openFile(location.path);
+        editor = findTab();
+    }
+    if (!editor)
+        return; // openFile() has told the user
+    setActiveGroup(groupOf(editor));
+    m_tabs->setCurrentWidget(editor);
+    editor->gotoPosition(location.range.start);
+}
+
+void MainWindow::updateCodeActions()
+{
+    const bool available = m_languageFeatures->isAvailable(currentEditor());
+    for (QAction *action : std::as_const(m_codeActions))
+        action->setEnabled(available);
 }
 
 void MainWindow::recordRecent(const QString &key, const QString &path)
@@ -1149,12 +1252,7 @@ void MainWindow::restoreSession()
     settings.remove(QStringLiteral("session/currentTab")); // pre-currentFile key
     const QString root = settings.value(QStringLiteral("session/projectRoot")).toString();
     if (!root.isEmpty() && QDir(root).exists()) {
-        m_projectRoot = root;
-        m_fileTree->setRootPath(root);
-        m_findInFiles->setProjectRoot(root);
-        m_pluginHost->notifyProjectChanged(root);
-        m_editApproval->setProjectRoot(root);
-        updateProjectButton();
+        setProjectRoot(root);
         m_fileTree->show();
         m_fileTree->raise(); // in front of the tabified Search panel
     }
@@ -1291,6 +1389,7 @@ void MainWindow::insertEditorTab(EditorWidget *editor)
             hideFindBar();
     });
     editor->setZoom(m_zoom); // new tab inherits the window zoom level
+    m_languageFeatures->addEditor(editor);
 
     const int index =
         m_tabs->addTab(editor, FileIconProvider::fileIcon(editor->filePath()), tabTitle(editor));
@@ -1882,6 +1981,7 @@ void MainWindow::syncToCurrentEditor()
     updateEncodingLabel();
     updateReadOnlyLabel();
     updatePathLabel();
+    updateCodeActions();
     // Carry an open search over to the newly focused editor.
     if (auto *editor = currentEditor()) {
         editor->setSearchTerm(m_findBar->isVisible() ? m_findBar->searchTerm() : QString(),

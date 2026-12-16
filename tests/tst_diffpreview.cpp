@@ -72,6 +72,7 @@ void TstDiffPreview::initTestCase()
 void TstDiffPreview::init()
 {
     QSettings().clear();
+    QSettings().setValue(QStringLiteral("lsp/cpp/enabled"), false); // start no real server
     m_dir = std::make_unique<QTemporaryDir>();
     QVERIFY(m_dir->isValid());
     m_base = QFileInfo(m_dir->path()).canonicalFilePath();

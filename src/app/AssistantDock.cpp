@@ -3,6 +3,7 @@
 #include "DockTitleBar.h"
 #include "SettingsDialog.h"
 #include "editor/Language.h"
+#include "editor/MarkdownHtml.h"
 #include "editor/SyntaxHighlighter.h"
 #include "plugins/PluginHost.h"
 #include "plugins/PluginProcess.h"
@@ -120,66 +121,10 @@ const Language *languageForTag(const QString &tag)
     return LanguageRegistry::instance().forFile(QStringLiteral("snippet.") + id);
 }
 
-// Markdown -> rich text for a message's prose: lets QLabel render bold /
-// italic / lists / links, then restyles what QSS cannot reach inside rich
-// text — inline code gets the editor mono on the recessed surface, headings
-// are capped near body size so a "# Title" can't shout in a chat panel.
-QString markdownToHtml(const QString &markdown)
+QString proseToHtml(const QString &markdown)
 {
-    QTextDocument doc;
-    QFont base = QGuiApplication::font();
-    base.setPixelSize(13); // body size; the label's QSS color applies on top
-    doc.setDefaultFont(base);
-    doc.setMarkdown(markdown, QTextDocument::MarkdownDialectGitHub);
-
-    const QString mono = SettingsDialog::editorFont().family();
-    struct Patch {
-        int start;
-        int end;
-        QTextCharFormat format;
-    };
-    QList<Patch> patches;          // collected first: editing invalidates iterators
-    QList<int> headingPositions;   // blocks to demote from <hN> to <p>
-    for (QTextBlock block = doc.begin(); block != doc.end(); block = block.next()) {
-        const bool heading = block.blockFormat().headingLevel() > 0;
-        if (heading)
-            headingPositions.append(block.position());
-        for (auto it = block.begin(); !it.atEnd(); ++it) {
-            const QTextFragment fragment = it.fragment();
-            QTextCharFormat format = fragment.charFormat();
-            bool changed = false;
-            if (format.fontFixedPitch()) { // inline code span
-                format.setFontFamilies(QStringList{mono});
-                format.setBackground(EditorTheme::kRecessedSurface);
-                changed = true;
-            }
-            if (heading) { // cap headings at ~14px / 600
-                format.clearProperty(QTextFormat::FontSizeAdjustment);
-                format.setFontPointSize(10.5); // 14px at 96dpi
-                format.setFontWeight(QFont::DemiBold);
-                changed = true;
-            }
-            if (changed)
-                patches.append({fragment.position(),
-                                fragment.position() + fragment.length(), format});
-        }
-    }
-    for (const Patch &patch : patches) {
-        QTextCursor cursor(&doc);
-        cursor.setPosition(patch.start);
-        cursor.setPosition(patch.end, QTextCursor::KeepAnchor);
-        cursor.setCharFormat(patch.format);
-    }
-    // Demote headings to plain paragraphs: toHtml() would export <hN> tags and
-    // the rich-text renderer re-inflates those past the capped span size.
-    for (const int position : headingPositions) {
-        QTextCursor cursor(&doc);
-        cursor.setPosition(position);
-        QTextBlockFormat blockFormat = cursor.blockFormat();
-        blockFormat.setHeadingLevel(0);
-        cursor.setBlockFormat(blockFormat);
-    }
-    return doc.toHtml();
+    return markdownToHtml(markdown, SettingsDialog::editorFont().family(), 13,
+                          QTextDocument::MarkdownDialectGitHub);
 }
 
 // The code view inside a CodeBlock: never taller than its content, so a
@@ -379,8 +324,7 @@ private:
                     static_cast<CodeBlock *>(shown.widget)->setCode(segment.text,
                                                                     segment.lang);
                 } else {
-                    static_cast<QLabel *>(shown.widget)
-                        ->setText(markdownToHtml(segment.text));
+                    static_cast<QLabel *>(shown.widget)->setText(proseToHtml(segment.text));
                 }
                 shown.text = segment.text;
                 shown.lang = segment.lang;
@@ -397,7 +341,7 @@ private:
                     label->setWordWrap(true);
                     label->setTextInteractionFlags(Qt::TextSelectableByMouse |
                                                    Qt::LinksAccessibleByMouse);
-                    label->setText(markdownToHtml(segment.text));
+                    label->setText(proseToHtml(segment.text));
                     widget = label;
                 }
                 m_body->addWidget(widget);
