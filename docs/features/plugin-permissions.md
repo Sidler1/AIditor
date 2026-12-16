@@ -40,8 +40,28 @@ adds in the settings. That setting does not exist yet, so it gives no access.
 
 **The host list is not enforced yet.** The sandbox can only switch the whole
 network on or off, so a plugin with a host list could reach other hosts too. The
-dialog says so. Enforcing it needs the proxy described in
-[the guardrails design](../design/ai-threat-model-budget-guardrails.md), section 4.4.
+dialog says so. The proxy below exists, but no plugin is started with it yet.
+
+### Network proxy
+
+`NetworkProxy` (`src/plugins/NetworkProxy.h`) is meant to be the only way out for a plugin
+with a host list, as described in
+[the guardrails design](../design/ai-threat-model-budget-guardrails.md), section 4.4. It is an
+HTTP proxy on a Unix socket that only the user can open, and runs on a thread of its own.
+
+| Request | Answer |
+|---|---|
+| `CONNECT` to a host and port in the list, in upper or lower case | `200`, then a tunnel |
+| Any other host, port or notation, also every IP address | `403` |
+| A listed host whose addresses are all on this machine or in a private network | `403` |
+| A listed host that is not found or cannot be reached | `502` |
+| Any method but `CONNECT`, so also plain HTTP | `405` |
+| Malformed / head over 8 KiB | `400` / `431` |
+| More than 64 connections at once | `503` |
+
+The proxy resolves the name itself and connects to exactly the address it checked. Every
+refusal is a line in the log. The proxy sees names, not content: a listed host can still
+receive whatever the plugin can read.
 
 ## Confirmation
 

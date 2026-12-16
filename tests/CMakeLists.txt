@@ -17,6 +17,7 @@ aiditor_test(tst_search)
 aiditor_test(tst_findinfiles)
 aiditor_test(tst_settings)
 aiditor_test(tst_pathconfinement)
+aiditor_test(tst_networkproxy)
 aiditor_test(tst_pluginhost)
 target_compile_definitions(tst_pluginhost PRIVATE
     AIDITOR_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
