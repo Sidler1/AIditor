@@ -31,7 +31,7 @@ if(Python3_Interpreter_FOUND)
         FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
     add_test(NAME tst_codeclaude
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_codeclaude.py -v)
+        COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/test_codeclaude.py -v)
 else()
     message(WARNING "Python 3 not found: tst_pluginprocess and tst_codeclaude are not registered")
 endif()

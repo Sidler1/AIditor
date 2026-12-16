@@ -443,6 +443,7 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     , m_scroll(new QScrollArea(this))
     , m_input(new QPlainTextEdit(this))
     , m_sendButton(new QPushButton(this))
+    , m_stopButton(new QPushButton(this))
     , m_statusBar(new QWidget(this))
     , m_modelBox(new QComboBox(this))
     , m_contextLabel(new QLabel(this))
@@ -469,6 +470,15 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     m_sendButton->setIconSize(QSize(16, 16));
     m_sendButton->setFixedSize(28, 28);
     m_sendButton->setToolTip(tr("Send (Enter)"));
+
+    // Same chrome as send; only enabled while a prompt is running.
+    m_stopButton->setObjectName(QStringLiteral("accentButton"));
+    m_stopButton->setIcon(QIcon(QStringLiteral(":/theme/icons/stop.svg")));
+    m_stopButton->setIconSize(QSize(16, 16));
+    m_stopButton->setFixedSize(28, 28);
+    m_stopButton->setToolTip(tr("Stop"));
+    m_stopButton->setFocusPolicy(Qt::NoFocus);
+    m_stopButton->setEnabled(false);
 
     // Per-message transcript inside a scroll area; the trailing stretch keeps
     // a short conversation top-aligned.
@@ -621,6 +631,7 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     inputRow->addWidget(m_input, 1);
     // Bottom-aligned: the button stays beside the last line as the field grows.
     inputRow->addWidget(m_sendButton, 0, Qt::AlignBottom);
+    inputRow->addWidget(m_stopButton, 0, Qt::AlignBottom);
     layout->addWidget(m_transcriptStack, 1);
     // Strip and input form one cluster: 4px between them, the standard 8px
     // above (the same horizontal edges — both live in the island's margins).
@@ -632,6 +643,7 @@ AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     setWidget(body);
 
     connect(m_sendButton, &QPushButton::clicked, this, &AssistantDock::sendPrompt);
+    connect(m_stopButton, &QPushButton::clicked, this, &AssistantDock::cancelPrompt);
     connect(m_host, &PluginHost::pluginStarted, this, &AssistantDock::onPluginStarted);
     connect(m_host, &PluginHost::pluginStopped, this,
             [this](PluginProcess *) { refreshPlugins(); });
@@ -714,10 +726,12 @@ void AssistantDock::refreshPlugins()
     const bool ready = any && !m_busy;
     m_input->setEnabled(ready);
     m_sendButton->setEnabled(ready);
+    m_stopButton->setEnabled(any && m_busy && !m_cancelling);
     // No plugin: hide the whole input row and the title-bar selector — the
     // empty state ("No assistant running" + enable link) carries it alone.
     m_input->setVisible(any);
     m_sendButton->setVisible(any);
+    m_stopButton->setVisible(any);
     m_pluginBox->setVisible(m_pluginBox->count() > 0);
     // New conversation needs an assistant to talk to; quiet while one is busy.
     m_newButton->setVisible(any);
@@ -759,6 +773,7 @@ void AssistantDock::sendPrompt()
     m_activePlugin = plugin;
     m_input->setEnabled(false);
     m_sendButton->setEnabled(false);
+    m_stopButton->setEnabled(true);
     m_newButton->setEnabled(false);
     m_modelBox->setEnabled(false); // model changes apply from the next prompt
 
@@ -772,7 +787,15 @@ void AssistantDock::sendPrompt()
                 finishTurn();
                 return;
             }
-            if (!error.isEmpty()) {
+            if (!error.isEmpty() &&
+                error.value(QStringLiteral("message")).toString() ==
+                    QLatin1String("cancelled")) {
+                // User-requested stop: keep what streamed so far and mark the
+                // end quietly instead of showing an error.
+                m_lastMessage->appendText(m_lastMessage->text().isEmpty()
+                                              ? tr("*Stopped.*")
+                                              : tr("\n\n*Stopped.*"));
+            } else if (!error.isEmpty()) {
                 m_lastMessage->appendText(
                     tr("[error] %1").arg(error.value(QStringLiteral("message")).toString()));
             } else if (!m_streamed) {
@@ -800,9 +823,19 @@ AssistantMessageWidget *AssistantDock::addMessage(const QString &role, bool acce
     return message;
 }
 
+void AssistantDock::cancelPrompt()
+{
+    if (!m_busy || m_cancelling || !m_activePlugin)
+        return;
+    m_cancelling = true;
+    m_stopButton->setEnabled(false); // one cancel per turn
+    m_activePlugin->sendNotification(QStringLiteral("assistant.cancel"), QJsonObject());
+}
+
 void AssistantDock::finishTurn()
 {
     m_busy = false;
+    m_cancelling = false;
     m_activePlugin = nullptr;
     m_activeRequestId = -1;
     refreshPlugins();

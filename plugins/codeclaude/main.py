@@ -18,8 +18,14 @@ import sys
 import threading
 
 _write_lock = threading.Lock()
+# _next_id and _pending are touched by the stdin thread (replies) and by the
+# threads that issue host requests; only access them under _pending_lock.
+_pending_lock = threading.Lock()
 _next_id = 1
 _pending = {}  # id -> callback(result, error) for requests we sent to the host
+
+# Seconds to wait after SIGTERM before a cancelled claude gets SIGKILL.
+KILL_TIMEOUT = 3.0
 
 # Static model catalog (aliases the claude CLI accepts; current as of 2026-06).
 # "default" means: pass no --model flag and let the CLI decide.
@@ -30,6 +36,8 @@ MODELS = [
     {"id": "haiku", "name": "Haiku", "context": 200000},     # claude-haiku-4-5-20251001
 ]
 
+CANCELLED_ERROR = {"code": -32000, "message": "cancelled"}
+
 # Conversation state. The host serializes prompts (one at a time), but the
 # notification handlers run on the stdin thread while a prompt thread is
 # live — guard everything shared.
@@ -38,6 +46,10 @@ project_root = ""      # from host.initialize / host.projectChanged
 current_model = None   # alias from assistant.setModel; None/"default" = no flag
 session_id = None      # from the CLI's init event; enables --resume
 total_cost_usd = 0.0   # accumulated across the conversation
+active_run = None      # {"proc", "cancelled"} of the running claude, if any
+session_generation = 0  # bumped by assistant.newSession; stale runs are ignored
+cancel_epoch = 0       # bumped by assistant.cancel; catches a cancel that
+                       # arrives before the prompt's claude process exists
 
 
 def send(message):
@@ -47,11 +59,24 @@ def send(message):
         sys.stdout.flush()
 
 
-def call_host(method, params, callback):
+def register_pending(callback):
+    """Allocates a request id and stores its callback, atomically."""
     global _next_id
-    request_id = _next_id
-    _next_id += 1
-    _pending[request_id] = callback
+    with _pending_lock:
+        request_id = _next_id
+        _next_id += 1
+        _pending[request_id] = callback
+    return request_id
+
+
+def pop_pending(request_id):
+    """Removes and returns the callback for a host reply (None if unknown)."""
+    with _pending_lock:
+        return _pending.pop(request_id, None)
+
+
+def call_host(method, params, callback):
+    request_id = register_pending(callback)
     send({"id": request_id, "method": method, "params": params})
 
 
@@ -105,15 +130,20 @@ def build_prompt(prompt, context):
     return "\n".join(parts)
 
 
-def handle_result_event(event, used_model):
-    """Folds a `result` event into the accumulators and reports status."""
+def handle_result_event(event, used_model, generation=None):
+    """Folds a `result` event into the accumulators and reports status.
+
+    With `generation`, a run that started before the latest newSession does
+    not add its cost to the fresh conversation.
+    """
     global total_cost_usd
     status = {"state": "idle"}
     turn_cost = event.get("total_cost_usd")
     if isinstance(turn_cost, (int, float)):
         with _state_lock:
-            total_cost_usd += float(turn_cost)
-            status["costUsd"] = total_cost_usd
+            if generation is None or generation == session_generation:
+                total_cost_usd += float(turn_cost)
+                status["costUsd"] = total_cost_usd
         status["turnCostUsd"] = float(turn_cost)
     usage = event.get("usage")
     if isinstance(usage, dict):
@@ -128,8 +158,45 @@ def handle_result_event(event, used_model):
     send_status(**status)
 
 
-def run_claude(request_id, prompt, context):
-    global session_id
+def terminate_process(proc, timeout=None):
+    """SIGTERM, then SIGKILL if the process is still alive after `timeout`."""
+    if timeout is None:
+        timeout = KILL_TIMEOUT
+    try:
+        proc.terminate()
+    except OSError:
+        return
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+
+def cancel_active(timeout=None):
+    """Handles assistant.cancel. Returns True if a process was terminated.
+
+    The prompt thread owns the reply: it notices `cancelled` once claude's
+    stdout closes and answers the request with error "cancelled".
+    """
+    global cancel_epoch
+    with _state_lock:
+        cancel_epoch += 1
+        run = active_run
+        if run is not None:
+            run["cancelled"] = True
+    if run is None:
+        return False
+    # Escalating to SIGKILL can block; keep the stdin thread free.
+    threading.Thread(target=terminate_process, args=(run["proc"], timeout),
+                     daemon=True).start()
+    return True
+
+
+def run_claude(request_id, prompt, context, epoch=None):
+    global session_id, active_run
     exe = shutil.which("claude")
     if not exe:
         send_status(state="idle")
@@ -142,7 +209,13 @@ def run_claude(request_id, prompt, context):
     with _state_lock:
         model = current_model if current_model not in (None, "default") else None
         resume = session_id
+        generation = session_generation
         root = project_root
+        cancelled_early = epoch is not None and epoch != cancel_epoch
+    if cancelled_early:  # assistant.cancel arrived before claude was started
+        send_status(state="idle")
+        respond(request_id, error=CANCELLED_ERROR)
+        return
     cmd = [
         exe, "-p",
         "--output-format", "stream-json",
@@ -166,7 +239,16 @@ def run_claude(request_id, prompt, context):
         respond(request_id, error={"code": -32000, "message": f"Failed to start claude: {exc}"})
         return
 
-    send_status(state="running")
+    run = {"proc": proc, "cancelled": False}
+    with _state_lock:
+        active_run = run
+        # A cancel between the epoch check above and now saw no active run.
+        if epoch is not None and epoch != cancel_epoch:
+            run["cancelled"] = True
+    if run["cancelled"]:
+        terminate_process(proc)
+    else:
+        send_status(state="running")
 
     # Drain stderr concurrently: with --verbose claude can write more than
     # the pipe buffer, which would deadlock the stdout loop below.
@@ -207,11 +289,16 @@ def run_claude(request_id, prompt, context):
                 if not (isinstance(new_session, str)
                         and re.fullmatch(r"[0-9a-fA-F-]{1,64}", new_session)):
                     new_session = None
-                if new_session:
-                    with _state_lock:
+                with _state_lock:
+                    # assistant.newSession during the run: this id belongs to
+                    # the abandoned conversation, don't resume it later.
+                    stale = generation != session_generation
+                    if new_session and not stale:
                         session_id = new_session
                 used_model = alias_for(event.get("model")) or used_model
-                status = {"sessionId": new_session or ""}
+                status = {}
+                if not stale:
+                    status["sessionId"] = new_session or ""
                 if used_model:
                     status["model"] = used_model
                 send_status(**status)
@@ -227,11 +314,13 @@ def run_claude(request_id, prompt, context):
 
         proc.wait()
         stderr_thread.join(timeout=5)
-        if result_event is not None:
-            handle_result_event(result_event, used_model)
+        if result_event is not None and not run["cancelled"]:
+            handle_result_event(result_event, used_model, generation)
         else:
             send_status(state="idle")
-        if proc.returncode != 0 and result_text is None:
+        if run["cancelled"]:
+            respond(request_id, error=CANCELLED_ERROR)
+        elif proc.returncode != 0 and result_text is None:
             stderr = "".join(stderr_chunks).strip()
             respond(request_id, error={
                 "code": -32000,
@@ -246,14 +335,20 @@ def run_claude(request_id, prompt, context):
             pass
         send_status(state="idle")
         respond(request_id, error={"code": -32000, "message": f"plugin error: {exc}"})
+    finally:
+        with _state_lock:
+            if active_run is run:
+                active_run = None
 
 
 def handle_prompt(request_id, params):
     prompt = params.get("text", "")
+    with _state_lock:
+        epoch = cancel_epoch
 
     def with_context(result, error):
         context = result if (not error and isinstance(result, dict)) else None
-        thread = threading.Thread(target=run_claude, args=(request_id, prompt, context),
+        thread = threading.Thread(target=run_claude, args=(request_id, prompt, context, epoch),
                                   daemon=True)
         thread.start()
 
@@ -261,7 +356,7 @@ def handle_prompt(request_id, params):
 
 
 def handle_notification(method, params):
-    global project_root, current_model, session_id, total_cost_usd
+    global project_root, current_model, session_id, total_cost_usd, session_generation
     if method in ("host.initialize", "host.projectChanged"):
         root = params.get("projectRoot")
         if isinstance(root, str):
@@ -273,10 +368,13 @@ def handle_notification(method, params):
             with _state_lock:
                 current_model = model
             send_status(model=model)
+    elif method == "assistant.cancel":
+        cancel_active()
     elif method == "assistant.newSession":
         with _state_lock:
             session_id = None
             total_cost_usd = 0.0
+            session_generation += 1
         send_status(sessionId="", costUsd=0.0, turnCostUsd=0.0, contextUsed=0,
                     state="idle")
 
@@ -305,7 +403,7 @@ def main():
             else:
                 handle_notification(method, message.get("params") or {})
         elif "id" in message:
-            callback = _pending.pop(message["id"], None)
+            callback = pop_pending(message["id"])
             if callback:
                 callback(message.get("result"), message.get("error"))
 

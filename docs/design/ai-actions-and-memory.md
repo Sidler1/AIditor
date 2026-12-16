@@ -1055,8 +1055,10 @@ Text is streamed as today with `assistant.delta` (`{"for": 17, "text": "…"}`);
 - The four token numbers are separate, because one sum hides a cache miss ([TOK] §3.3). `costUsd` is the cost of **this
   run**, not a running total ([TOK] §6.4). Unknown numbers are left out.
 - **Cancel:** the notification `assistant.cancel` with `{"run": "r-…"}`. The plugin answers the open request with error
-  `-32000` and message `cancelled`. Name and answer match the Stop button that another branch adds (commit `99d19cb`, not
-  part of this branch); there the parameters are empty.
+  `-32000` and message `cancelled`. Name and answer match today's Stop button in the Assistant dock, which cancels
+  `assistant.prompt`; there the parameters are empty. The button is enabled only while a prompt runs and sends one cancel
+  per prompt. The plugin then terminates the work, and the dock keeps the text streamed so far and ends it with a quiet
+  "Stopped." note instead of an error.
 - When a run ends by answer, cancel or plugin crash, its id becomes invalid. After a cancel or crash the change set is
   discarded; memory changes that were already saved or proposed stay and are visible.
 - All strings from the plugin are untrusted: length limits are 1 MiB for `text`, 256 KiB for `arguments`, 200 characters
