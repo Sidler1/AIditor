@@ -61,6 +61,8 @@ qt_add_library(aiditor_lib STATIC
     src/plugins/PluginProcess.h
     src/plugins/PluginSandbox.cpp
     src/plugins/PluginSandbox.h
+    src/ui/DiffPreview.cpp
+    src/ui/DiffPreview.h
 )
 target_include_directories(aiditor_lib PUBLIC src)
 target_link_libraries(aiditor_lib PUBLIC Qt6::Widgets)
