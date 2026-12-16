@@ -15,3 +15,8 @@ aiditor_test(tst_search)
 aiditor_test(tst_findinfiles)
 aiditor_test(tst_settings)
 aiditor_test(bench_editor)
+
+# Spawns tests/fixtures/echo_plugin.py (python3); skips itself without python3.
+aiditor_test(tst_pluginprocess)
+target_compile_definitions(tst_pluginprocess PRIVATE
+    ECHO_PLUGIN_PATH="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/echo_plugin.py")
