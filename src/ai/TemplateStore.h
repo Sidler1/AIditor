@@ -21,6 +21,9 @@ public:
 
     // The settings folder of the app.
     static QString defaultConfigDir();
+    // Names the files of a project. Not derived from anything inside the project,
+    // which could name a foreign one.
+    static QString projectKey(const QString &canonicalRoot);
 
     // The whole file if it has the known format, otherwise what is wrong with it.
     // The single actions are not checked.

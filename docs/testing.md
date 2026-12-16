@@ -44,6 +44,7 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 | `tst_actions` | `tests/tst_actions.cpp` | [AI actions](features/ai-actions.md): layers, reset, checks, preview, export and import |
 | `tst_actionsui` | `tests/tst_actionsui.cpp` | [AI actions](features/ai-actions.md) in the window: entries of the context menu and the command palette, settings page, import dialog |
 | `tst_aipackage` | `tests/tst_aipackage.cpp` | The [package](features/ai-actions.md#package) for assistant plugins: contents, limits, rights, and its way through two transports |
+| `tst_memory` | `tests/tst_memory.cpp` | The [AI memory](features/ai-memory.md): format, decisions, locks, versions, limits, log, and files used by two windows |
 | `tst_codeclaude` | `tests/test_codeclaude.py` | Message, allowed tools, model alias and usage helpers, cancel and session handling of the codeclaude plugin |
 
 `tst_pluginprocess`, `tst_lspclient`, `tst_languagefeatures`, `tst_structuredcontext` and

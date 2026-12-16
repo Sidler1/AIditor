@@ -56,7 +56,8 @@ Settings → AI actions edits the actions for all projects or for the open one.
 
 - The right `edit: selection` is only enforced for the file, not for the selected lines.
 - The panel does not show what is attached, and nothing can be removed from it.
-- There is no memory yet, so no package contains notes and no memory tool is offered.
+- The [memory](ai-memory.md) is not connected yet, so no package contains notes and no memory
+  tool is offered.
 - Every package is complete. Unchanged files are sent again in each turn.
 - The assistant panel does not offer the actions with `/`. The page leaves `dock` in `menus`
   as it is.

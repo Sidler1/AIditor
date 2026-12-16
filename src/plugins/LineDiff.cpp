@@ -26,12 +26,6 @@ constexpr Range kHidden[] = {
     {0xFEFF, 0xFEFF},   {0xFFA0, 0xFFA0},   {0xE0000, 0xE007F}, {0xE0100, 0xE01EF},
 };
 
-bool isHidden(char32_t c)
-{
-    return std::any_of(std::begin(kHidden), std::end(kHidden),
-                       [c](Range range) { return c >= range.first && c <= range.last; });
-}
-
 // A run of lines that are equal (removed == added), or one change.
 struct Step {
     bool equal = false;
@@ -123,6 +117,12 @@ QList<Step> compare(const QList<int> &a, const QList<int> &b)
 }
 
 } // namespace
+
+bool LineDiff::isHidden(char32_t c)
+{
+    return std::any_of(std::begin(kHidden), std::end(kHidden),
+                       [c](Range range) { return c >= range.first && c <= range.last; });
+}
 
 QString LineDiff::markHidden(QStringView text, bool *found)
 {
