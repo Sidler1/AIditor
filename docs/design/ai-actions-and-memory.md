@@ -1,8 +1,7 @@
 # Design: AI actions, AI memory and the vendor-neutral run package
 
-- **Date:** 2026-12-16. **Status:** design. Built: steps 1 and 2 of section 6.1, and the package with
-  `codeclaude` on protocol 1 (parts of steps 3, 4 and 7), see [AI actions](../features/ai-actions.md), and steps 5 and 6, see
-  [AI memory](../features/ai-memory.md). Code references were read at commit `fb1d9e2`.
+- **Date:** 2026-12-16. **Status:** design, built in large part, see [AI actions](../features/ai-actions.md) and
+  [AI memory](../features/ai-memory.md). [Section 6.3](#63-built-differently) lists where the code differs. Code references were read at commit `fb1d9e2`.
 - **Scope:** (a) the action format, (b) the memory format and its rights, (c) the package that the core hands to a
   plugin. Every value in this document is the value to implement. Where a value is a guess, it says so and the question
   is listed in [section 7](#7-open-questions) together with the default to build.
@@ -1144,11 +1143,11 @@ of calling the plugin itself (`src/app/AssistantDock.cpp:767-783`).
 |---|---|---|
 | 1 | `Action`, `TemplateStore`, `ActionRegistry`, `TemplateRenderer` | Load, merge, validate, import, export; one function for preview and run (§2). **Built.** |
 | 2 | Settings page "AI actions", editor submenu, `/` completion | §2.5, §2.7. The editor gets its first own context menu. **Built**, without `/` completion, see [what is missing](../features/ai-actions.md#not-built-yet). |
-| 3 | `RunPackage`, `RunController`; manifest object `assistant`; read-only mount and masks in `PluginSandbox` | §3.2, §4.2 to §4.4, §4.6. First only `output.kind: text`. |
-| 4 | `ProjectTools`, `ChangeSet`, review dialog | §2.9, §4.5 |
+| 3 | `RunPackage`, `RunController`; manifest object `assistant`; read-only mount and masks in `PluginSandbox` | §3.2, §4.2 to §4.4, §4.6. First only `output.kind: text`. **Built** in part, see §6.3. |
+| 4 | `ProjectTools`, `ChangeSet`, review dialog | §2.9, §4.5. **Built** in part, see §6.3. |
 | 5 | `MemoryStore`, `MemoryPolicy` (the function `decide`), log | §3.2 to §3.5, §3.9. **Built**, without the move to another folder. |
 | 6 | Suggestion dialog, memory window, settings page "AI memory" | §3.6, §3.8. Auto is added last. **Built** as one settings page, without `projectDefault`, see [what is missing](../features/ai-memory.md#not-built-yet). |
-| 7 | `codeclaude` on protocol 1 | §4.8, after question 6 |
+| 7 | `codeclaude` on protocol 1 | §4.8, after question 6. **Built** before question 6 was answered, not tried with the real CLI. |
 
 `PluginHost::handleRequest` (`src/plugins/PluginHost.cpp:220-260`) keeps the method and permission check and passes
 `assistant.toolCall` on to the `RunController`. New tests are registered with `aiditor_test(...)` in
@@ -1184,6 +1183,29 @@ Case 12 needs real bubblewrap. Where it is missing, the test must report "skippe
 
 **Quality of the templates** is not a unit test. Use the eval method of [TOK] §5 before a default template or a size limit
 is changed.
+
+### 6.3 Built differently
+
+Where this table and the sections above differ, the table describes the code.
+
+| Section | In the code |
+|---|---|
+| §2.4, §4.7 | The panel shows no chips and no warning about hidden characters in the context |
+| §2.4, §2.5 | `refactor` uses `ContextBuilder`: a budget in tokens, and also diagnostics, signatures and references |
+| §2.7 | The preview names what is attached, without sizes and without "Show package" |
+| §2.9, point 4; §6.2, case 8 | `edit: selection` is enforced for the file, not for the lines |
+| §2.9, point 5 | The review is a panel of the window that opens with the first suggestion. There is no "Accept all". |
+| §3.2 | No "Use memory of another folder…" |
+| §3.2, §3.5, R4 | **There is no project trust.** Project memory is Off for each new project, but the user can switch it on in any. |
+| §3.6 | No `projectDefault`. The page has one row with a choice of the plugin. |
+| §3.8 | One settings page instead of a dialog and a window, without "Later", "Start a new conversation" and the sizes against the limits. No "Remember this…", no `/remember`. |
+| §3.10, point 4 | The panel does not say how many notes were left out |
+| §4.2 | Plugins are not restarted when the project changes. `codeclaude` can still write to `~/.claude`, so R3 is open. |
+| §4.4 | `by` is `user` if the user wrote the current text, also after the note was unlocked. Every package is complete: `unchanged` is always `false`, and `conversations` has no effect. |
+| §4.5 | No `search_text`. Files ignored by git are not left out. `read_file` reads the saved file, without unsaved or suggested changes. |
+| §4.6 | The core reads only `text` and `outsideContent.seen` from the answer. Usage and cost come with `assistant.status`. |
+| §5, R1 | Git still runs outside of a sandbox, with file system monitor and hooks switched off |
+| §6.1 | `PackageBuilder`, `AssistantDock` and `PluginHost` do the work of `RunController`. `AssistantTools` and `EditApproval` stand for `ProjectTools` and `ChangeSet`. |
 
 ---
 

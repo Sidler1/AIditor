@@ -20,7 +20,8 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 
 ## Registered tests
 
-`tests/CMakeLists.txt` registers these tests with `ctest`:
+`tests/CMakeLists.txt` registers these tests with `ctest`, `tst_aieval` through
+`tests/eval/CMakeLists.txt`. `ctest --test-dir build -N` lists them.
 
 | Test | Source | Covers |
 |---|---|---|
@@ -33,7 +34,7 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 | `tst_pluginhost` | `tests/tst_pluginhost.cpp` | The assistant API of the plugin host (`assistant.toolCall`) and the rights the user confirms |
 | `tst_editapproval` | `tests/tst_editapproval.cpp` | Holding, accepting and rejecting suggested changes, conflicts, and the line diff |
 | `tst_diffpreview` | `tests/tst_diffpreview.cpp` | The panel for suggested changes and the way of an accepted change into the editor |
-| `bench_editor` | `tests/bench_editor.cpp` | Time limits for search, typing, bracket matching, syntax colors and diagnostics in a 200,000-line file |
+| `bench_editor` | `tests/bench_editor.cpp` | Time limits for search, typing, bracket matching, syntax colors and diagnostics in a 200,000-line file, without an assistant ([limits](features/ai-actions.md#guardrails)) |
 | `tst_treesitter` | `tests/tst_treesitter.cpp` | The [syntax layer](features/syntax.md): highlighting, functions and classes, parsing after a change and on a worker thread |
 | `tst_editorsyntax` | `tests/tst_editorsyntax.cpp` | [Colors in the editor](features/syntax.md#colors-in-the-editor): before and after a parse, after changes, only in visible lines, and without a grammar |
 | `tst_pluginprocess` | `tests/tst_pluginprocess.cpp` | JSON-RPC between the host and a plugin process |
@@ -51,12 +52,19 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 | `tst_memorymodes` | `tests/tst_memorymodes.cpp` | The [modes of the memory](features/ai-memory.md#modes) with real plugin processes, the notes of a run, what the sandbox hides, the settings page and the link in the panel |
 | `tst_codeclaude` | `tests/test_codeclaude.py` | Message, allowed tools, model alias and usage helpers, cancel and session handling of the codeclaude plugin |
 
+### Skipped cases
+
+`ctest` shows a test as passed even if cases of it were skipped. Run it with `-V` to see `SKIP`.
+
 `tst_pluginprocess`, `tst_lspclient`, `tst_languagefeatures`, `tst_structuredcontext` and
 `tst_codeclaude` need Python 3. If CMake finds no
 interpreter, it prints a warning and does not register them. `tst_pluginhost`,
-`tst_aipackage`, `tst_actionsui` and `tst_refactorflow` are always registered, but skip what
-needs a plugin if there is no `python3` in the `PATH`. `tst_contextbuilder` skips its two cases with a language
+`tst_aipackage`, `tst_actionsui`, `tst_memorymodes` and `tst_refactorflow` are always registered.
+Without `python3` in the `PATH`, `tst_aipackage` skips what needs a plugin and the others skip
+everything. `tst_contextbuilder` skips its two cases with a language
 server if CMake found no Python 3.
+`realSandboxHidesMemoryAndSettings` in `tst_memorymodes` is skipped where `bwrap` is missing or may
+not create a sandbox, for example inside of another one.
 Without tree-sitter grammars, `tst_treesitter` only checks that the syntax layer
 returns nothing, `tst_editorsyntax` that the regex rules stay in use, and
 `tst_structuredcontext` that the parts from the server are still there. `tst_aieval` is
@@ -85,10 +93,12 @@ skipped if the C++ or the Python grammar is missing.
 - `tst_aipackage` runs the same cases with `tests/fixtures/plaintransport` and with
   `plugins/codeclaude`. Both talk to `scripted_model.py`, which calls the tools that the
   test names and returns what it got to see. `fake_claude.py` takes the place of the CLI.
-  Another transport joins by one line in `transports()`.
+  How [another transport](features/ai-actions.md#writing-a-second-transport) joins.
 - `tst_refactorflow` uses the same plugins and stand-ins in the real main window, plus a
   script in place of `bwrap` that starts the plugin without a sandbox. The model can also
   be told to wait, to fail or to end the plugin.
+- `tst_memorymodes` starts `tests/fixtures/hostapi` with the same kind of script in place of `bwrap`.
+  Only `realSandboxHidesMemoryAndSettings` uses the real one.
 - `tst_codeclaude` is a Python `unittest` file for `plugins/codeclaude/main.py`.
   It covers `build_message`, the options for the CLI, the tool server, `alias_for` and
   `handle_result_event`. It also checks
@@ -96,6 +106,9 @@ skipped if the C++ or the Python grammar is missing.
   `assistant.run` with error `cancelled`, that a run started before
   `assistant.newSession` does not affect the new conversation, and that pending
   host requests are locked. It never starts the `claude` CLI.
+
+**What no test shows:** no test calls a live model, a real CLI of a vendor or the network. Whether an
+answer is good is not tested, see [what the eval cannot show](features/ai-eval.md#what-is-measured).
 
 ## Adding a test
 

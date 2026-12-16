@@ -11,7 +11,8 @@ format, all limits and the reasons.
 ## Modes
 
 Each assistant plugin has one mode for the notes of the open project and one for the notes of
-all projects.
+all projects. A single action can ask for less with its right `memory`: `read` sends the notes but allows
+no changes, `none` sends nothing.
 
 | Mode | The assistant gets the notes | Its changes |
 |---|---|---|
@@ -44,10 +45,23 @@ They are stored in the settings of the app:
 
 ## Settings page
 
-- The list shows notes, suggestions, changes that were saved without asking and that you have
-  not reviewed, or the archive. It shows the beginning of a note; the details show all of it.
+Settings → AI memory has the modes at the top and the editor for the notes below. Choose a list, then a
+note:
+
+| List | What you can do |
+|---|---|
+| Notes | Edit, pin, archive, move between this project and all projects, see the history, delete. "Let assistants change it" takes back the [lock](#who-may-do-what) of a note you wrote or edited. |
+| Suggestions | Save or archive as suggested, edit first, or reject |
+| Not reviewed | Keep or undo a change that was saved without asking |
+| Archive | Restore, see the history, delete |
+
+- "New note…" adds a note. This works in every mode, also in Off.
+- The list shows the beginning of a note; the details show all of it, who wrote it and why.
 - Edited texts are saved with Save, OK or Apply. Everything else is done at once.
-- Delete removes a note with its history and first lists other notes that say the same.
+- The history can bring back an older version or delete all older ones.
+- Archive and Delete list other notes that say the same or come from the same conversation. Delete
+  also removes the history and the suggestions for the note.
+- "Change log…" shows the latest 500 lines of the [log](#log).
 - The assistant panel has a link to this page while suggestions wait or a mode is Auto.
 
 ## Classes
@@ -80,7 +94,7 @@ All are in `src/ai/`, except for the page in `src/ui/MemoryPage.*`.
 - A damaged file, or one from a newer version, is ignored and never overwritten.
   `snapshot()` says why.
 - If the project folder was deleted and created again at the same place, its notes stay
-  hidden from assistants until `confirmProject()`.
+  hidden from assistants until you press "Use them here" on the settings page (`confirmProject()`).
 
 ## Who may do what
 
@@ -94,19 +108,31 @@ All are in `src/ai/`, except for the page in `src/ui/MemoryPage.*`.
   `unlock()` takes back the second.
 - An assistant has one way in, `assistantCall()`, with one entry per call. An archived entry
   does not exist for it.
-- One run can save 10 changes and suggest 10 more. A scope has at most 300 active notes, 50
-  open suggestions and 2 KiB of pinned text. At a limit, calls are refused; nothing is
-  removed to make room.
 - Each change starts a new version. The first version and the last 19 before the current one
   are kept.
 - A text that looks like a password is refused for an assistant. The user gets a warning
   first, also for hidden characters, which are removed when a text is saved.
 
+## Limits
+
+| What | Limit | Above it |
+|---|---|---|
+| Text of a note, reason of a change | 600 and 200 characters | Refused |
+| Active notes in a scope | 300 | A new one is refused, also for the user |
+| Pinned text in a scope | 2 KiB | Pinning is refused |
+| Open suggestions in a scope | 50 | Every change by an assistant is refused |
+| Changes saved in one run (Auto) | 10 | Suggested instead |
+| Suggestions in one run | 10 | Every further change in the run is refused |
+| Text sent with a run | 8 KiB | Left out and counted |
+| Older versions of a note | 20 | The oldest but the first is removed |
+
+Nothing else is removed to make room. The numbers are start values, not measured.
+
 ## Notes of a run
 
 Only active notes of a scope that is not Off are sent: all pinned ones, then up to 8 KiB in
 total, those of the project first and the latest first. The package says how many were left
-out. Damaged files and notes that wait for `confirmProject()` are not sent.
+out; the panel does not show it yet. Damaged files and notes that wait for `confirmProject()` are not sent.
 
 ## Calls
 
@@ -131,11 +157,12 @@ started.
 
 ## Not built yet
 
-- A default mode for new projects. Each project starts with Off, because AIditor does not know
-  yet which projects you trust.
+- A default mode for new projects, and trust per project. Each project starts with Off, but nothing stops
+  you from switching the memory on in a project you do not trust.
 - "Remember this…" in the editor and `/remember` in the panel.
 - Names of the outside sources. A suggestion only says that there were some.
 - Taking over the notes of a folder that was moved.
 
 `tst_memory` and `tst_memorymodes` test what is built, see [testing](../testing.md). The test
-with the real sandbox is skipped where `bwrap` may not create one.
+with the real sandbox is skipped where `bwrap` may not create one. `ctest` then still says "Passed", see
+[skipped cases](../testing.md#skipped-cases).

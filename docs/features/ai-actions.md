@@ -59,6 +59,10 @@ what this run has suggested. The action may read notes, but not suggest new ones
 
 Settings → AI actions edits the actions for all projects or for the open one.
 
+- It edits title, description, template, `needs`, input, menus, position and whether the action is
+  shown. `context`, `contextTokens`, `output` and `rights` can only be set in the file or by an
+  import. A new action can only answer: no edits, no project tools, no notes. To get an action with
+  more rights, duplicate one that has them.
 - Edits are saved with OK or Apply. Both refuse an action that is not valid and show it.
   New, duplicate, delete, reset and import are saved at once.
 - Next to each field stands where its value comes from, or "Reset" if this layer changes it.
@@ -73,12 +77,10 @@ Settings → AI actions edits the actions for all projects or for the open one.
 
 ## Not built yet
 
-- Only actions with `surroundings` in their `context` get it from `ContextBuilder`, so far
-  `refactor`. The others attach the open file as listed under [Package](#package). Sending
-  less there is a cut that needs the
-  [comparison of the design](../design/ai-threat-model-budget-guardrails.md#34-procedure-for-a-cut) first.
-  The [offline eval](ai-eval.md) shows which information a budget loses.
-- The settings page does not show `contextTokens`. It can be set in the file or by an import.
+- A token budget for the other built-in actions. They attach the open file as listed under
+  [Package](#package), and their `contextTokens` has no effect. Sending less there is a cut that
+  needs the [comparison of the design](../design/ai-threat-model-budget-guardrails.md#34-procedure-for-a-cut)
+  first. The [offline eval](ai-eval.md) shows which information a budget loses.
 - The right `edit: selection` is only enforced for the file, not for the selected lines.
 - The panel does not show what is attached, and nothing can be removed from it.
 - Every package is complete. Unchanged files are sent again in each turn.
@@ -150,11 +152,54 @@ Settings → AI actions edits the actions for all projects or for the open one.
 The panel asks before it sends a file that may contain secrets, such as `.env`. A file
 outside the project is named without its folder.
 
+## Writing a second transport
+
+A new AI vendor needs a new plugin and no change in `src/`. The smallest example is
+`tests/fixtures/plaintransport`, the complete one is `plugins/codeclaude`.
+
+1. Write a `plugin.json`:
+
+   ```json
+   {
+     "id": "example",
+     "name": "Example",
+     "version": "1.0.0",
+     "command": ["python3", "main.py"],
+     "capabilities": ["assistant"],
+     "permissions": ["assistant.context", "assistant.edit", "assistant.memory"],
+     "assistant": { "protocol": 1, "workspace": "none", "tools": true },
+     "network": { "hosts": ["api.example.org"] }
+   }
+   ```
+
+   `assistant.context` is required for a run, and the hosts must be named. `editor.read` and
+   `editor.write` are refused. All fields: [plugin rights](plugin-permissions.md) and
+   [assistant plugins](plugins.md#assistant-plugins).
+2. Answer [`assistant.run`](plugins.md#assistantrun). Pass the texts on as they are; the plugin adds
+   no instructions and no context of its own.
+3. Read stdin all the time. `assistant.cancel` can arrive while the plugin waits for the vendor or for
+   the result of a tool call. `plaintransport` does not handle the second case.
+4. Keep the conversation. Each package is complete, but has no earlier questions or answers.
+   `conversation.id` stays the same until the user starts a new one, which
+   `assistant.newSession` reports.
+5. If the vendor has tools or a memory of its own, say so with `ownTools` and `ownMemory`, and report
+   [outside content](plugins.md#assistanttoolcall).
+6. Install it with "Install plugin…" in the Plugins menu, or set `AIDITOR_PLUGIN_PATH` to the folder
+   around it.
+7. Add it to `transports()` in `tests/tst_aipackage.cpp`, and its rights to the confirmed ones in
+   `init()`. The same cases then run for it. In place of the vendor it must talk to
+   `tests/fixtures/scripted_model.py`.
+
+So far only these two have run, both with a stand-in for the model.
+
 ## Context within a budget
 
 `ContextBuilder` chooses what a run sends about the open file. It follows fixed rules, asks no
 model, and gives the same result for the same input. `PackageInput::builtContext` takes the
 result over into the package.
+
+**Used for** actions with `surroundings` in their `context`. Of the built-in ones that is only
+`refactor`.
 
 ```cpp
 builder->request(input, languageId, client, [](const ContextBuilder::Result &result) {
@@ -162,8 +207,8 @@ builder->request(input, languageId, client, [](const ContextBuilder::Result &res
 });
 ```
 
-**Budget.** `contextTokens` in the action, 200 to 100,000. The default is 4000; `fix` has 6000
-and `tests` 8000. These are start values, not measured. Tokens are estimated as bytes of
+**Budget.** `contextTokens` in the action, 200 to 100,000. The default is 4000, which `refactor` has.
+`fix` has 6000 and `tests` 8000 for later. These are start values, not measured. Tokens are estimated as bytes of
 UTF-8 divided by 4, with the frames and escaped characters. The sum of all items is never above
 the budget. Instruction, memory and tools do not count.
 
@@ -176,7 +221,7 @@ the budget. Instruction, memory and tools do not count.
 | 3 | `surroundings` | The function or class around the selection or cursor | Evenly on both sides |
 | 4 | `signatures` | Functions and classes whose code is not in part 3, at most 100 | Nearest first |
 | 5 | `references` | Uses of the name at the start of the selection, at most 30. In other files of the project only path and line. | Open file first, nearest first |
-| 6 | `surroundings` | 50 more lines on each side. All lines if the action lists `file` and nothing is selected. | Evenly on both sides |
+| 6 | `surroundings` | 50 more lines on each side. All lines if nothing is selected and the action lists `file` or uses `{{selection}}`, as `refactor` does. | Evenly on both sides |
 
 **What is left out first:** the parts from the last to the first, and inside a part the entries
 farthest away. Nothing of a part is sent once a more important one had to be cut, even if it
@@ -203,7 +248,7 @@ after that only the problems it has already reported are used.
 - the file lies outside of the open project, also through a link. Without a project or for an
   unsaved document there is nothing to check.
 
-The free prompt is sent without the file if one of the last two applies and nothing is selected.
+If the action needs nothing and nothing is selected, the last two only leave out the file.
 
 **Threads.** Nothing happens while the user types; only `request()` starts work. Checks, parsing and
 the choice run on worker threads. It does not read the memory of the assistant.
@@ -221,5 +266,41 @@ An import has two steps, so that the user can see everything before it is saved:
    also as a built-in action, it is skipped unless the choice is to replace it or to
    import it as a copy.
 
-`tst_actions`, `tst_contextbuilder` and `tst_aipackage` test these classes, `tst_actionsui` the user interface and
-`tst_refactorflow` the way from the selection to the accepted change, see [testing](../testing.md).
+## Guardrails
+
+**The editor works without AI.** An assistant runs only as a plugin that the user has enabled.
+
+- Without a running assistant there are no entries in the menu and the palette, and the panel says "No
+  assistant running". Actions and notes are read only once one starts or the settings are opened.
+- `src/editor/` includes nothing from `src/ai/` or `src/plugins/`.
+- Reading and writing actions and notes, choosing the context within a budget and comparing suggested
+  changes run on worker threads.
+
+**The editor stays fast.** `bench_editor` fails if the best of several runs in a document of 200,000
+lines takes longer than this:
+
+| Operation | Limit |
+|---|---|
+| Find next without a match | 200 ms |
+| Find previous with many matches | 50 ms |
+| Keystroke while a search is active | 50 ms |
+| Search for the partner of a bracket that has none | 100 ms |
+| Keystroke, and jump to other lines, with syntax colors | 50 ms each |
+| Keystroke and painting with 2000 problems | 50 ms |
+
+It tests the editor alone. **Nothing measures typing while an answer is streamed.** The design measured
+stalls there, and the rules against them are [not built yet](../design/ai-threat-model-budget-guardrails.md#8-what-is-built).
+
+## Tests
+
+| Test | Covers here |
+|---|---|
+| `tst_actions` | Layers, checks, preview, export and import |
+| `tst_actionsui` | Menu, palette and settings page, and no entries without an assistant |
+| `tst_contextbuilder` | Budget, order of the cuts, local checks |
+| `tst_aipackage` | Package, rights, and its way through both transports |
+| `tst_refactorflow` | From the selection to the accepted change, and editing and saving without an assistant |
+| `tst_aieval` | What the budget loses, see [offline eval](ai-eval.md) |
+| `bench_editor` | The limits above |
+
+How to run them: [testing](../testing.md).

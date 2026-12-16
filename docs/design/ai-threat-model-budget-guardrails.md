@@ -1,6 +1,7 @@
 # Design: AI threat model, context budget with eval set, and guardrails
 
-- **Date:** 2026-12-16. **Status:** design, nothing in it is built. Code was read at commit `95a75d8`.
+- **Date:** 2026-12-16. **Status:** design, built in part, see [section 8](#8-what-is-built). Code was
+  read at commit `95a75d8`, so "today" means that commit.
 - **Scope:** (d) threat model, (e) context budget and eval set per action, (f) guardrails. Parts (a) to (c) are in
   **[DES]** [ai-actions-and-memory.md](ai-actions-and-memory.md), which stays the reference for formats. Where this
   document adds to it or changes it, [section 5](#5-changes-to-des) says so.
@@ -609,3 +610,21 @@ The column "Build this" applies until somebody decides otherwise.
 | 8 | Is a run without `bwrap` still wanted on Linux, or should assistant plugins refuse to start, as on other systems? | Product with security | Start after the warning, memory Off |
 | 9 | Are the limits in §2.2 and the budgets in §4.2 right? | Measure in steps 3 to 5 | The values given |
 | 10 | Does the CLI's cache behave as assumed in §3.5 when separate processes share a conversation? | Measure after the cost fix | Keep `--resume` |
+
+---
+
+## 8. What is built
+
+| Part | State |
+|---|---|
+| §2.2 limits, log, origin; §2.3 ranks and system text | **Built,** see [AI memory](../features/ai-memory.md) and [package](../features/ai-actions.md#package) |
+| §3.1 limits of a package | **Built** |
+| §3.2 cuts | None was made. Instead, the new action `refactor` has a [budget in tokens](../features/ai-actions.md#context-within-a-budget) for the context. |
+| §3.3, §3.4 eval | 13 cases for `refactor` in `tests/eval/cases/` with stored answers, see [offline eval](../features/ai-eval.md). No `aiditor_eval`, no run with a model, so **no cut has passed §3.4**. |
+| §3.5 `--resume` | Kept. Not built: `unchanged` and both hints for long histories. |
+| §4.1 editor without AI | **Built** and tested by `tst_refactorflow` and `tst_actionsui`. All three gaps in the table are **still open**. "Stop" exists; a plugin that does not answer it blocks the assistant panel until it is stopped. |
+| §4.2 `bench_editor` | Its limits hold, and it now also covers syntax colors and diagnostics. **Not built:** `bench_assistant` and the streaming rules 1 to 3. |
+| §4.3 contract test | **Built** as `tst_aipackage`, with `codeclaude` and a small test plugin. No second real vendor yet. |
+| §4.4 network per host | The manifest and the dialog name the hosts. **Nothing enforces them,** there is no proxy. |
+| §4.5 other systems | Not built. Without `bwrap` an assistant plugin starts on every system, and the dialog for its rights warns; its memory is Off. |
+| §2.4, X-H1 | Not built: no limit for the length of a line from a plugin |
