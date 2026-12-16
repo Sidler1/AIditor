@@ -67,6 +67,33 @@ QString outsideText(OutsideContent outside)
     return {};
 }
 
+// As high as its text, within limits.
+class NoteEdit : public QPlainTextEdit {
+public:
+    explicit NoteEdit(QWidget *parent)
+        : QPlainTextEdit(parent)
+    {
+        connect(document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged,
+                this, &NoteEdit::fitHeight);
+        fitHeight();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QPlainTextEdit::resizeEvent(event);
+        fitHeight(); // the layout does not report lines that wrap in another way now
+    }
+
+private:
+    void fitHeight()
+    {
+        // The size of this kind of document counts lines.
+        const int lines =
+            std::clamp(int(document()->size().height()), kMinTextLines, kMaxTextLines);
+        setFixedHeight(lines * fontMetrics().lineSpacing() + 18);
+    }
+};
 } // namespace
 
 MemoryPage::MemoryPage(QWidget *parent)
@@ -210,19 +237,10 @@ QWidget *MemoryPage::createDetails()
     m_details->setObjectName(QStringLiteral("memoryDetailsBody"));
     m_state = textLabel("memoryState", {}, m_details);
     m_before = textLabel("memoryBefore", {}, m_details);
-    m_text = new QPlainTextEdit(m_details);
+    m_text = new NoteEdit(m_details);
     m_text->setObjectName(QStringLiteral("memoryNote"));
     m_text->setProperty("memoryText", true);
     m_text->setTabChangesFocus(true);
-    const auto fitHeight = [this] {
-        // The size of this kind of document counts lines.
-        const int lines =
-            std::clamp(int(m_text->document()->size().height()), kMinTextLines, kMaxTextLines);
-        m_text->setFixedHeight(lines * m_text->fontMetrics().lineSpacing() + 18);
-    };
-    connect(m_text->document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged,
-            m_text, fitHeight);
-    fitHeight();
     connect(m_text, &QPlainTextEdit::textChanged, this, &MemoryPage::textEdited);
     m_problem = textLabel("memoryProblem", {}, m_details);
     m_info = textLabel("mutedCaption", {}, m_details);

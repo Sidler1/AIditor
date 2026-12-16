@@ -15,6 +15,7 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSettings>
 #include <QStandardPaths>
 
@@ -147,6 +148,7 @@ private slots:
 
     void pageAsksBeforeAuto();
     void pageWarnsAboutCloudPlugins();
+    void pageShowsTheWholeNote();
     void pageEditsNotes();
     void pageAsksBeforeSavingASecret();
     void pageShowsHistoryAndLog();
@@ -950,6 +952,27 @@ void TstMemoryModes::pageWarnsAboutCloudPlugins()
     });
     choose(part<QComboBox>("memoryProjectMode"), MemoryMode::Auto);
     QCOMPARE(m_service->mode(kPlugin, kProject), MemoryMode::Ask);
+}
+
+void TstMemoryModes::pageShowsTheWholeNote()
+{
+    startHost();
+    addNote("Percent values are limited in src/clamp.cpp. Do not limit them again in the user "
+            "interface, because the second limit hides errors in the calculation.");
+    // As in the settings: the page gets its notes before it is shown.
+    m_page = std::make_unique<MemoryPage>();
+    m_page->setService(m_service.get());
+    QTRY_COMPARE(part<QListWidget>("memoryList")->count(), 1);
+    for (const int width : {700, 1600, 640}) {
+        m_page->resize(width, 600);
+        m_page->show();
+        QVERIFY(QTest::qWaitForWindowExposed(m_page.get()));
+        QCoreApplication::processEvents();
+        const auto *text = part<QPlainTextEdit>("memoryNote");
+        QVERIFY(text->toPlainText().endsWith("calculation."));
+        QVERIFY2(text->verticalScrollBar()->maximum() == 0,
+                 qPrintable(QStringLiteral("cut off at width %1").arg(width)));
+    }
 }
 
 void TstMemoryModes::pageEditsNotes()
