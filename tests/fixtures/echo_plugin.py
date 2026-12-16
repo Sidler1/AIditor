@@ -23,6 +23,8 @@ Notifications:
   splitStart     send a "marker" notification and the first part of the
                  deferred request's response in a single write
   splitEnd       send the rest of that response
+  longLines      send params.count "long" notifications, each a line of exactly
+                 params.bytes bytes, and a "marker" in a single write
   exit           exit normally with the deferred requests unanswered; sent as
                  a request, it stays unanswered too
   crash          die from SIGKILL with the deferred requests unanswered
@@ -57,6 +59,11 @@ def split_start():
     split_rest = line[cut:]
     # One write: once the host has seen the marker it also holds the fragment.
     write(encode({"method": "marker", "params": {}}) + line[:cut])
+
+
+def long_line(size):
+    empty = encode({"method": "long", "params": {"text": ""}})
+    return encode({"method": "long", "params": {"text": "x" * (size - len(empty))}})
 
 
 def write_in_pieces(line, count):
@@ -104,6 +111,9 @@ def handle(message):
         split_start()
     elif method == "splitEnd":
         write(split_rest)
+    elif method == "longLines":
+        write(long_line(params["bytes"]) * params["count"]
+              + encode({"method": "marker", "params": {}}))
     elif method == "exit":
         sys.exit(0)
     elif method == "crash":

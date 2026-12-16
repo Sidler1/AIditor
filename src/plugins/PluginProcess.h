@@ -14,8 +14,12 @@
 // on stdin/stdout. stderr is passed through to the application log.
 class PluginProcess : public QObject {
     Q_OBJECT
+    friend class TstPluginProcess; // lowers the line limit and watches the buffer
 
 public:
+    // Longest line from a plugin, with its newline. Longer ones are dropped.
+    static constexpr qsizetype kMaxLineLength = 16 * 1024 * 1024;
+
     // error is empty on success
     using ResponseHandler = std::function<void(const QJsonValue &result, const QJsonObject &error)>;
 
@@ -63,6 +67,7 @@ signals:
 
 private:
     void onReadyRead();
+    void dropOversizedLine();
     void handleLine(const QByteArray &line);
     void writeMessage(QJsonObject message);
     void failPendingRequests(const QString &reason);
@@ -73,6 +78,9 @@ private:
     QString m_projectRoot;
     QProcess m_process;
     QByteArray m_buffer;
+    qsizetype m_maxLineLength = kMaxLineLength;
+    bool m_discarding = false; // until the end of an oversized line
+    int m_oversizedLines = 0;  // in a row
     qint64 m_nextId = 1;
     QHash<qint64, ResponseHandler> m_pending;
     bool m_stopNotified = true;
