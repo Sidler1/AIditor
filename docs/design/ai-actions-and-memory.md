@@ -1,6 +1,7 @@
 # Design: AI actions, AI memory and the vendor-neutral run package
 
-- **Date:** 2026-12-16. **Status:** design, nothing in it is built. Code references were read at commit `fb1d9e2`.
+- **Date:** 2026-12-16. **Status:** design. Built: the UI-free part of section 2, see
+  [AI actions](../features/ai-actions.md). Code references were read at commit `fb1d9e2`.
 - **Scope:** (a) the action format, (b) the memory format and its rights, (c) the package that the core hands to a
   plugin. Every value in this document is the value to implement. Where a value is a guess, it says so and the question
   is listed in [section 7](#7-open-questions) together with the default to build.
@@ -243,7 +244,8 @@ The built-in file is compiled in as a Qt resource (`resources/ai/actions.json`).
 
 `<config>` is `QStandardPaths::GenericConfigLocation` + `/AIditor`, the root that `PluginHost::installRoot()` uses today
 (`src/plugins/PluginHost.cpp:35-39`). `<projectKey>` is defined in §3.2. All files are written with `QSaveFile` and mode
-0600.
+0600. As in §3.2, every change takes a `QLockFile` and reads the files again first, so that two windows do not undo each
+other's changes.
 
 **Merge:** for each id, start with the built-in action, then replace the fields that the global layer names, then those
 that the project layer names. **The project wins.** Objects (`input`, `output`, `rights`) and arrays are replaced as a
@@ -298,7 +300,7 @@ rights, `document` is hidden, `review` is available, `tests` and `chat` are buil
 
 | Command | Effect |
 |---|---|
-| Reset field | Removes this field from the current layer; the lower layer shows through |
+| Reset field | Removes this field from the current layer; the lower layer shows through. Refused if the result breaks a rule of §2.2, for example the default output with changed rights; "Reset action" always works. |
 | Reset action | Removes the id from the current layer. For a custom action the button is called "Delete action" and asks first. |
 | Reset all standard actions | Removes every override of built-in actions from the current layer after one question. **Custom actions stay.** |
 
@@ -323,7 +325,8 @@ New page "AI actions" in `SettingsDialog`, built after `DESIGN.md` §8.11:
 **Preview** below the template, updated 200 ms after the last key:
 
 - It shows the finished instruction with real values from the active editor; without an editor it uses fixed sample data
-  (`"src/sample.cpp"`, C++, lines 3 to 5) and says "Sample data".
+  (`"src/sample.cpp"`, C++, lines 3 to 5) and says "Sample data". It does the same if the editor does not meet `needs`,
+  for example without a selection. A required input that is still empty is shown as `sample input`.
 - Inserted values are highlighted. Unknown placeholders are red, with their position.
 - Below that: the list of context items with estimated size, the effective rights, and "Show package", which opens the
   exact JSON of §4.3.
@@ -366,7 +369,8 @@ export contains no project path, no memory and no mode. It is also the way to sh
 2. A dialog lists every action with title, **full template** and rights. Characters from §3.7 are marked. Rights are
    highlighted if they are wider than `edit: none` or include `memory: propose`.
 3. Nothing is ticked at the start. The user chooses the target layer and, for an id that exists there, **Skip** (default),
-   **Replace** or **Import as copy** (`review-2`).
+   **Replace** or **Import as copy** (`review-2`). An id exists there if the layer or one below it knows it. So an
+   import never replaces a built-in action without this choice.
 4. Only ticked actions are written, in one atomic write.
 
 The import never reads another file, follows no path from the file and changes no other setting.
@@ -1127,12 +1131,12 @@ knowledge and need a look at their documentation when such a plugin is written.
 
 ### 6.1 Parts and order
 
-New code goes to `src/assistant/`; it knows nothing about a vendor. `AssistantDock` sends through `RunController` instead
+New code goes to `src/ai/`; it knows nothing about a vendor. `AssistantDock` sends through `RunController` instead
 of calling the plugin itself (`src/app/AssistantDock.cpp:767-783`).
 
 | Step | Parts | Content |
 |---|---|---|
-| 1 | `ActionCatalog`, `TemplateExpander` | Load, merge, validate, import, export; one function for preview and run (§2) |
+| 1 | `Action`, `TemplateStore`, `ActionRegistry`, `TemplateRenderer` | Load, merge, validate, import, export; one function for preview and run (§2). **Built.** |
 | 2 | Settings page "AI actions", editor submenu, `/` completion | §2.5, §2.7. The editor gets its first own context menu. |
 | 3 | `RunPackage`, `RunController`; manifest object `assistant`; read-only mount and masks in `PluginSandbox` | §3.2, §4.2 to §4.4, §4.6. First only `output.kind: text`. |
 | 4 | `ProjectTools`, `ChangeSet`, review dialog | §2.9, §4.5 |

@@ -1,0 +1,71 @@
+{
+  "format": "aiditor-actions",
+  "formatVersion": 1,
+  "actions": {
+    "chat": {
+      "revision": 1,
+      "title": "Chat",
+      "description": "The free prompt in the assistant panel.",
+      "template": "{{input}}",
+      "needs": "nothing",
+      "input": { "mode": "required", "label": "Ask the assistant" },
+      "context": ["selection", "file"],
+      "output": { "kind": "any" },
+      "rights": { "read": "project", "edit": "project", "memory": "propose" },
+      "menus": [],
+      "order": 0
+    },
+    "explain": {
+      "revision": 1,
+      "title": "Explain",
+      "description": "Explain the selection or the open file.",
+      "template": "Explain {{selection}} from {{file}}.\nSay in one sentence what it does, then explain only the parts that are not obvious. Mention errors you notice, but do not change anything.",
+      "needs": "selectionOrFile",
+      "input": { "mode": "optional", "label": "What do you want to know?" },
+      "context": ["selection", "file"],
+      "output": { "kind": "text" },
+      "rights": { "read": "project", "edit": "none", "memory": "read" },
+      "menus": ["editor", "dock", "palette"],
+      "order": 10
+    },
+    "fix": {
+      "revision": 1,
+      "title": "Fix",
+      "description": "Find and fix a problem in the selection or the open file.",
+      "template": "Find and fix the problem in {{selection}} from {{file}}.\nChange only what the fix needs. Keep the style of the file. Then say in two or three sentences what was wrong.",
+      "needs": "selectionOrFile",
+      "input": { "mode": "optional", "label": "What is wrong?" },
+      "context": ["selection", "file"],
+      "output": { "kind": "diff" },
+      "rights": { "read": "project", "edit": "file", "memory": "propose" },
+      "menus": ["editor", "dock", "palette"],
+      "order": 20
+    },
+    "tests": {
+      "revision": 1,
+      "title": "Write tests",
+      "description": "Write tests for the selection or the open file.",
+      "template": "Write tests for {{selection}} from {{file}}.\nUse the test framework, the folder and the naming that the project already uses; look at an existing test first. Test behaviour, including at least one error case. Do not change the code under test.",
+      "needs": "selectionOrFile",
+      "input": { "mode": "optional", "label": "What should be tested?" },
+      "context": ["selection", "file"],
+      "output": { "kind": "diff" },
+      "rights": { "read": "project", "edit": "project", "memory": "propose" },
+      "menus": ["editor", "dock", "palette"],
+      "order": 30
+    },
+    "document": {
+      "revision": 1,
+      "title": "Document",
+      "description": "Add documentation comments to the selection or the open file.",
+      "template": "Add documentation comments to {{selection}} from {{file}}.\nUse the usual comment style for {{language}} and for this file. Describe purpose, parameters, return value and errors where they are not obvious. Do not change code.",
+      "needs": "selectionOrFile",
+      "input": { "mode": "optional", "label": "Anything special?" },
+      "context": ["selection", "file"],
+      "output": { "kind": "diff" },
+      "rights": { "read": "project", "edit": "selection", "memory": "read" },
+      "menus": ["editor", "dock", "palette"],
+      "order": 40
+    }
+  }
+}
