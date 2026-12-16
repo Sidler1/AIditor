@@ -1,7 +1,9 @@
 # Plugin rights
 
 A plugin states in its `plugin.json` what it wants to do. The user confirms
-these rights before the plugin starts, and the host refuses everything else.
+these rights before the plugin starts, and the host refuses requests for anything
+else. The project folder needs no right: the sandbox gives every plugin read and
+write access to it, see [Plugins](plugins.md#paths).
 
 ```json
 {
