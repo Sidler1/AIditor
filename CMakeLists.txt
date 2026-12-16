@@ -42,6 +42,11 @@ qt_add_library(aiditor_lib STATIC
     src/editor/OverlayScrollBar.h
     src/editor/SyntaxHighlighter.cpp
     src/editor/SyntaxHighlighter.h
+    src/lsp/LspClient.cpp
+    src/lsp/LspClient.h
+    src/lsp/LspFrameParser.cpp
+    src/lsp/LspFrameParser.h
+    src/lsp/LspTypes.h
     src/plugins/AssistantTools.cpp
     src/plugins/AssistantTools.h
     src/plugins/EditApproval.cpp
