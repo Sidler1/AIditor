@@ -37,7 +37,8 @@ class BuildPromptTest(unittest.TestCase):
         self.build_prompt = load_plugin().build_prompt
 
     def test_without_file_text_the_prompt_is_unchanged(self):
-        for context in (None, {}, {"path": "a.py"}, {"path": "a.py", "text": ""}):
+        for context in (None, {}, {"path": "a.py"}, {"path": "a.py", "text": ""},
+                        {"selection": "x"}):  # useless without the file text
             with self.subTest(context=context):
                 self.assertEqual(self.build_prompt("Explain", context), "Explain")
 
@@ -86,12 +87,15 @@ class AliasForTest(unittest.TestCase):
                             ("claude-sonnet-4-6", "sonnet"),
                             ("claude-haiku-4-5-20251001", "haiku"),
                             ("opus", "opus"),
+                            ("sonnet", "sonnet"),
+                            ("haiku", "haiku"),
+                            ("Claude-OPUS-4-8", "opus"),
                             ("Claude-Sonnet-4-6", "sonnet")):
             with self.subTest(name=name):
                 self.assertEqual(self.alias_for(name), alias)
 
     def test_unknown_or_missing_model_has_no_alias(self):
-        for name in ("default", "gpt-x", "", None):
+        for name in ("default", "gpt-x", "gpt-4", "", None):
             with self.subTest(name=name):
                 self.assertIsNone(self.alias_for(name))
 
@@ -127,10 +131,23 @@ class HandleResultEventTest(unittest.TestCase):
         status = self.status_after({"total_cost_usd": 0.5}, "opus")
         self.assertEqual(status["turnCostUsd"], 0.5)
         self.assertEqual(status["costUsd"], 0.75)
+        self.assertEqual(self.plugin.total_cost_usd, 0.75)
+
+    def test_integer_cost_is_reported_as_float(self):
+        status = self.status_after({"total_cost_usd": 1}, None)
+        self.assertEqual(status["turnCostUsd"], 1.0)
+        self.assertIsInstance(status["turnCostUsd"], float)
+
+    def test_non_numeric_cost_is_not_added_up(self):
+        for bad in (None, "0.5", [1], {"a": 1}):
+            with self.subTest(cost=bad):
+                self.assertEqual(self.status_after({"total_cost_usd": bad}, None),
+                                 {"state": "idle"})
+                self.assertEqual(self.plugin.total_cost_usd, 0.0)
 
     def test_missing_or_malformed_fields_are_left_out(self):
         for event in ({}, {"total_cost_usd": "0.25", "usage": [1, 2]},
-                      {"total_cost_usd": None, "usage": None}):
+                      {"total_cost_usd": None, "usage": None}, {"usage": "x"}):
             with self.subTest(event=event):
                 self.assertEqual(self.status_after(event, "opus"), {"state": "idle"})
 
@@ -138,8 +155,19 @@ class HandleResultEventTest(unittest.TestCase):
         status = self.status_after({"usage": {"input_tokens": 5, "output_tokens": "7"}}, "opus")
         self.assertEqual(status["contextUsed"], 5)
 
+    def test_missing_token_counts_are_zero(self):
+        for usage, used in (({"output_tokens": 7}, 7), ({}, 0)):
+            with self.subTest(usage=usage):
+                status = self.status_after({"usage": usage}, "opus")
+                self.assertEqual(status, {"state": "idle", "contextUsed": used,
+                                          "contextWindow": 1000000})
+
+    def test_fractional_token_counts_are_truncated(self):
+        usage = {"input_tokens": "lots", "output_tokens": 5.9, "cache_read_input_tokens": None}
+        self.assertEqual(self.status_after({"usage": usage}, "sonnet")["contextUsed"], 5)
+
     def test_context_window_is_zero_for_an_unknown_model(self):
-        for model in (None, "default", "gpt-x"):
+        for model in (None, "", "default", "gpt-x"):
             with self.subTest(model=model):
                 status = self.status_after({"usage": {"input_tokens": 5}}, model)
                 self.assertEqual(status["contextWindow"], 0)

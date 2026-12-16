@@ -2,6 +2,8 @@
 // process, the scriptable plugin in fixtures/echo_plugin.py.
 #include <QtTest>
 
+#include <QRegularExpression>
+
 #include "plugins/PluginProcess.h"
 
 namespace {
@@ -45,14 +47,18 @@ class TstPluginProcess : public QObject {
 
 private slots:
     void responsesMatchRequestsById();
+    void threeOpenRequestsThenMoreRequests();
     void errorResponseReachesItsRequest();
     void responseWithUnknownIdIsIgnored();
     void notificationsBothWays();
+    void notificationArrivesBeforeTheResponse();
     void pluginRequestIsNotANotification();
     void pendingRequestsFailOnExit_data();
     void pendingRequestsFailOnExit();
+    void requestThatEndsThePluginFailsToo();
     void failedStartReportsStopped();
     void partialLineIsBuffered();
+    void lineInManyPiecesKeepsTheStreamInSync();
 };
 
 void TstPluginProcess::responsesMatchRequestsById()
@@ -78,6 +84,42 @@ void TstPluginProcess::responsesMatchRequestsById()
     QCOMPARE(log.at(1).request, QStringLiteral("first"));
     QCOMPARE(log.at(1).result.toObject(), first);
     QVERIFY(log.at(1).error.isEmpty());
+}
+
+void TstPluginProcess::threeOpenRequestsThenMoreRequests()
+{
+    QList<Reply> log;
+    PluginProcess plugin(echoManifest());
+    QVERIFY(startAndWait(plugin));
+
+    QSet<qint64> ids;
+    for (int i = 0; i < 3; ++i) {
+        const QString tag = QStringLiteral("req%1").arg(i);
+        ids.insert(plugin.sendRequest(QStringLiteral("defer"), {{QStringLiteral("tag"), tag}},
+                                      logTo(log, tag)));
+    }
+    QCOMPARE(ids.size(), 3);
+    plugin.sendNotification(QStringLiteral("flush"), {});
+
+    QTRY_COMPARE(log.size(), 3);
+    for (const Reply &reply : std::as_const(log)) {
+        QVERIFY(reply.error.isEmpty());
+        QCOMPARE(reply.result.toObject().value(QStringLiteral("tag")).toString(), reply.request);
+    }
+    log.clear();
+
+    // A plain request afterwards still works and carries the params back.
+    const QJsonObject params{{QStringLiteral("x"), 42}};
+    plugin.sendRequest(QStringLiteral("echo"), params, logTo(log, QStringLiteral("echo")));
+    QTRY_COMPARE(log.size(), 1);
+    QVERIFY(log.at(0).error.isEmpty());
+    QCOMPARE(log.at(0).result.toObject(), params);
+
+    // Unknown methods come back as an error object, not as a result.
+    plugin.sendRequest(QStringLiteral("nope"), {}, logTo(log, QStringLiteral("nope")));
+    QTRY_COMPARE(log.size(), 2);
+    QCOMPARE(log.at(1).request, QStringLiteral("nope"));
+    QCOMPARE(log.at(1).error.value(QStringLiteral("code")).toInt(), -32601);
 }
 
 void TstPluginProcess::errorResponseReachesItsRequest()
@@ -124,6 +166,33 @@ void TstPluginProcess::notificationsBothWays()
     QCOMPARE(notifications.at(0).at(0).toString(), QStringLiteral("announced"));
     QCOMPARE(notifications.at(0).at(1).toJsonObject(), params);
     QCOMPARE(requests.size(), 0);
+}
+
+void TstPluginProcess::notificationArrivesBeforeTheResponse()
+{
+    QList<Reply> log;
+    PluginProcess plugin(echoManifest());
+    QSignalSpy notifications(&plugin, &PluginProcess::notificationReceived);
+    QVERIFY(startAndWait(plugin));
+
+    const QJsonObject params{{QStringLiteral("percent"), 50},
+                             {QStringLiteral("label"), QStringLiteral("half")}};
+    qsizetype notificationsAtReply = -1;
+    plugin.sendRequest(QStringLiteral("notify"),
+                       {{QStringLiteral("method"), QStringLiteral("progress")},
+                        {QStringLiteral("params"), params}},
+                       [&](const QJsonValue &result, const QJsonObject &error) {
+                           notificationsAtReply = notifications.size();
+                           log.append({QStringLiteral("notify"), result, error});
+                       });
+
+    QTRY_COMPARE(log.size(), 1);
+    QVERIFY(log.at(0).error.isEmpty());
+    QCOMPARE(log.at(0).result.toString(), QStringLiteral("ok"));
+    QCOMPARE(notificationsAtReply, 1);
+    QCOMPARE(notifications.size(), 1);
+    QCOMPARE(notifications.at(0).at(0).toString(), QStringLiteral("progress"));
+    QCOMPARE(notifications.at(0).at(1).toJsonObject(), params);
 }
 
 void TstPluginProcess::pluginRequestIsNotANotification()
@@ -186,6 +255,28 @@ void TstPluginProcess::pendingRequestsFailOnExit()
     QCOMPARE(failed, QStringList({QStringLiteral("a"), QStringLiteral("b")}));
 }
 
+void TstPluginProcess::requestThatEndsThePluginFailsToo()
+{
+    QList<Reply> log;
+    PluginProcess plugin(echoManifest());
+    QSignalSpy stopped(&plugin, &PluginProcess::stopped);
+    QVERIFY(startAndWait(plugin));
+
+    plugin.sendRequest(QStringLiteral("defer"), {}, logTo(log, QStringLiteral("a")));
+    plugin.sendRequest(QStringLiteral("defer"), {}, logTo(log, QStringLiteral("b")));
+    plugin.sendRequest(QStringLiteral("exit"), {}, logTo(log, QStringLiteral("exit")));
+    QCOMPARE(log.size(), 0);
+
+    QTRY_COMPARE(stopped.size(), 1);
+    QVERIFY(!plugin.isRunning());
+    QCOMPARE(log.size(), 3);
+    for (const Reply &reply : std::as_const(log)) {
+        QVERIFY(reply.result.isNull());
+        QCOMPARE(reply.error.value(QStringLiteral("code")).toInt(), -32099);
+        QVERIFY(!reply.error.value(QStringLiteral("message")).toString().isEmpty());
+    }
+}
+
 void TstPluginProcess::failedStartReportsStopped()
 {
     PluginManifest manifest = echoManifest();
@@ -220,6 +311,32 @@ void TstPluginProcess::partialLineIsBuffered()
     QTRY_COMPARE(log.size(), 1);
     QCOMPARE(log.at(0).result.toObject(), params);
     QVERIFY(log.at(0).error.isEmpty());
+}
+
+void TstPluginProcess::lineInManyPiecesKeepsTheStreamInSync()
+{
+    // A torn line would be parsed as invalid JSON and logged as a warning.
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("invalid JSON-RPC line")));
+
+    QList<Reply> log;
+    PluginProcess plugin(echoManifest());
+    QVERIFY(startAndWait(plugin));
+
+    // Seven pieces cut through the JSON text and through multi-byte characters.
+    const QString text = QStringLiteral("héllo wörld ✓ ").repeated(6);
+    plugin.sendRequest(QStringLiteral("chunked"),
+                       {{QStringLiteral("text"), text}, {QStringLiteral("chunks"), 7}},
+                       logTo(log, QStringLiteral("chunked")));
+    QTRY_COMPARE(log.size(), 1);
+    QVERIFY(log.at(0).error.isEmpty());
+    QCOMPARE(log.at(0).result.toObject().value(QStringLiteral("text")).toString(), text);
+
+    // The next message is parsed normally.
+    const QJsonObject params{{QStringLiteral("after"), true}};
+    plugin.sendRequest(QStringLiteral("echo"), params, logTo(log, QStringLiteral("echo")));
+    QTRY_COMPARE(log.size(), 2);
+    QVERIFY(log.at(1).error.isEmpty());
+    QCOMPARE(log.at(1).result.toObject(), params);
 }
 
 QTEST_GUILESS_MAIN(TstPluginProcess)

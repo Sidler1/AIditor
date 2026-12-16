@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 """Scriptable JSON-RPC plugin for tst_pluginprocess. Python stdlib only.
 
-The test drives every step with a message, so nothing here sleeps.
+The test drives every step with a message. Only "chunked" pauses, to spread
+its pieces over several reads; no test result depends on the length of it.
 
 Requests:
   echo    answered at once with its params
   fail    answered at once with a JSON-RPC error
   defer   kept open until a later notification
+  notify  sends the notification named by params.method with params.params,
+          then answers with "ok"
+  chunked answered with {"text": params.text}, written in params.chunks pieces
+          cut at arbitrary bytes
+  other   answered with the JSON-RPC error "unknown method"
 
 Notifications:
   flush          answer the deferred requests, newest first
@@ -17,7 +23,8 @@ Notifications:
   splitStart     send a "marker" notification and the first part of the
                  deferred request's response in a single write
   splitEnd       send the rest of that response
-  exit           exit normally with the deferred requests unanswered
+  exit           exit normally with the deferred requests unanswered; sent as
+                 a request, it stays unanswered too
   crash          die from SIGKILL with the deferred requests unanswered
 """
 
@@ -25,6 +32,7 @@ import json
 import os
 import signal
 import sys
+import time
 
 deferred = []  # (id, params)
 split_rest = b""
@@ -51,6 +59,14 @@ def split_start():
     write(encode({"method": "marker", "params": {}}) + line[:cut])
 
 
+def write_in_pieces(line, count):
+    size = -(-len(line) // count)  # rounded up
+    for start in range(0, len(line), size):
+        if start:
+            time.sleep(0.05)
+        write(line[start:start + size])
+
+
 def handle(message):
     method = message.get("method")
     params = message.get("params")
@@ -68,6 +84,12 @@ def handle(message):
         write(encode({"id": request_id, "error": {"code": -32001, "message": "refused"}}))
     elif method == "defer":
         deferred.append((request_id, params))
+    elif method == "notify":
+        write(encode({"method": params["method"], "params": params["params"]}))
+        write(encode({"id": request_id, "result": "ok"}))
+    elif method == "chunked":
+        write_in_pieces(encode({"id": request_id, "result": {"text": params["text"]}}),
+                        params["chunks"])
     elif method == "flush":
         while deferred:
             deferred_id, deferred_params = deferred.pop()
@@ -86,6 +108,8 @@ def handle(message):
         sys.exit(0)
     elif method == "crash":
         os.kill(os.getpid(), signal.SIGKILL)
+    elif request_id is not None:
+        write(encode({"id": request_id, "error": {"code": -32601, "message": "unknown method"}}))
 
 
 for raw_line in sys.stdin.buffer:
