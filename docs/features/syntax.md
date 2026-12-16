@@ -51,6 +51,9 @@ Give `SyntaxService` the text with `setDocument()` and report each change with
 | `enclosingSymbol(position)` | The innermost function or class around a cursor |
 | `symbols()` | Name, range and signature of the functions and classes in a file, without those inside function bodies |
 
+The [structured context](structured-context.md) combines the last two with answers
+from a language server.
+
 Without a grammar for the language, `SyntaxTree::supports()` is false, trees are
 null, queries return nothing and `parsed()` is not emitted.
 

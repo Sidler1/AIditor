@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <functional>
+#include <optional>
 
 #include "LspFrameParser.h"
 #include "LspTypes.h"
@@ -78,6 +79,9 @@ public:
     void openDocument(const QString &path, const QString &languageId, const QString &text);
     void changeDocument(const QString &path, const QString &text);
     void closeDocument(const QString &path);
+    // The latest diagnostics for the current text of an open document. nullopt
+    // until the server has reported on that text, and after the server has ended.
+    std::optional<QList<LspDiagnostic>> diagnostics(const QString &path) const;
 
     void hover(const QString &path, LspPosition position, Handler<LspHover> handler);
     void definition(const QString &path, LspPosition position, Handler<QList<LspLocation>> handler);
@@ -94,6 +98,7 @@ private:
         QString languageId;
         QString text;
         int version = 1;
+        std::optional<QList<LspDiagnostic>> diagnostics = {};
     };
     struct PendingRequest {
         Handler<QJsonValue> handler;

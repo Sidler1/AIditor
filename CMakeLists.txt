@@ -34,6 +34,8 @@ qt_add_library(aiditor_lib STATIC
     src/app/SettingsDialog.h
     src/app/WelcomeWidget.cpp
     src/app/WelcomeWidget.h
+    src/context/StructuredContext.cpp
+    src/context/StructuredContext.h
     src/editor/CodeTooltip.cpp
     src/editor/CodeTooltip.h
     src/editor/DiagnosticMarks.cpp

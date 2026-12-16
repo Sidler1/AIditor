@@ -258,6 +258,8 @@ void LspClient::finish(State state)
 {
     m_stopTimer.stop();
     releaseProcess();
+    for (Document &document : m_documents)
+        document.diagnostics.reset();
     const QHash<qint64, PendingRequest> requests = std::exchange(m_pending, {});
     setState(state);
     failRequests(requests);
@@ -371,6 +373,7 @@ void LspClient::changeDocument(const QString &path, const QString &text)
         return;
     it->text = text;
     ++it->version;
+    it->diagnostics.reset();
     if (!isServing() || !m_sendsChanges)
         return;
     QJsonObject id = documentId(key);
@@ -387,6 +390,11 @@ void LspClient::closeDocument(const QString &path)
     if (m_documents.remove(key) && isServing() && m_sendsOpenClose)
         sendNotification(QStringLiteral("textDocument/didClose"),
                          QJsonObject{{QStringLiteral("textDocument"), documentId(key)}});
+}
+
+std::optional<QList<LspDiagnostic>> LspClient::diagnostics(const QString &path) const
+{
+    return m_documents.value(QDir::cleanPath(path)).diagnostics;
 }
 
 void LspClient::sendOpen(const QString &path, const Document &document)
@@ -560,12 +568,14 @@ void LspClient::handleDiagnostics(const QJsonObject &params)
         return;
     // Positions in an older text would be wrong; the server sends new ones.
     const QJsonValue version = params.value(QStringLiteral("version"));
-    const auto document = m_documents.constFind(path);
-    if (document != m_documents.cend() && version.isDouble() && version.toInt() < document->version)
+    const auto document = m_documents.find(path);
+    if (document != m_documents.end() && version.isDouble() && version.toInt() < document->version)
         return;
 
     QList<LspDiagnostic> diagnostics;
     for (const QJsonValue &entry : params.value(QStringLiteral("diagnostics")).toArray())
         diagnostics.append(parseDiagnostic(entry));
+    if (document != m_documents.end())
+        document->diagnostics = diagnostics;
     emit diagnosticsPublished(path, diagnostics);
 }

@@ -81,6 +81,11 @@ The client itself is in `src/lsp/` and needs only Qt Core:
    exactly once, with a result or an `LspError`, and never before the call returns.
 4. Show `diagnosticsPublished()`. Each signal replaces the earlier diagnostics of
    that file. Diagnostics for an older version of the text are dropped.
+   `diagnostics()` returns the latest ones of an open document, or nothing while
+   the server has not checked the current text.
+
+To get references and diagnostics together with the structure of the code, use the
+[structured context](structured-context.md).
 
 Positions count lines and UTF-16 units from 0, like a `QString` index in a line.
 Each change sends the whole text, so the caller should collect fast typing
