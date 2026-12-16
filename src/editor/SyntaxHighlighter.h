@@ -20,6 +20,10 @@ inline const QColor kCurrentMatch{0xff, 0xb8, 0x6c};
 // Recessed surface (#1a1b23 in dark.qss) — inline-code background in the
 // assistant transcript (set via QTextCharFormat, unreachable from QSS).
 inline const QColor kRecessedSurface{0x1a, 0x1b, 0x23};
+// Dracula red (#ff5555) and orange (#ffb86c) — underline and gutter mark of
+// errors and warnings (ExtraSelections, unreachable from QSS).
+inline const QColor kError{0xff, 0x55, 0x55};
+inline const QColor kWarning{0xff, 0xb8, 0x6c};
 } // namespace EditorTheme
 
 class SyntaxHighlighter : public QSyntaxHighlighter {

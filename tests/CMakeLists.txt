@@ -25,11 +25,12 @@ aiditor_test(tst_diffpreview)
 aiditor_test(bench_editor)
 aiditor_test(tst_treesitter)
 aiditor_test(tst_editorsyntax)
+aiditor_test(tst_codemarks)
 
 # Tests that need a Python 3 interpreter: the app itself builds without one.
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
-    foreach(name tst_pluginprocess tst_lspclient)
+    foreach(name tst_pluginprocess tst_lspclient tst_languagefeatures)
         aiditor_test(${name})
         target_compile_definitions(${name} PRIVATE
             PYTHON3_EXECUTABLE="${Python3_EXECUTABLE}"
@@ -39,5 +40,5 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME tst_codeclaude
         COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/test_codeclaude.py -v)
 else()
-    message(WARNING "Python 3 not found: tst_pluginprocess, tst_lspclient and tst_codeclaude are not registered")
+    message(WARNING "Python 3 not found: tst_pluginprocess, tst_lspclient, tst_languagefeatures and tst_codeclaude are not registered")
 endif()

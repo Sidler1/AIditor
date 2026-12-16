@@ -149,6 +149,39 @@ private slots:
         qInfo() << "jump to other lines (C++):" << jump << "us";
         QVERIFY2(jump < 50000, qPrintable(QStringLiteral("jump took %1us").arg(jump)));
     }
+
+    // Many diagnostics, all close to the cursor, must not slow down typing: they
+    // move with the text, and only a limited number in visible lines is drawn.
+    void diagnostics()
+    {
+        const int first = kLines / 2;
+        m_ed.gotoLine(first);
+        const auto keyAndPaint = [this] {
+            qint64 best = std::numeric_limits<qint64>::max();
+            for (int i = 0; i < 10; ++i) {
+                QElapsedTimer t;
+                t.start();
+                m_ed.textCursor().insertText(QStringLiteral("x"));
+                QCoreApplication::processEvents(); // marks are drawn once, after the key
+                best = qMin(best, t.nsecsElapsed() / 1000);
+            }
+            return best;
+        };
+        const qint64 without = keyAndPaint();
+        QList<LspDiagnostic> list;
+        for (int i = 0; i < 2000; ++i)
+            list.append({{{first + i / 100, i % 40}, {first + i / 100, i % 40 + 1}},
+                         LspDiagnostic::Severity::Warning,
+                         QStringLiteral("message"),
+                         {},
+                         {}});
+        m_ed.setDiagnostics(list);
+        const qint64 with = keyAndPaint();
+        m_ed.setDiagnostics({});
+        qInfo() << "keystroke and paint:" << without << "us, with 2000 diagnostics:" << with
+                << "us";
+        QVERIFY2(with < 50000, qPrintable(QStringLiteral("keystroke took %1us").arg(with)));
+    }
 };
 
 QTEST_MAIN(BenchEditor)

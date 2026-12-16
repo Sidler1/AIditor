@@ -34,18 +34,30 @@ qt_add_library(aiditor_lib STATIC
     src/app/SettingsDialog.h
     src/app/WelcomeWidget.cpp
     src/app/WelcomeWidget.h
+    src/editor/CodeTooltip.cpp
+    src/editor/CodeTooltip.h
+    src/editor/DiagnosticMarks.cpp
+    src/editor/DiagnosticMarks.h
     src/editor/EditorWidget.cpp
     src/editor/EditorWidget.h
     src/editor/Language.cpp
     src/editor/Language.h
+    src/editor/LanguageFeatures.cpp
+    src/editor/LanguageFeatures.h
+    src/editor/MarkdownHtml.cpp
+    src/editor/MarkdownHtml.h
     src/editor/OverlayScrollBar.cpp
     src/editor/OverlayScrollBar.h
     src/editor/SyntaxHighlighter.cpp
     src/editor/SyntaxHighlighter.h
+    src/editor/TextPositions.cpp
+    src/editor/TextPositions.h
     src/lsp/LspClient.cpp
     src/lsp/LspClient.h
     src/lsp/LspFrameParser.cpp
     src/lsp/LspFrameParser.h
+    src/lsp/LspServers.cpp
+    src/lsp/LspServers.h
     src/lsp/LspTypes.h
     src/plugins/AssistantTools.cpp
     src/plugins/AssistantTools.h
@@ -74,6 +86,8 @@ qt_add_library(aiditor_lib STATIC
     src/syntax/SyntaxTree.h
     src/ui/DiffPreview.cpp
     src/ui/DiffPreview.h
+    src/ui/LocationsPanel.cpp
+    src/ui/LocationsPanel.h
 )
 target_include_directories(aiditor_lib PUBLIC src)
 target_link_libraries(aiditor_lib PUBLIC Qt6::Widgets)
