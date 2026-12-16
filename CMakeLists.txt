@@ -68,6 +68,7 @@ target_include_directories(aiditor_lib PUBLIC src)
 target_link_libraries(aiditor_lib PUBLIC Qt6::Widgets)
 # Single source of truth for the app version: --version reads this, not a literal.
 target_compile_definitions(aiditor_lib PUBLIC AIDITOR_VERSION="${PROJECT_VERSION}")
+include(cmake/TreeSitter.cmake)
 
 qt_add_executable(AIditor src/main.cpp)
 target_link_libraries(AIditor PRIVATE aiditor_lib)
