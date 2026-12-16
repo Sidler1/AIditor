@@ -4,6 +4,8 @@
 - **Scope:** (a) the action format, (b) the memory format and its rights, (c) the package that the core hands to a
   plugin. Every value in this document is the value to implement. Where a value is a guess, it says so and the question
   is listed in [section 7](#7-open-questions) together with the default to build.
+- **Changed later:** [ai-threat-model-budget-guardrails.md, section 5](ai-threat-model-budget-guardrails.md#5-changes-to-des)
+  lists the points of this document that it replaces or adds to. Where the two differ, that list wins.
 - **Based on three research documents**, cited by short name:
   - **[ACT]** [editor-ai-actions-comparison.md](../research/editor-ai-actions-comparison.md): actions, rules, context,
     memory handling in six tools
