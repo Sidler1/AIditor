@@ -677,7 +677,7 @@ bool EditorWidget::saveFile(const QString &path)
     QSaveFile file(target);
     if (!file.open(QIODevice::WriteOnly))
         return false;
-    QByteArray content = toPlainText().toUtf8();
+    QByteArray content = exactText().toUtf8();
     if (m_crlf)
         content.replace('\n', "\r\n");
     if (m_utf8Bom)
