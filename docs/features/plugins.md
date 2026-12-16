@@ -8,6 +8,7 @@ per line, on stdin and stdout.
 |---|---|
 | Methods, errors, limits and paths | this page |
 | What the core puts into a package | [AI actions](ai-actions.md#package) |
+| How to write a plugin for another AI vendor | [AI actions](ai-actions.md#writing-a-second-transport) |
 | Rights in `plugin.json`, network, the dialog | [Plugin rights](plugin-permissions.md) |
 | Diff and approval of suggested changes | [Suggested changes](suggested-changes.md) |
 
@@ -117,16 +118,19 @@ project changes. The notification `assistant.status` is optional: `models`, `mod
 | `read_file` | `assistant.context` | `path`, optional `startLine`, `endLine` | Returns the text in an `<aiditor-context>` frame |
 | `list_files` | `assistant.context` | optional `folder`, `glob` | Returns one path per line. `*` and `?` stay within a name, `**` crosses folders. |
 | `propose_edit` | `assistant.edit` | `path` and either `edits` (list of `oldText`, `newText`) or `content` | Suggests a change. Writes nothing. |
-| `memory_add` | `assistant.memory` | `text`, `scope` (`project` or `user`), `reason` | Suggests a note |
-| `memory_update` | `assistant.memory` | `id`, `version`, `text`, `reason` | Suggests a new text for a note |
-| `memory_archive` | `assistant.memory` | `id`, `version`, `reason` | Suggests to archive a note |
+| `memory_add` | `assistant.memory` | `text`, `scope` (`project` or `user`), `reason` | Suggests a note, or saves it in mode Auto |
+| `memory_update` | `assistant.memory` | `id`, `version`, `text`, `reason` | The same with a new text for a note |
+| `memory_archive` | `assistant.memory` | `id`, `version`, `reason` | The same with moving a note to the archive |
 
 - A run belongs to one plugin and offers only the tools it was started with. It
   ends when the plugin stops or the project changes.
 - A call with a known `call` id is not carried out again. It gets the first answer.
 - An unknown argument is refused, not ignored.
+- `read_file` reads the file on disk, without unsaved changes. `propose_edit` works on the text in the
+  editor if the file is open, and says so if an edit does not match because of unsaved changes.
 - A plugin that has seen web, MCP or shell output says so with
-  `"outsideContent": {"seen": true}` in `params`. That holds for the rest of the run.
+  `"outsideContent": {"seen": true}` in `params`. That holds for the rest of the run. The result of
+  `assistant.run` can have the same object. The memory keeps it for the conversation.
 - If the action may only change one file, `propose_edit` refuses all others.
 - The memory tools are only offered for a [memory](ai-memory.md#modes) that is not off. The user
   alone sets its mode; a plugin has no method for it.
@@ -157,8 +161,13 @@ A tool call that was carried out but failed has a normal result with `ok: false`
 | `edit_out_of_scope` | The action may not change this file |
 | `edit_no_match`, `edit_ambiguous` | `oldText` is not in the file, or more than once |
 | `memory_off` | The memory is off |
+| `version_conflict` | The note has changed. `text` has the current version. |
+| `looks_like_secret` | The note looks like a password or key |
+| `rejected_before` | The user has rejected the same suggestion since the app was started |
+| `store_unavailable` | The notes or their log cannot be written, or another window uses them |
 
-On success `code` is `ok`, or `suggested` for a change that waits for the user.
+On success `code` is `ok`, `suggested` for a change that waits for the user, `saved` for a note saved in
+mode Auto, or `duplicate` for a note that exists already.
 
 ## Limits
 
@@ -235,7 +244,8 @@ cmake --build build && ctest --test-dir build
 | `tst_editapproval`, `tst_diffpreview` | Approval of suggested changes |
 | `tst_pluginprocess` | The JSON-RPC connection |
 | `tst_aipackage` | `assistant.run` from the panel to two transports and back |
+| `tst_memorymodes` | Memory tools in each mode, and what the sandbox hides |
 
-No test covers the errors `-32601` and `-32002`, and none starts a plugin in the
-sandbox: `tst_manifest` only looks at the arguments for `bwrap`. All tests are
-listed in [Testing](../testing.md).
+No test covers the errors `-32601` and `-32002`. `tst_manifest` only looks at the arguments for
+`bwrap`. One case of `tst_memorymodes` starts a command in a real sandbox, if the system allows one.
+None does so with a whole plugin. All tests are listed in [Testing](../testing.md).
