@@ -1,9 +1,26 @@
-# Syntax parsing
+# Syntax highlighting and parsing
 
-The editor colors code with the regex rules in `src/editor/Language.cpp`. The
-classes in `src/syntax/` parse C++ and Python with
-[tree-sitter](https://tree-sitter.github.io/) and are meant to replace those
-rules. Nothing in the editor uses them yet.
+The editor colors all languages with the regex rules in
+`src/editor/Language.cpp`. For C++ and Python, the colors of a
+[tree-sitter](https://tree-sitter.github.io/) syntax tree replace them.
+
+## Colors in the editor
+
+`EditorWidget` reports each change to a `SyntaxService` and gives the finished
+tree to `SyntaxHighlighter`, which colors the visible lines. The UI thread never
+parses. Both ways of coloring use the same colors, set in
+`src/editor/SyntaxHighlighter.cpp`.
+
+| Situation | Colors |
+|---|---|
+| Language without a grammar, or build without tree-sitter | Regex rules |
+| File is open, first parse not finished | Regex rules |
+| Text has changed, parse not finished | Regex rules for the changed part of a line; other text keeps its colors |
+| Parse finished | Tree, for the visible lines; other lines when they are scrolled into view |
+| File over 5 MB or with a line over 100,000 bytes | None |
+
+The regex rules always run too, because they color the text until a tree is
+ready. Code blocks in the assistant panel only use the regex rules.
 
 ## Syntax layer
 
@@ -20,6 +37,8 @@ Give `SyntaxService` the text with `setDocument()` and report each change with
 
 - A change is parsed after 25 ms without another one. Only the changed part is
   parsed again.
+- The worker also keeps the text, so a change does not copy a large file on the
+  UI thread.
 - A change during a parse cancels it. `parsed()` only reports the latest text.
 - While `isPending()`, `tree()` is the last finished tree, and its positions
   refer to the older text.
@@ -69,9 +88,9 @@ supported. `tst_treesitter` tests the layer, see [testing](../testing.md).
 | tree-sitter-cpp | 0.23.4 | MIT | 1.1 MB archive, 3.4 MB compiled |
 | tree-sitter-python | 0.23.6 | MIT | 0.3 MB archive, 0.5 MB compiled |
 
-Compiled sizes are from a release build. The linker leaves out parsers that
-nothing calls, so the app does not grow until the editor uses them. A package
-that contains the parsers must include their `LICENSE` files.
+Compiled sizes are from a release build. With both parsers, the app grows from
+1.6 MB to 5.6 MB. A package that contains the parsers must include their
+`LICENSE` files.
 
 ### Why tree-sitter
 

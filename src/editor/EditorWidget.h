@@ -2,6 +2,7 @@
 
 #include <QPlainTextEdit>
 #include <QRegularExpression>
+#include <QTextBlock>
 #include <QTextEdit>
 
 #include <functional>
@@ -10,6 +11,7 @@ class QFileSystemWatcher;
 class QTimer;
 struct Language;
 class SyntaxHighlighter;
+class SyntaxService;
 
 // Core text editing widget. Currently backed by QPlainTextEdit; the public
 // surface (load/save, file path, display name) is what the rest of the app
@@ -146,6 +148,9 @@ private:
     void trimTrailingWhitespace();
     void updateLineNumberAreaWidth();
     void updateLineNumberArea(const QRect &rect, int dy);
+    QTextBlock lastVisibleBlock() const;
+    void updateSyntaxText(int position, int removed, int added);
+    void updateSyntaxColors();
     void updateSearchHighlights();
     void recountSearchMatches();
     QString plainTextSnapshot();
@@ -170,6 +175,8 @@ private:
     QString m_filePath;
     QWidget *m_lineNumberArea;
     SyntaxHighlighter *m_highlighter;
+    SyntaxService *m_syntax = nullptr; // created for the first language with a grammar
+    int m_syntaxLength = -1;           // of the text m_syntax knows; -1: no grammar
     const Language *m_language = nullptr;
     QString m_searchTerm;
     bool m_searchCaseSensitive = false;

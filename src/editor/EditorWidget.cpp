@@ -3,6 +3,7 @@
 #include "Language.h"
 #include "OverlayScrollBar.h"
 #include "SyntaxHighlighter.h"
+#include "syntax/SyntaxService.h"
 
 #include <QFile>
 #include <QFileInfo>
@@ -129,7 +130,9 @@ EditorWidget::EditorWidget(QWidget *parent)
             m_searchCountTimer->start(); // full count, debounced
         }
     });
+    connect(document(), &QTextDocument::contentsChange, this, &EditorWidget::updateSyntaxText);
     connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+        updateSyntaxColors();
         if (!m_searchTerm.isEmpty())
             updateSearchHighlights();
     });
@@ -186,6 +189,39 @@ bool EditorWidget::searchActive() const
     return !m_searchTerm.isEmpty() && m_searchRe.isValid();
 }
 
+QTextBlock EditorWidget::lastVisibleBlock() const
+{
+    return cursorForPosition(QPoint(viewport()->width() - 1, viewport()->height() - 1)).block();
+}
+
+void EditorWidget::updateSyntaxText(int position, int removed, int added)
+{
+    if (m_syntaxLength < 0)
+        return;
+    const int length = document()->characterCount() - 1;
+    // Qt sometimes counts the end of the document as a changed character.
+    removed = qMin(removed, m_syntaxLength - position);
+    added = qMin(added, length - position);
+    if (added == length || m_syntaxLength - removed + added != length) {
+        m_syntax->setDocument(m_language->id, exactText());
+    } else {
+        QTextCursor cursor(document());
+        cursor.setPosition(position);
+        cursor.setPosition(position + added, QTextCursor::KeepAnchor);
+        m_syntax->edit(
+            position, removed,
+            cursor.selectedText().replace(QChar(QChar::ParagraphSeparator), QLatin1Char('\n')));
+    }
+    m_syntaxLength = length;
+}
+
+void EditorWidget::updateSyntaxColors()
+{
+    // While a parse is pending, the tree does not match the text.
+    if (m_syntaxLength >= 0 && !m_syntax->isPending())
+        m_highlighter->applyTree(m_syntax->tree(), firstVisibleBlock(), lastVisibleBlock());
+}
+
 void EditorWidget::updateSearchHighlights()
 {
     // Highlight only the visible region: retained ExtraSelection cursors are
@@ -213,9 +249,7 @@ void EditorWidget::updateSearchHighlights()
         // Match only the visible blocks' text. Scanning to the next match
         // anywhere past the viewport (up to the whole remainder for a no-match
         // term) on every keystroke/scroll was the old O(document) cost.
-        const int lastBlockNo =
-            cursorForPosition(QPoint(viewport()->width() - 1, viewport()->height() - 1))
-                .blockNumber();
+        const int lastBlockNo = lastVisibleBlock().blockNumber();
         for (QTextBlock block = cursorForPosition(QPoint(0, 0)).block();
              block.isValid() && block.blockNumber() <= lastBlockNo; block = block.next()) {
             const QString text = block.text();
@@ -503,6 +537,14 @@ void EditorWidget::setLanguage(const Language *language)
         return;
     m_language = language;
     m_highlighter->setLanguage(language);
+    const bool hasGrammar = SyntaxTree::supports(language->id);
+    if (hasGrammar && !m_syntax) {
+        m_syntax = new SyntaxService(this);
+        connect(m_syntax, &SyntaxService::parsed, this, &EditorWidget::updateSyntaxColors);
+    }
+    m_syntaxLength = hasGrammar ? document()->characterCount() - 1 : -1;
+    if (m_syntax)
+        m_syntax->setDocument(language->id, hasGrammar ? exactText() : QString());
     emit languageChanged(language);
 }
 
@@ -635,6 +677,7 @@ void EditorWidget::setWordWrap(bool enabled)
     if (m_degraded)
         enabled = false;
     setLineWrapMode(enabled ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
+    updateSyntaxColors();
     if (!m_searchTerm.isEmpty())
         updateSearchHighlights(); // rewrapping changes which blocks are visible
 }
@@ -723,6 +766,7 @@ void EditorWidget::resizeEvent(QResizeEvent *event)
     QPlainTextEdit::resizeEvent(event);
     const QRect cr = contentsRect();
     m_lineNumberArea->setGeometry(QRect(cr.left(), cr.top(), lineNumberAreaWidth(), cr.height()));
+    updateSyntaxColors();
     if (!m_searchTerm.isEmpty())
         updateSearchHighlights(); // a larger viewport shows more matches
 }
@@ -853,6 +897,7 @@ void EditorWidget::changeEvent(QEvent *event)
     // re-cover the (possibly larger) visible region with match highlights.
     if (event->type() == QEvent::FontChange) {
         applyTabStopDistance();
+        updateSyntaxColors();
         if (!m_searchTerm.isEmpty())
             updateSearchHighlights();
     }

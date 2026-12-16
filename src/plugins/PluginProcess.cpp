@@ -1,5 +1,7 @@
 #include "PluginProcess.h"
 
+#include "PluginSandbox.h"
+
 #include <QJsonDocument>
 
 PluginProcess::PluginProcess(const PluginManifest &manifest, QObject *parent)
@@ -37,23 +39,7 @@ void PluginProcess::start()
     m_stopNotified = false;
     m_buffer.clear();
     const QStringList argv = m_launchCommand.isEmpty() ? m_manifest.command : m_launchCommand;
-    // Don't hand the plugin the host's whole environment — a shell that
-    // exported secrets (API keys, tokens) would leak them to any
-    // network-enabled plugin. Pass only what a process needs to run; this
-    // also covers the bwrap-missing fallback, which has no --clearenv.
-    const QProcessEnvironment host = QProcessEnvironment::systemEnvironment();
-    QProcessEnvironment env;
-    for (const QString &key :
-         {QStringLiteral("PATH"), QStringLiteral("HOME"), QStringLiteral("USER"),
-          QStringLiteral("LANG"), QStringLiteral("TERM"), QStringLiteral("TZ"),
-          QStringLiteral("XDG_RUNTIME_DIR")}) {
-        if (host.contains(key))
-            env.insert(key, host.value(key));
-    }
-    for (const QString &key : host.keys()) {
-        if (key.startsWith(QStringLiteral("LC_")))
-            env.insert(key, host.value(key));
-    }
+    QProcessEnvironment env = PluginSandbox::environment();
     if (!m_projectRoot.isEmpty())
         env.insert(QStringLiteral("AIDITOR_PROJECT_ROOT"), m_projectRoot);
     m_process.setProcessEnvironment(env);

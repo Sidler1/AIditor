@@ -6,10 +6,14 @@
 #include <QtTest>
 
 #include <QElapsedTimer>
+#include <QScrollBar>
+#include <QTextBlock>
 
 #include <limits>
 
 #include "editor/EditorWidget.h"
+#include "editor/Language.h"
+#include "syntax/SyntaxService.h"
 
 namespace {
 constexpr int kLines = 200000;
@@ -106,6 +110,44 @@ private slots:
         });
         qInfo() << "bracket scan (unmatched):" << ms << "ms";
         QVERIFY2(ms < 100, qPrintable(QStringLiteral("bracket scan took %1ms").arg(ms)));
+    }
+
+    // The cases above run on plain text. In a language with syntax colors, the UI
+    // thread must only color the visible lines, never parse or copy the text.
+    void syntaxColors()
+    {
+        m_ed.setSearchTerm(QString(), false);
+        QTextCursor c(m_ed.document()->firstBlock());
+        c.movePosition(QTextCursor::NextBlock, QTextCursor::KeepAnchor);
+        c.removeSelectedText(); // the open brace of the case above
+        m_ed.setLanguage(LanguageRegistry::instance().byId(QStringLiteral("cpp")));
+        const auto *syntax = m_ed.findChild<SyntaxService *>(); // none without a grammar
+        const auto isColored = [syntax] { return !syntax || !syntax->isPending(); };
+        QTRY_VERIFY_WITH_TIMEOUT(isColored(), 30000);
+
+        m_ed.gotoLine(kLines / 2);
+        qint64 key = std::numeric_limits<qint64>::max();
+        for (int i = 0; i < 10; ++i) {
+            QElapsedTimer t;
+            t.start();
+            m_ed.textCursor().insertText(QStringLiteral("x"));
+            key = qMin(key, t.nsecsElapsed() / 1000);
+            QTRY_VERIFY_WITH_TIMEOUT(isColored(), 30000); // the next key meets a finished tree
+        }
+        qInfo() << "keystroke (C++):" << key << "us";
+        QVERIFY2(key < 50000, qPrintable(QStringLiteral("keystroke took %1us").arg(key)));
+
+        QScrollBar *bar = m_ed.verticalScrollBar();
+        qint64 jump = std::numeric_limits<qint64>::max();
+        for (int i = 1; i <= 5; ++i) {
+            bar->setValue(bar->minimum());
+            QElapsedTimer t;
+            t.start();
+            bar->setValue(bar->maximum() - i * 1000); // lines without colors so far
+            jump = qMin(jump, t.nsecsElapsed() / 1000);
+        }
+        qInfo() << "jump to other lines (C++):" << jump << "us";
+        QVERIFY2(jump < 50000, qPrintable(QStringLiteral("jump took %1us").arg(jump)));
     }
 };
 

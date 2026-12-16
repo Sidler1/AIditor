@@ -100,6 +100,7 @@ private slots:
     void stoppedParseHasNoResult();
     void serviceParsesOnWorker();
     void serviceReportsOnlyLatestText();
+    void serviceRunsOneJobAtATime();
     void serviceSwitchesLanguage();
     void serviceDeletedWhileParsing();
 #endif
@@ -423,7 +424,29 @@ const QString kTestLanguage = QStringLiteral("cpp");
 const QString kTestLanguage = QStringLiteral("python");
 #endif
 
-// Watches on which threads tree-sitter allocates memory, which every parse does.
+// Calls onAllocation, on the same thread, when tree-sitter allocates memory, which
+// every parse does. Ends when the result is destroyed.
+void (*onAllocation)() = nullptr;
+[[nodiscard]] auto watchAllocations(void (*callback)())
+{
+    onAllocation = callback;
+    ts_set_allocator(
+        [](size_t size) {
+            onAllocation();
+            return std::malloc(size);
+        },
+        [](size_t count, size_t size) {
+            onAllocation();
+            return std::calloc(count, size);
+        },
+        [](void *memory, size_t size) {
+            onAllocation();
+            return std::realloc(memory, size);
+        },
+        std::free);
+    return qScopeGuard([] { ts_set_allocator(nullptr, nullptr, nullptr, nullptr); });
+}
+
 std::atomic<int> mainThreadCalls = 0;
 std::atomic<int> workerCalls = 0;
 void countCall()
@@ -438,21 +461,7 @@ void TstTreeSitter::serviceParsesOnWorker()
     QSignalSpy parsed(&service, &SyntaxService::parsed);
     service.setDocument(kTestLanguage, QStringLiteral("x = 1;"));
     // Watch from here on: checking for a grammar allocates, but does not parse.
-    ts_set_allocator(
-        [](size_t size) {
-            countCall();
-            return std::malloc(size);
-        },
-        [](size_t count, size_t size) {
-            countCall();
-            return std::calloc(count, size);
-        },
-        [](void *memory, size_t size) {
-            countCall();
-            return std::realloc(memory, size);
-        },
-        std::free);
-    const auto restore = qScopeGuard([] { ts_set_allocator(nullptr, nullptr, nullptr, nullptr); });
+    const auto restore = watchAllocations(countCall);
     QVERIFY(service.isPending());
     QVERIFY(service.tree().isNull());
     QVERIFY(parsed.wait());
@@ -485,6 +494,46 @@ void TstTreeSitter::serviceReportsOnlyLatestText()
     QVERIFY(parsed.wait());
     QCOMPARE(parsed.count(), 2);
     QCOMPARE(service.tree().highlights(0, 100), (QList<HighlightSpan>{{4, 3, TokenKind::String}}));
+}
+
+// All jobs use the same text, so none may start while a canceled parse still runs.
+// Here the second one is due while the first is held: it must wait for its thread.
+void TstTreeSitter::serviceRunsOneJobAtATime()
+{
+    static QSemaphore firstStarted;
+    static QSemaphore firstMayGoOn;
+    static std::atomic<bool> holdFirst;
+    static QMutex mutex;
+    static QSet<Qt::HANDLE> workers;
+    holdFirst = true;
+    workers.clear();
+    const auto restore = watchAllocations([] {
+        if (QThread::currentThread() == QCoreApplication::instance()->thread())
+            return;
+        {
+            const QMutexLocker lock(&mutex);
+            workers.insert(QThread::currentThreadId());
+        }
+        if (holdFirst.exchange(false)) {
+            firstStarted.release();
+            firstMayGoOn.acquire();
+        }
+    });
+
+    SyntaxService service;
+    QSignalSpy parsed(&service, &SyntaxService::parsed);
+    service.setDocument(kTestLanguage, QStringLiteral("x = 1;"));
+    QCoreApplication::processEvents(); // starts the parse
+    firstStarted.acquire();
+    service.setDocument(kTestLanguage, QStringLiteral("y = 'z';"));
+    QCoreApplication::processEvents(); // the second parse is due
+    firstMayGoOn.release();
+
+    QVERIFY(parsed.wait());
+    QCOMPARE(parsed.count(), 1);
+    QCOMPARE(service.tree().highlights(0, 100), (QList<HighlightSpan>{{4, 3, TokenKind::String}}));
+    const QMutexLocker lock(&mutex);
+    QCOMPARE(workers.size(), 1);
 }
 
 void TstTreeSitter::serviceSwitchesLanguage()
