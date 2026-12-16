@@ -32,18 +32,34 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 | `tst_pluginhost` | `tests/tst_pluginhost.cpp` | The assistant API of the plugin host (`assistant.toolCall`) and the rights the user confirms |
 | `tst_editapproval` | `tests/tst_editapproval.cpp` | Holding, accepting and rejecting suggested changes, conflicts, and the line diff |
 | `tst_diffpreview` | `tests/tst_diffpreview.cpp` | The panel for suggested changes and the way of an accepted change into the editor |
-| `bench_editor` | `tests/bench_editor.cpp` | Time limits for search, typing and bracket matching in a 200,000-line file |
+| `bench_editor` | `tests/bench_editor.cpp` | Time limits for search, typing, bracket matching, syntax colors and diagnostics in a 200,000-line file |
+| `tst_treesitter` | `tests/tst_treesitter.cpp` | The [syntax layer](features/syntax.md): highlighting, functions and classes, parsing after a change and on a worker thread |
+| `tst_editorsyntax` | `tests/tst_editorsyntax.cpp` | [Colors in the editor](features/syntax.md#colors-in-the-editor): before and after a parse, after changes, only in visible lines, and without a grammar |
 | `tst_pluginprocess` | `tests/tst_pluginprocess.cpp` | JSON-RPC between the host and a plugin process |
+| `tst_lspclient` | `tests/tst_lspclient.cpp` | The [client for language servers](features/lsp.md): message framing, requests, diagnostics, sandbox arguments and servers that fail |
+| `tst_codemarks` | `tests/tst_codemarks.cpp` | [Language features](features/lsp.md) without a server: UTF-16 positions, problems that move with the text, tooltips, and the choice of a server |
+| `tst_languagefeatures` | `tests/tst_languagefeatures.cpp` | [Language features](features/lsp.md) in the main window: problems, hover, definition, references, late answers, and the editor without a server or with a failed one |
+| `tst_structuredcontext` | `tests/tst_structuredcontext.cpp` | The [structured context](features/structured-context.md): all parts together, and what is left without a server or a grammar |
 | `tst_codeclaude` | `tests/test_codeclaude.py` | Prompt, model alias and usage helpers, cancel and session handling of the codeclaude plugin |
 
-`tst_pluginprocess` and `tst_codeclaude` need Python 3. If CMake finds no
+`tst_pluginprocess`, `tst_lspclient`, `tst_languagefeatures`, `tst_structuredcontext` and
+`tst_codeclaude` need Python 3. If CMake finds no
 interpreter, it prints a warning and does not register them. `tst_pluginhost`
 is always registered, but skips itself if there is no `python3` in the `PATH`.
+Without tree-sitter grammars, `tst_treesitter` only checks that the syntax layer
+returns nothing, `tst_editorsyntax` that the regex rules stay in use, and
+`tst_structuredcontext` that the parts from the server are still there.
 
 - `tst_pluginprocess` starts `tests/fixtures/echo_plugin.py` as a real child
   process. It checks that responses reach the right request, that notifications
   arrive, that open requests fail when the plugin exits, and that incomplete
   lines are buffered.
+- `tst_lspclient` starts `tests/fixtures/fake_lsp_server.py`, a small language
+  server that can also crash, stay silent or stop reading. It runs the server
+  without `bwrap`. The sandbox test only checks the arguments for `bwrap`.
+- `tst_languagefeatures` uses the same server with the real main window. It never
+  starts an installed server such as clangd.
+- `tst_structuredcontext` uses the same server without any window.
 - `tst_pluginhost` starts the plugins in `tests/fixtures/hostapi*`, which relay
   tool calls to the host. It checks reading and listing, refused escapes, that
   edits are only proposed, that memory suggestions reach the core, and the

@@ -7,6 +7,8 @@
 #include "plugins/EditApproval.h"
 #include "plugins/HostServices.h"
 
+struct LspLocation;
+
 class QAction;
 class QComboBox;
 class QLabel;
@@ -22,6 +24,8 @@ class EditorWidget;
 class FileTreeDock;
 class FindBar;
 class FindInFilesDock;
+class LanguageFeatures;
+class LocationsPanel;
 class PluginHost;
 class PluginProcess;
 class WelcomeWidget;
@@ -110,6 +114,11 @@ private:
     void insertEditorTab(EditorWidget *editor); // wires it up and selects it
     bool maybeSave(EditorWidget *editor);
     void rebuildPluginsMenu();
+    // Hands the project folder to every part that works on it.
+    void setProjectRoot(const QString &root);
+    // Shows a place a language server has named, in its tab or a new one.
+    void openLocation(const LspLocation &location);
+    void updateCodeActions();
     void saveSession();
     void recordRecent(const QString &key, const QString &path);
     void rebuildRecentMenus();
@@ -170,6 +179,9 @@ private:
     AssistantDock *m_assistant;
     EditApproval *m_editApproval; // suggested changes waiting for the user
     DiffPreview *m_diffPreview = nullptr;
+    LanguageFeatures *m_languageFeatures;
+    LocationsPanel *m_locations = nullptr; // references
+    QList<QAction *> m_codeActions;        // need a language server
     QMenu *m_pluginsMenu = nullptr;
     QMenu *m_recentFilesMenu = nullptr;
     QMenu *m_recentFoldersMenu = nullptr;

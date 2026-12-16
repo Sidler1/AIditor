@@ -1,14 +1,18 @@
 #include "EditorWidget.h"
 
+#include "CodeTooltip.h"
 #include "Language.h"
 #include "OverlayScrollBar.h"
 #include "SyntaxHighlighter.h"
+#include "TextPositions.h"
+#include "syntax/SyntaxService.h"
 
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QHelpEvent>
 #include <QKeyEvent>
 #include <QMimeData>
 #include <QPainter>
@@ -21,6 +25,9 @@
 #include <QStringConverter>
 #include <QTextBlock>
 #include <QTimer>
+#include <QToolTip>
+
+#include <algorithm>
 
 namespace {
 
@@ -46,6 +53,24 @@ private:
     EditorWidget *m_editor;
 };
 
+// At the same time; each one costs time in every paint.
+constexpr qsizetype kMaxUnderlines = 200;
+
+QColor diagnosticColor(LspDiagnostic::Severity severity)
+{
+    switch (severity) {
+    case LspDiagnostic::Severity::Error:
+        return EditorTheme::kError;
+    case LspDiagnostic::Severity::Warning:
+        return EditorTheme::kWarning;
+    case LspDiagnostic::Severity::Information:
+        return QGuiApplication::palette().color(QPalette::Link);
+    case LspDiagnostic::Severity::Hint:
+        break;
+    }
+    return QGuiApplication::palette().color(QPalette::PlaceholderText);
+}
+
 } // namespace
 
 EditorWidget::EditorWidget(QWidget *parent)
@@ -55,6 +80,7 @@ EditorWidget::EditorWidget(QWidget *parent)
     , m_language(LanguageRegistry::instance().plainText())
     , m_watcher(new QFileSystemWatcher(this))
     , m_externalChangeTimer(new QTimer(this))
+    , m_diagnosticTimer(new QTimer(this))
 {
     // Auto-hiding overlay-style scrollbars (idle = invisible handle). Must be
     // installed before anything below connects to verticalScrollBar() — the
@@ -129,10 +155,23 @@ EditorWidget::EditorWidget(QWidget *parent)
             m_searchCountTimer->start(); // full count, debounced
         }
     });
-    connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
-        if (!m_searchTerm.isEmpty())
-            updateSearchHighlights();
+    connect(document(), &QTextDocument::contentsChange, this, &EditorWidget::updateSyntaxText);
+    m_diagnosticTimer->setSingleShot(true);
+    m_diagnosticTimer->setInterval(0);
+    connect(m_diagnosticTimer, &QTimer::timeout, this, [this] {
+        updateDiagnosticSelections();
+        applyExtraSelections();
     });
+    connect(document(), &QTextDocument::contentsChange, this,
+            [this](int position, int removed, int added) {
+                m_hoverOffset = -1;
+                if (m_diagnostics.isEmpty())
+                    return;
+                m_diagnostics.move(position, removed, added);
+                m_diagnosticTimer->start();
+            });
+    connect(verticalScrollBar(), &QScrollBar::valueChanged, this,
+            &EditorWidget::updateVisibleMarks);
 
     updateLineNumberAreaWidth();
     applyExtraSelections();
@@ -186,6 +225,50 @@ bool EditorWidget::searchActive() const
     return !m_searchTerm.isEmpty() && m_searchRe.isValid();
 }
 
+QTextBlock EditorWidget::lastVisibleBlock() const
+{
+    return cursorForPosition(QPoint(viewport()->width() - 1, viewport()->height() - 1)).block();
+}
+
+void EditorWidget::updateSyntaxText(int position, int removed, int added)
+{
+    if (m_syntaxLength < 0)
+        return;
+    const int length = document()->characterCount() - 1;
+    // Qt sometimes counts the end of the document as a changed character.
+    removed = qMin(removed, m_syntaxLength - position);
+    added = qMin(added, length - position);
+    if (added == length || m_syntaxLength - removed + added != length) {
+        m_syntax->setDocument(m_language->id, exactText());
+    } else {
+        QTextCursor cursor(document());
+        cursor.setPosition(position);
+        cursor.setPosition(position + added, QTextCursor::KeepAnchor);
+        m_syntax->edit(
+            position, removed,
+            cursor.selectedText().replace(QChar(QChar::ParagraphSeparator), QLatin1Char('\n')));
+    }
+    m_syntaxLength = length;
+}
+
+void EditorWidget::updateSyntaxColors()
+{
+    // While a parse is pending, the tree does not match the text.
+    if (m_syntaxLength >= 0 && !m_syntax->isPending())
+        m_highlighter->applyTree(m_syntax->tree(), firstVisibleBlock(), lastVisibleBlock());
+}
+
+// Colors and marks exist only in the visible lines; call it when others are visible.
+void EditorWidget::updateVisibleMarks()
+{
+    updateSyntaxColors();
+    updateDiagnosticSelections();
+    if (!m_searchTerm.isEmpty())
+        updateSearchHighlights(); // applies all selections
+    else if (!m_diagnostics.isEmpty())
+        applyExtraSelections();
+}
+
 void EditorWidget::updateSearchHighlights()
 {
     // Highlight only the visible region: retained ExtraSelection cursors are
@@ -213,9 +296,7 @@ void EditorWidget::updateSearchHighlights()
         // Match only the visible blocks' text. Scanning to the next match
         // anywhere past the viewport (up to the whole remainder for a no-match
         // term) on every keystroke/scroll was the old O(document) cost.
-        const int lastBlockNo =
-            cursorForPosition(QPoint(viewport()->width() - 1, viewport()->height() - 1))
-                .blockNumber();
+        const int lastBlockNo = lastVisibleBlock().blockNumber();
         for (QTextBlock block = cursorForPosition(QPoint(0, 0)).block();
              block.isValid() && block.blockNumber() <= lastBlockNo; block = block.next()) {
             const QString text = block.text();
@@ -419,6 +500,15 @@ void EditorWidget::gotoLine(int line)
     setFocus();
 }
 
+void EditorWidget::gotoPosition(LspPosition position)
+{
+    QTextCursor cursor(document());
+    cursor.setPosition(TextPositions::toOffset(document(), position));
+    setTextCursor(cursor);
+    centerCursor();
+    setFocus();
+}
+
 QString EditorWidget::displayName() const
 {
     if (!m_filePath.isEmpty())
@@ -503,6 +593,14 @@ void EditorWidget::setLanguage(const Language *language)
         return;
     m_language = language;
     m_highlighter->setLanguage(language);
+    const bool hasGrammar = SyntaxTree::supports(language->id);
+    if (hasGrammar && !m_syntax) {
+        m_syntax = new SyntaxService(this);
+        connect(m_syntax, &SyntaxService::parsed, this, &EditorWidget::updateSyntaxColors);
+    }
+    m_syntaxLength = hasGrammar ? document()->characterCount() - 1 : -1;
+    if (m_syntax)
+        m_syntax->setDocument(language->id, hasGrammar ? exactText() : QString());
     emit languageChanged(language);
 }
 
@@ -635,8 +733,7 @@ void EditorWidget::setWordWrap(bool enabled)
     if (m_degraded)
         enabled = false;
     setLineWrapMode(enabled ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
-    if (!m_searchTerm.isEmpty())
-        updateSearchHighlights(); // rewrapping changes which blocks are visible
+    updateVisibleMarks(); // rewrapping changes which blocks are visible
 }
 
 void EditorWidget::trimTrailingWhitespace()
@@ -723,12 +820,178 @@ void EditorWidget::resizeEvent(QResizeEvent *event)
     QPlainTextEdit::resizeEvent(event);
     const QRect cr = contentsRect();
     m_lineNumberArea->setGeometry(QRect(cr.left(), cr.top(), lineNumberAreaWidth(), cr.height()));
-    if (!m_searchTerm.isEmpty())
-        updateSearchHighlights(); // a larger viewport shows more matches
+    updateVisibleMarks();
+}
+
+// --- Language features --------------------------------------------------------
+
+void EditorWidget::setDiagnostics(const QList<LspDiagnostic> &diagnostics)
+{
+    if (m_diagnostics.isEmpty() && diagnostics.isEmpty())
+        return;
+    m_diagnostics.set(document(), diagnostics);
+    updateDiagnosticSelections();
+    applyExtraSelections();
+    m_lineNumberArea->update();
+}
+
+void EditorWidget::updateDiagnosticSelections()
+{
+    m_diagnosticSelections.clear();
+    if (m_diagnostics.isEmpty())
+        return;
+    const int first = firstVisibleBlock().position();
+    const QTextBlock lastBlock = lastVisibleBlock();
+    const int last = lastBlock.position() + lastBlock.length() - 1;
+    for (const DiagnosticMarks::Mark &mark : m_diagnostics.all()) {
+        if (mark.start > last)
+            break;
+        const int start = qMax(mark.start, first);
+        const int end = qMin(mark.end, last);
+        if (start >= end)
+            continue;
+        QTextEdit::ExtraSelection selection;
+        selection.cursor = QTextCursor(document());
+        selection.cursor.setPosition(start);
+        selection.cursor.setPosition(end, QTextCursor::KeepAnchor);
+        selection.format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
+        selection.format.setUnderlineColor(diagnosticColor(mark.severity));
+        m_diagnosticSelections.append(selection);
+        if (m_diagnosticSelections.size() == kMaxUnderlines)
+            break;
+    }
+}
+
+QString EditorWidget::gotoNextDiagnostic()
+{
+    const DiagnosticMarks::Mark *mark = m_diagnostics.next(textCursor().position());
+    if (!mark)
+        return {};
+    QTextCursor cursor(document());
+    cursor.setPosition(qMin(mark->start, document()->characterCount() - 1));
+    setTextCursor(cursor);
+    centerCursor();
+    setFocus();
+    return mark->text;
+}
+
+void EditorWidget::setCodeNavigation(bool available)
+{
+    if (m_codeNavigation == available)
+        return;
+    m_codeNavigation = available;
+    viewport()->setMouseTracking(available);
+    if (!available)
+        viewport()->setCursor(Qt::IBeamCursor);
+}
+
+// The character that is drawn at a point of the viewport, or -1.
+int EditorWidget::offsetUnder(QPoint point) const
+{
+    QTextCursor cursor = cursorForPosition(point); // the closest gap between two
+    const QRect gap = cursorRect(cursor);
+    if (point.y() < gap.top() || point.y() > gap.bottom())
+        return -1;
+    if (point.x() < gap.left())
+        return cursor.atBlockStart() ? -1 : cursor.position() - 1;
+    return cursor.atBlockEnd() ? -1 : cursor.position();
+}
+
+bool EditorWidget::viewportEvent(QEvent *event)
+{
+    switch (event->type()) {
+    case QEvent::ToolTip: {
+        if (!m_codeNavigation && m_diagnostics.isEmpty())
+            break;
+        m_hoverPoint = static_cast<QHelpEvent *>(event)->pos();
+        m_hoverOffset = offsetUnder(m_hoverPoint);
+        showCodeTooltip({}); // the problems need no server
+        if (m_codeNavigation && m_hoverOffset >= 0 &&
+            !document()->characterAt(m_hoverOffset).isSpace())
+            emit hoverRequested(m_hoverOffset);
+        return true;
+    }
+    case QEvent::Leave:
+    case QEvent::MouseButtonPress:
+    case QEvent::Wheel:
+        m_hoverOffset = -1;
+        break;
+    default:
+        break;
+    }
+    return QPlainTextEdit::viewportEvent(event);
+}
+
+void EditorWidget::showHover(int offset, const LspHover &hover)
+{
+    if (offset == m_hoverOffset && !hover.text.isEmpty())
+        showCodeTooltip(hover);
+}
+
+void EditorWidget::showCodeTooltip(const LspHover &hover)
+{
+    const QString html = m_hoverOffset < 0 ? QString()
+                                           : CodeTooltip::html(m_diagnostics.textsAt(m_hoverOffset),
+                                                               hover, font().family());
+    if (html.isEmpty()) {
+        QToolTip::hideText();
+        return;
+    }
+    // It stays while the mouse is on the same word.
+    const TextPositions::Range word = TextPositions::wordAt(document(), m_hoverOffset);
+    QTextCursor cursor(document());
+    cursor.setPosition(word.start);
+    QRect area = cursorRect(cursor);
+    cursor.setPosition(word.end);
+    area |= cursorRect(cursor);
+    QToolTip::showText(viewport()->mapToGlobal(m_hoverPoint), html, viewport(), area);
+}
+
+// With Ctrl held, a hand shows that a click leads to the definition.
+void EditorWidget::updateLinkCursor(QPoint point, Qt::KeyboardModifiers modifiers)
+{
+    if (!m_codeNavigation)
+        return;
+    const bool link = modifiers == Qt::ControlModifier && viewport()->rect().contains(point) &&
+                      offsetUnder(point) >= 0;
+    viewport()->setCursor(link ? Qt::PointingHandCursor : Qt::IBeamCursor);
+}
+
+void EditorWidget::mouseMoveEvent(QMouseEvent *event)
+{
+    QPlainTextEdit::mouseMoveEvent(event);
+    const QPoint point = event->position().toPoint();
+    if (event->buttons() == Qt::NoButton)
+        updateLinkCursor(point, event->modifiers());
+    if (m_hoverOffset >= 0) {
+        const TextPositions::Range word = TextPositions::wordAt(document(), m_hoverOffset);
+        const int offset = offsetUnder(point);
+        if (offset < word.start || offset >= word.end)
+            m_hoverOffset = -1; // an answer on its way is too late
+    }
+}
+
+void EditorWidget::mouseReleaseEvent(QMouseEvent *event)
+{
+    QPlainTextEdit::mouseReleaseEvent(event);
+    if (!m_codeNavigation || event->button() != Qt::LeftButton ||
+        event->modifiers() != Qt::ControlModifier || textCursor().hasSelection())
+        return;
+    if (const int offset = offsetUnder(event->position().toPoint()); offset >= 0)
+        emit definitionRequested(offset);
+}
+
+void EditorWidget::keyReleaseEvent(QKeyEvent *event)
+{
+    QPlainTextEdit::keyReleaseEvent(event);
+    if (event->key() == Qt::Key_Control)
+        updateLinkCursor(viewport()->mapFromGlobal(QCursor::pos()), Qt::NoModifier);
 }
 
 void EditorWidget::keyPressEvent(QKeyEvent *event)
 {
+    if (event->key() == Qt::Key_Control)
+        updateLinkCursor(viewport()->mapFromGlobal(QCursor::pos()), Qt::ControlModifier);
     // Escape from the editor closes the find bar (the window decides whether
     // one is open); fall through otherwise.
     if (event->key() == Qt::Key_Escape) {
@@ -853,8 +1116,7 @@ void EditorWidget::changeEvent(QEvent *event)
     // re-cover the (possibly larger) visible region with match highlights.
     if (event->type() == QEvent::FontChange) {
         applyTabStopDistance();
-        if (!m_searchTerm.isEmpty())
-            updateSearchHighlights();
+        updateVisibleMarks();
     }
 }
 
@@ -1087,6 +1349,7 @@ void EditorWidget::applyExtraSelections()
     line.cursor.clearSelection();
 
     QList<QTextEdit::ExtraSelection> selections{line};
+    selections += m_diagnosticSelections;
     selections += m_searchSelections;
     selections += m_bracketSelections; // last: painted on top
     setExtraSelections(selections);
@@ -1106,8 +1369,22 @@ void EditorWidget::lineNumberAreaPaintEvent(QPaintEvent *event)
     int bottom = top + qRound(blockBoundingRect(block).height());
 
     const int currentBlock = textCursor().blockNumber();
+    const QList<DiagnosticMarks::Mark> &marks = m_diagnostics.all();
+    auto mark =
+        std::ranges::lower_bound(marks, block.position(), {}, &DiagnosticMarks::Mark::start);
     while (block.isValid() && top <= event->rect().bottom()) {
+        // A bar left of the number of a line where diagnostics start, in the
+        // color of the worst one.
+        const int blockEnd = block.position() + block.length();
+        auto worst = mark;
+        for (; mark != marks.cend() && mark->start < blockEnd; ++mark) {
+            if (mark->severity < worst->severity)
+                worst = mark;
+        }
         if (block.isVisible() && bottom >= event->rect().top()) {
+            if (worst != mark)
+                painter.fillRect(1, top, 3, fontMetrics().height(),
+                                 diagnosticColor(worst->severity));
             // The active line's number steps up to the chrome text color
             // (WindowText) so the gutter tracks the caret at a glance.
             if (blockNumber == currentBlock) {

@@ -2,14 +2,18 @@
 
 #include <QPlainTextEdit>
 #include <QRegularExpression>
+#include <QTextBlock>
 #include <QTextEdit>
 
 #include <functional>
+
+#include "DiagnosticMarks.h"
 
 class QFileSystemWatcher;
 class QTimer;
 struct Language;
 class SyntaxHighlighter;
+class SyntaxService;
 
 // Core text editing widget. Currently backed by QPlainTextEdit; the public
 // surface (load/save, file path, display name) is what the rest of the app
@@ -106,6 +110,19 @@ public:
     bool replaceCurrent(const QString &replacement);
     int replaceAll(const QString &replacement);
     void gotoLine(int line);
+    void gotoPosition(LspPosition position);
+
+    // Language features, driven by the window's LanguageFeatures. An editor that
+    // never gets these calls behaves as if they did not exist.
+    //
+    // Replaces all earlier diagnostics; the positions are those of the current text.
+    void setDiagnostics(const QList<LspDiagnostic> &diagnostics);
+    // Moves the cursor to the next diagnostic and returns its text, or an empty one.
+    QString gotoNextDiagnostic();
+    // Whether the signals hoverRequested() and definitionRequested() get an answer.
+    void setCodeNavigation(bool available);
+    // The answer to hoverRequested(); ignored if the mouse has moved on.
+    void showHover(int offset, const LspHover &hover);
 
     int lineNumberAreaWidth() const;
     void lineNumberAreaPaintEvent(QPaintEvent *event);
@@ -129,11 +146,19 @@ signals:
     void zoomRequested(int steps);
     // Escape pressed in the editor; the window closes the find bar if open.
     void escapePressed();
+    // The mouse rests on the character at offset.
+    void hoverRequested(int offset);
+    // Ctrl+click on the character at offset.
+    void definitionRequested(int offset);
 
 protected:
+    bool viewportEvent(QEvent *event) override;
     void changeEvent(QEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
+    void keyReleaseEvent(QKeyEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
     bool canInsertFromMimeData(const QMimeData *source) const override;
     void insertFromMimeData(const QMimeData *source) override;
@@ -146,6 +171,14 @@ private:
     void trimTrailingWhitespace();
     void updateLineNumberAreaWidth();
     void updateLineNumberArea(const QRect &rect, int dy);
+    QTextBlock lastVisibleBlock() const;
+    void updateSyntaxText(int position, int removed, int added);
+    void updateSyntaxColors();
+    void updateVisibleMarks();
+    void updateDiagnosticSelections();
+    int offsetUnder(QPoint point) const;
+    void showCodeTooltip(const LspHover &hover);
+    void updateLinkCursor(QPoint point, Qt::KeyboardModifiers modifiers);
     void updateSearchHighlights();
     void recountSearchMatches();
     QString plainTextSnapshot();
@@ -170,6 +203,8 @@ private:
     QString m_filePath;
     QWidget *m_lineNumberArea;
     SyntaxHighlighter *m_highlighter;
+    SyntaxService *m_syntax = nullptr; // created for the first language with a grammar
+    int m_syntaxLength = -1;           // of the text m_syntax knows; -1: no grammar
     const Language *m_language = nullptr;
     QString m_searchTerm;
     bool m_searchCaseSensitive = false;
@@ -178,8 +213,14 @@ private:
     QRegularExpression m_searchRe; // compiled from term + flags; invalid = no matches
     QList<QTextEdit::ExtraSelection> m_searchSelections;
     QList<QTextEdit::ExtraSelection> m_bracketSelections;
+    QList<QTextEdit::ExtraSelection> m_diagnosticSelections; // visible lines only
+    DiagnosticMarks m_diagnostics;
+    bool m_codeNavigation = false;
+    int m_hoverOffset = -1; // the character the tooltip is about; -1: none
+    QPoint m_hoverPoint;    // in the viewport
     QFileSystemWatcher *m_watcher;
     QTimer *m_externalChangeTimer;
+    QTimer *m_diagnosticTimer; // marks again after the changes of one key
     QTimer *m_searchCountTimer = nullptr;
     QTimer *m_searchHighlightTimer = nullptr;
     // One toPlainText() copy shared by the search paths (find, count); walking

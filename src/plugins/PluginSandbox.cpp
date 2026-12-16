@@ -16,6 +16,24 @@ bool PluginSandbox::available()
     return !QStandardPaths::findExecutable(QStringLiteral("bwrap")).isEmpty();
 }
 
+QProcessEnvironment PluginSandbox::environment()
+{
+    const QProcessEnvironment host = QProcessEnvironment::systemEnvironment();
+    QProcessEnvironment env;
+    for (const QString &key :
+         {QStringLiteral("PATH"), QStringLiteral("HOME"), QStringLiteral("USER"),
+          QStringLiteral("LANG"), QStringLiteral("TERM"), QStringLiteral("TZ"),
+          QStringLiteral("XDG_RUNTIME_DIR")}) {
+        if (host.contains(key))
+            env.insert(key, host.value(key));
+    }
+    for (const QString &key : host.keys()) {
+        if (key.startsWith(QStringLiteral("LC_")))
+            env.insert(key, host.value(key));
+    }
+    return env;
+}
+
 QString PluginSandbox::expandPath(QString path, bool *readOnly)
 {
     bool ro = false;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QProcessEnvironment>
 #include <QStringList>
 
 struct PluginManifest;
@@ -17,6 +18,11 @@ public:
     // Full launch argv (starting with bwrap). projectRoot may be empty.
     static QStringList wrap(const PluginManifest &manifest, const QString &projectRoot,
                             const QStringList &extraPaths);
+
+    // What a child process gets of the host's environment. Not all of it: a shell
+    // that exported secrets (API keys, tokens) would leak them to the child. This
+    // also covers a start without bwrap, and wrap() has no --clearenv.
+    static QProcessEnvironment environment();
 
     // Expands a leading "~" and strips a ":ro" suffix (reported via readOnly).
     static QString expandPath(QString path, bool *readOnly = nullptr);
