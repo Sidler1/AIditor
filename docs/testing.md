@@ -26,9 +26,12 @@ registered with `aiditor_test(...)` in `tests/CMakeLists.txt`:
 
 ## codeclaude plugin tests
 
-The `codeclaude` plugin (`plugins/codeclaude`) is Python, so its tests use the
-standard-library `unittest` and are not part of `ctest`. Run them separately:
+`tst_codeclaude` runs the Python `unittest` suite `tests/test_codeclaude.py`
+through `ctest`, so the test command above covers it. It loads
+`plugins/codeclaude/main.py` by path and tests `build_prompt`, `alias_for` and
+`handle_result_event`. It is registered only when CMake finds a Python 3
+interpreter. To run just this test:
 
 ```sh
-python3 -m unittest discover -s plugins/codeclaude
+ctest --test-dir build -R tst_codeclaude --output-on-failure
 ```

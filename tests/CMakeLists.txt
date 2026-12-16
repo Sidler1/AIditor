@@ -20,3 +20,15 @@ aiditor_test(bench_editor)
 aiditor_test(tst_pluginprocess)
 target_compile_definitions(tst_pluginprocess PRIVATE
     ECHO_PLUGIN_PATH="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/echo_plugin.py")
+
+# Python unittest for plugins/codeclaude/main.py; skipped (not registered)
+# when no Python 3 interpreter is available.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME tst_codeclaude
+        COMMAND ${Python3_EXECUTABLE} -m unittest discover
+                -s ${CMAKE_CURRENT_SOURCE_DIR} -p test_codeclaude.py -v)
+    set_tests_properties(tst_codeclaude PROPERTIES ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
+else()
+    message(STATUS "Python3 not found: tst_codeclaude is not registered")
+endif()
