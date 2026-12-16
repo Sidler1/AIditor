@@ -9,19 +9,49 @@
 #include <QFileInfo>
 #include <QJsonObject>
 #include <QMessageBox>
+#include <QMetaMethod>
 #include <QSet>
 
 #include <utility>
 #include <QSettings>
 #include <QStandardPaths>
 
+namespace {
+
+// From docs/design/ai-actions-and-memory.md §2.9, §4.5 and §4.6.
+constexpr qsizetype kMaxCallsPerRun = 100;
+constexpr qsizetype kMaxEditedFilesPerRun = 20;
+constexpr qint64 kMaxNewTextPerRun = 1024 * 1024;
+constexpr qsizetype kMaxLabel = 200;
+
+constexpr int kInvalidParams = -32602;
+constexpr int kPermissionMissing = -32001;
+constexpr int kRunUnknown = -32010;
+constexpr int kToolNotOffered = -32011;
+
+void respondToolResult(PluginProcess *plugin, const QJsonValue &id, const ToolResult &result)
+{
+    plugin->respond(id, QJsonObject{{QStringLiteral("ok"), result.ok},
+                                    {QStringLiteral("code"), result.code},
+                                    {QStringLiteral("text"), result.text}});
+}
+
+} // namespace
+
 PluginHost::PluginHost(HostServices *services, QObject *parent)
     : QObject(parent)
     , m_services(services)
-{}
+{
+    m_toolPool.setMaxThreadCount(1);
+}
 
 PluginHost::~PluginHost()
 {
+    const QStringList runs = m_runs.keys();
+    for (const QString &runId : runs)
+        endRun(runId);
+    m_toolPool.waitForDone(); // the worker posts its results to this object
+
     // stop() waits on the process, which delivers QProcess::finished
     // synchronously and would run the stopped-lambda that removes the entry
     // from m_running mid-iteration; detach the plugins first.
@@ -116,6 +146,7 @@ bool PluginHost::startPlugin(const QString &id, QWidget *dialogParent)
     });
     connect(plugin, &PluginProcess::stopped, this, [this, plugin] {
         m_running.remove(plugin->manifest().id);
+        endRunsOf(plugin->manifest().id);
         emit pluginStopped(plugin);
         plugin->deleteLater();
     });
@@ -146,6 +177,7 @@ void PluginHost::startEnabledPlugins(QWidget *dialogParent)
 void PluginHost::notifyProjectChanged(const QString &projectRoot)
 {
     for (PluginProcess *plugin : std::as_const(m_running)) {
+        endRunsOf(plugin->manifest().id); // a run belongs to the project it began in
         plugin->setProjectRoot(projectRoot);
         plugin->sendNotification(
             QStringLiteral("host.projectChanged"),
@@ -214,7 +246,188 @@ QString PluginHost::describePermission(const QString &permission)
         return tr("Insert and modify text in the active editor");
     if (permission == QLatin1String("ui"))
         return tr("Show messages in the status bar");
+    if (permission == QLatin1String("assistant.context")) {
+        return tr("Receive your prompt and the attached files, and read project files "
+                  "(contents may be sent to external services)");
+    }
+    if (permission == QLatin1String("assistant.edit"))
+        return tr("Suggest changes to project files");
+    if (permission == QLatin1String("assistant.memory"))
+        return tr("Use notes from the memory, if you switch it on");
     return permission;
+}
+
+bool PluginHost::beginRun(const QString &pluginId, const QString &runId, const QStringList &tools)
+{
+    const PluginProcess *plugin = m_running.value(pluginId);
+    if (!plugin || runId.isEmpty() || m_runs.contains(runId))
+        return false;
+    Run run;
+    run.pluginId = pluginId;
+    run.projectRoot = plugin->projectRoot();
+    run.tools = tools;
+    m_runs.insert(runId, run);
+    return true;
+}
+
+void PluginHost::endRun(const QString &runId)
+{
+    const auto it = m_runs.constFind(runId);
+    if (it == m_runs.cend())
+        return;
+    const Run run = *it;
+    m_runs.erase(it);
+    *run.ended = true;
+
+    PluginProcess *plugin = m_running.value(run.pluginId);
+    if (!plugin)
+        return;
+    for (const ToolCall &call : run.calls) {
+        for (const QJsonValue &id : call.waiting)
+            plugin->respondError(id, kRunUnknown, QStringLiteral("the run has ended"));
+    }
+}
+
+void PluginHost::endRunsOf(const QString &pluginId)
+{
+    const QStringList runs = m_runs.keys();
+    for (const QString &runId : runs) {
+        if (m_runs.value(runId).pluginId == pluginId)
+            endRun(runId);
+    }
+}
+
+void PluginHost::handleToolCall(PluginProcess *plugin, const QJsonValue &id,
+                                const QJsonObject &params)
+{
+    const QString runId = params.value(QStringLiteral("run")).toString();
+    const QString callId = params.value(QStringLiteral("call")).toString();
+    const QString tool = params.value(QStringLiteral("name")).toString();
+    const QJsonValue arguments = params.value(QStringLiteral("arguments"));
+    const QJsonValue outside = params.value(QStringLiteral("outsideContent"));
+    if (runId.isEmpty() || callId.isEmpty() || callId.size() > kMaxLabel || tool.isEmpty() ||
+        !arguments.isObject() ||
+        (!outside.isUndefined() && !outside[QStringLiteral("seen")].isBool())) {
+        plugin->respondError(id, kInvalidParams,
+                             QStringLiteral("expected run, call, name and arguments"));
+        return;
+    }
+
+    const auto run = m_runs.find(runId);
+    if (run == m_runs.end() || run->pluginId != plugin->manifest().id) {
+        plugin->respondError(id, kRunUnknown, QStringLiteral("unknown or finished run"));
+        return;
+    }
+    const QString permission = AssistantTools::requiredPermission(tool);
+    if (permission.isEmpty() || !run->tools.contains(tool)) {
+        plugin->respondError(id, kToolNotOffered,
+                             QStringLiteral("tool '%1' is not offered").arg(tool.left(kMaxLabel)));
+        return;
+    }
+    if (!plugin->manifest().permissions.contains(permission)) {
+        plugin->respondError(id, kPermissionMissing,
+                             QStringLiteral("permission '%1' not granted").arg(permission));
+        return;
+    }
+    // Never goes back to false within a run (§3.7).
+    if (outside[QStringLiteral("seen")].toBool())
+        run->outsideContentSeen = true;
+
+    const auto known = run->calls.find(callId);
+    if (known != run->calls.end()) { // a repeated call does nothing twice
+        if (known->result)
+            respondToolResult(plugin, id, *known->result);
+        else
+            known->waiting.append(id);
+        return;
+    }
+    if (run->calls.size() >= kMaxCallsPerRun) {
+        respondToolResult(plugin, id,
+                          ToolResult::error(QStringLiteral("limit_reached"),
+                                            QStringLiteral("No more tool calls in this run.")));
+        return;
+    }
+    run->calls.insert(callId, ToolCall{std::nullopt, {id}});
+
+    // Everything that touches a file happens in the worker, the rest here.
+    m_toolPool.start([this, runId, callId, tool, projectRoot = run->projectRoot,
+                      arguments = arguments.toObject(), ended = run->ended] {
+        if (*ended)
+            return;
+        const ToolOutcome outcome = AssistantTools::run(projectRoot, tool, arguments, *ended);
+        QMetaObject::invokeMethod(
+            this,
+            [this, runId, callId, outcome, ended] {
+                if (!*ended)
+                    finishToolCall(runId, callId, outcome);
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+void PluginHost::finishToolCall(const QString &runId, const QString &callId,
+                                const ToolOutcome &outcome)
+{
+    ToolResult result = outcome.result;
+    if (outcome.edit)
+        result = deliverEdit(runId, *outcome.edit);
+    else if (outcome.memory)
+        result = deliverMemory(runId, *outcome.memory);
+
+    // The receiver may have ended the run, which has answered the call already.
+    const auto run = m_runs.find(runId);
+    if (run == m_runs.end())
+        return;
+    ToolCall &call = run->calls[callId];
+    call.result = result;
+    const QList<QJsonValue> waiting = std::exchange(call.waiting, {});
+    PluginProcess *plugin = m_running.value(run->pluginId);
+    for (const QJsonValue &id : waiting) {
+        if (plugin)
+            respondToolResult(plugin, id, result);
+    }
+}
+
+ToolResult PluginHost::deliverEdit(const QString &runId, EditProposal proposal)
+{
+    static const QMetaMethod signal = QMetaMethod::fromSignal(&PluginHost::editProposed);
+    if (!isSignalConnected(signal)) {
+        return ToolResult::error(QStringLiteral("not_allowed"),
+                                 QStringLiteral("Changes cannot be reviewed at the moment."));
+    }
+
+    Run &run = m_runs[runId];
+    qint64 bytes = proposal.content ? proposal.content->toUtf8().size() : 0;
+    for (const TextEdit &edit : std::as_const(proposal.edits))
+        bytes += edit.newText.toUtf8().size();
+    const bool newFile = !run.editedFiles.contains(proposal.path);
+    if ((newFile && run.editedFiles.size() >= kMaxEditedFilesPerRun) ||
+        run.newTextBytes + bytes > kMaxNewTextPerRun) {
+        return ToolResult::error(
+            QStringLiteral("limit_reached"),
+            QStringLiteral("A run can change at most 20 files and add at most 1 MiB of text."));
+    }
+    run.editedFiles.insert(proposal.path);
+    run.newTextBytes += bytes;
+
+    proposal.pluginId = run.pluginId;
+    proposal.runId = runId;
+    emit editProposed(proposal);
+    return ToolResult::success(
+        QStringLiteral("suggested"),
+        QStringLiteral("Suggested. The user will review the change to %1.").arg(proposal.path));
+}
+
+ToolResult PluginHost::deliverMemory(const QString &runId, MemoryProposal proposal)
+{
+    if (!m_memoryHandler)
+        return ToolResult::error(QStringLiteral("memory_off"),
+                                 QStringLiteral("The memory is switched off."));
+    const Run &run = m_runs[runId];
+    proposal.pluginId = run.pluginId;
+    proposal.runId = runId;
+    proposal.outsideContentSeen = run.outsideContentSeen;
+    return m_memoryHandler(proposal);
 }
 
 void PluginHost::handleRequest(PluginProcess *plugin, const QJsonObject &message)
@@ -222,6 +435,11 @@ void PluginHost::handleRequest(PluginProcess *plugin, const QJsonObject &message
     const QString method = message.value(QStringLiteral("method")).toString();
     const QJsonValue id = message.value(QStringLiteral("id"));
     const QJsonObject params = message.value(QStringLiteral("params")).toObject();
+
+    if (method == QLatin1String("assistant.toolCall")) { // the permission depends on the tool
+        handleToolCall(plugin, id, params);
+        return;
+    }
 
     static const QHash<QString, QString> requiredPermission = {
         {QStringLiteral("editor.activeFile"), QStringLiteral("editor.read")},
