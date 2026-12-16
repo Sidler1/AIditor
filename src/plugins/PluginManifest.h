@@ -3,6 +3,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <optional>
+
 // Parsed plugin.json. A plugin is a directory containing a manifest and
 // whatever its command needs; the command runs with the plugin directory
 // as working directory and speaks ndjson JSON-RPC on stdin/stdout.
@@ -19,6 +21,17 @@ struct PluginManifest {
     // Network right (docs/features/plugin-permissions.md). At most one is set.
     QStringList networkHosts; // "name:port", e.g. "api.example.org:443"
     bool allHosts = false;    // the explicit form "network": true
+    // The "assistant" object: the plugin gets finished packages (assistant.run).
+    // Without it an assistant only gets the typed text (assistant.prompt).
+    struct AssistantProtocol {
+        bool readsProject = false; // "workspace": "read"; otherwise it is not mounted
+        bool tools = false;        // can carry tool calls
+        // Only what the plugin says about itself. AIditor shows it and is more
+        // careful, but gives no right for it.
+        bool ownTools = false;  // its vendor's tools may read outside content
+        bool ownMemory = false; // its vendor keeps notes AIditor does not control
+    };
+    std::optional<AssistantProtocol> assistant;
     QString error;            // why fromFile refused the manifest
 
     bool isValid() const

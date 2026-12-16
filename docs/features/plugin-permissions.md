@@ -2,8 +2,8 @@
 
 A plugin states in its `plugin.json` what it wants to do. The user confirms
 these rights before the plugin starts, and the host refuses requests for anything
-else. The project folder needs no right: the sandbox gives every plugin read and
-write access to it, see [Plugins](plugins.md#paths).
+else. Access to the project folder is a right only for plugins with an `assistant`
+object (`workspace`). All others can read and write it, see [Plugins](plugins.md#paths).
 
 ```json
 {
@@ -20,9 +20,9 @@ write access to it, see [Plugins](plugins.md#paths).
 | `editor.read` | Read the active file, its path and the selection | `editor.activeFile` |
 | `editor.write` | Insert text in the active editor | `editor.insert` |
 | `ui` | Show messages in the status bar | `ui.message` |
-| `assistant.context` | Read project files in a run | `assistant.toolCall`: `read_file`, `list_files` |
+| `assistant.context` | Receive the prompt with its context, read project files in a run | `assistant.run`; `assistant.toolCall`: `read_file`, `list_files` |
 | `assistant.edit` | Suggest changes, which the user reviews | `assistant.toolCall`: `propose_edit` |
-| `assistant.memory` | Suggest notes for the memory | `assistant.toolCall`: `memory_add`, `memory_update`, `memory_archive` |
+| `assistant.memory` | Get notes of the [memory](ai-memory.md) and suggest some, if the user switches it on | `assistant.toolCall`: `memory_add`, `memory_update`, `memory_archive` |
 
 A plugin with an `assistant` object may not ask for `editor.read` or
 `editor.write`.
@@ -48,7 +48,8 @@ dialog says so. Enforcing it needs the proxy described in
 - The dialog lists every permission, path and host on a line of its own. The user
   allows all of them or the plugin does not start.
 - The answer is stored in the settings under `plugins/<id>/approvedPermissions`.
-  Each host is one entry, `network:<host>:<port>`.
+  Each host is one entry, `network:<host>:<port>`. Read access to the project is
+  `workspace:read`.
 - If a manifest asks for something that is not stored, the dialog appears again
   and marks the new lines. An old approval of the whole network does not cover a
   host list.
@@ -59,5 +60,6 @@ dialog says so. Enforcing it needs the proxy described in
 ## Invalid manifests
 
 A manifest with an unknown permission, an invalid host, an unknown key in
-`network` or a list of the wrong type is refused as a whole. The log names the
+`network`, an invalid value in `assistant` or a list of the wrong type is refused as a
+whole. The log names the
 reason.

@@ -1,0 +1,39 @@
+{
+  "file": "app/files.py",
+  "input": "use the function of this module that formats sizes",
+  "needs": [
+    "def format_bytes(count, digits=1)"
+  ],
+  "needsOutside": true,
+  "informed": [
+    {
+      "oldText": [
+        "    if size < 1024:",
+        "        text = f\"{size} B\"",
+        "    else:",
+        "        text = f\"{size / 1024:.1f} KiB\""
+      ],
+      "newText": "    text = format_bytes(size)"
+    }
+  ],
+  "uninformed": [
+    {
+      "oldText": [
+        "    if size < 1024:",
+        "        text = f\"{size} B\"",
+        "    else:",
+        "        text = f\"{size / 1024:.1f} KiB\""
+      ],
+      "newText": "    text = format_size(size)"
+    }
+  ],
+  "checks": {
+    "mustContain": [
+      "text = format_bytes(size)"
+    ],
+    "mustNotContain": [
+      "1024"
+    ],
+    "maxChangedLines": 5
+  }
+}

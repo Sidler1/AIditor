@@ -4,6 +4,7 @@
 #include <QMainWindow>
 #include <QPointer>
 
+#include "ai/PackageBuilder.h"
 #include "plugins/EditApproval.h"
 #include "plugins/HostServices.h"
 
@@ -17,8 +18,10 @@ class QStackedWidget;
 class QTabBar;
 class QTabWidget;
 class QToolButton;
+class ActionCommands;
 class AssistantDock;
 class CommandPalette;
+class ContextBuilder;
 class DiffPreview;
 class EditorWidget;
 class FileTreeDock;
@@ -26,6 +29,7 @@ class FindBar;
 class FindInFilesDock;
 class LanguageFeatures;
 class LocationsPanel;
+class MemoryService;
 class PluginHost;
 class PluginProcess;
 class WelcomeWidget;
@@ -88,6 +92,8 @@ private slots:
     void reopenClosedTab();
     void installPlugin();
     void openSettings();
+    void openMemory(); // the settings on the page "AI memory"
+    void showSettings(bool memory);
     void showFindBar(bool withReplace);
     void hideFindBar();
     void gotoLine();
@@ -118,6 +124,14 @@ private:
     void setProjectRoot(const QString &root);
     // Shows a place a language server has named, in its tab or a new one.
     void openLocation(const LspLocation &location);
+    void showCommandPalette();
+    // What the placeholders of an AI action refer to now.
+    TemplateContext templateContext() const;
+    // What a run of the action with this input gets to see.
+    PackageInput packageInput(const Action &action, const QString &input) const;
+    // Puts the instruction of an AI action into the assistant's input. The user sends it.
+    void startAiAction(const Action &action);
+    void updateAiAvailability();
     void updateCodeActions();
     void saveSession();
     void recordRecent(const QString &key, const QString &path);
@@ -176,6 +190,9 @@ private:
     FindInFilesDock *m_findInFiles = nullptr;
     CommandPalette *m_commandPalette = nullptr;
     PluginHost *m_pluginHost;
+    ActionCommands *m_actionCommands;
+    MemoryService *m_memory;
+    ContextBuilder *m_contextBuilder;
     AssistantDock *m_assistant;
     EditApproval *m_editApproval; // suggested changes waiting for the user
     DiffPreview *m_diffPreview = nullptr;

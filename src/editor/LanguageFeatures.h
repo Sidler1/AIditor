@@ -42,6 +42,9 @@ public:
     void addEditor(EditorWidget *editor);
     // Whether a server answers questions about the file of this editor.
     bool isAvailable(const EditorWidget *editor) const;
+    // The server for questions about an open file, after it was told about all
+    // changes. nullptr if there is none, or if the file no longer has this text.
+    LspClient *clientFor(const QString &path, const QString &text);
     // Looks up the symbol at an offset and reports it with found().
     void search(Search what, EditorWidget *editor, int offset);
 

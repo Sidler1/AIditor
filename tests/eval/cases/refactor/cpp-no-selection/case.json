@@ -1,0 +1,40 @@
+{
+  "file": "src/Title.cpp",
+  "input": "readTitle should not open the file itself, the file has a function for that",
+  "needs": [
+    "QByteArray readAll(const QString &path)"
+  ],
+  "needsOutside": true,
+  "informed": [
+    {
+      "oldText": [
+        "    QFile file(path);",
+        "    if (!file.open(QIODevice::ReadOnly))",
+        "        return {};",
+        "    const QByteArray bytes = file.readAll();"
+      ],
+      "newText": "    const QByteArray bytes = readAll(path);"
+    }
+  ],
+  "uninformed": [
+    {
+      "oldText": [
+        "    QFile file(path);",
+        "    if (!file.open(QIODevice::ReadOnly))",
+        "        return {};",
+        "    const QByteArray bytes = file.readAll();"
+      ],
+      "newText": "    const QByteArray bytes = readFile(path);"
+    }
+  ],
+  "checks": {
+    "mustContain": [
+      "const QByteArray bytes = readAll(path);",
+      "section('\\n', 0, 0)"
+    ],
+    "mustNotContain": [
+      "QFile"
+    ],
+    "maxChangedLines": 5
+  }
+}

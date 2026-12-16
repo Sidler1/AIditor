@@ -1,0 +1,29 @@
+{
+  "file": "app/orders.py",
+  "input": "let the line compute its own total",
+  "needs": [
+    "    @property\n    def net_total(self):"
+  ],
+  "needsOutside": false,
+  "informed": [
+    {
+      "oldText": "        result += line.unit_price * line.quantity",
+      "newText": "        result += line.net_total"
+    }
+  ],
+  "uninformed": [
+    {
+      "oldText": "        result += line.unit_price * line.quantity",
+      "newText": "        result += line.net_total()"
+    }
+  ],
+  "checks": {
+    "mustContain": [
+      "result += line.net_total\n"
+    ],
+    "mustNotContain": [
+      "line.quantity"
+    ],
+    "maxChangedLines": 2
+  }
+}

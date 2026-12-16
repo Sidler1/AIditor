@@ -5,11 +5,9 @@ the user decides about each file in the **Suggested changes** panel below the
 editor. The rules come from [the design](../design/ai-actions-and-memory.md),
 section 2.9.
 
-**Not reachable from a plugin yet:** `propose_edit` works only within a run
-(`PluginHost::beginRun`), and nothing in the app starts one so far.
-
-**Only `propose_edit` goes through this panel.** The sandbox still lets a plugin
-write to the project folder itself, which the panel neither sees nor prevents.
+**Only `propose_edit` goes through this panel.** A plugin without an `assistant`
+object in its manifest can still write to the project folder itself, which the panel
+neither sees nor prevents.
 
 ## What the user sees
 
@@ -40,6 +38,8 @@ The panel warns about files that can change how tools behave, such as
 - For files that may contain secrets, such as `.env`, only a complete new text
   can be suggested. Otherwise the answer would tell the plugin what is in them.
 - Opening another project drops all suggestions.
+- If a run is stopped or fails, what it has suggested and the user has not decided yet is
+  taken back. Suggestions of earlier runs stay.
 
 Accepting single parts of a diff is not possible yet.
 
@@ -53,4 +53,4 @@ Accepting single parts of a diff is not possible yet.
 | `MainWindow` | Implements `EditBuffers`, the way into the editor |
 
 Tests: `tst_editapproval` for the rules, `tst_diffpreview` for the way through
-the window.
+the window, `tst_refactorflow` for a whole run with an assistant.

@@ -10,6 +10,7 @@
 #include "DiagnosticMarks.h"
 
 class QFileSystemWatcher;
+class QMenu;
 class QTimer;
 struct Language;
 class SyntaxHighlighter;
@@ -150,9 +151,12 @@ signals:
     void hoverRequested(int offset);
     // Ctrl+click on the character at offset.
     void definitionRequested(int offset);
+    // The context menu is about to open; receivers may append entries.
+    void contextMenuRequested(QMenu *menu);
 
 protected:
     bool viewportEvent(QEvent *event) override;
+    void contextMenuEvent(QContextMenuEvent *event) override;
     void changeEvent(QEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;

@@ -387,6 +387,8 @@ existing `SyntaxHighlighter` keyed on the fence tag. Streaming appends increment
 the last segment re-renders); autoscroll only when already pinned at bottom; 200-message cap;
 busy state = animated `·/··/···` in the pending message. Input: auto-growing `QPlainTextEdit`
 (1→6 lines), Enter sends / Shift+Enter newline, bottom-aligned icon send button (accent).
+Why a prompt was not sent stands above the input (`#assistantNotice`, 12px `#ffb86c`, gone
+with the next edit), never in a dialog.
 Test hook: `AIDITOR_FAKE_TRANSCRIPT=1` (canned conversation + populated status strip) /
 `=2` (empty state).
 
@@ -414,11 +416,19 @@ content pages with one `QFormLayout` + titled separators, footer hairline + `OK 
 Cancel / Apply`. Apply applies without closing. New settings pages follow this skeleton; new
 groups use titled separators, never caps labels. Lists cap their height (~5 rows) and show a
 centered `#emptyListHint` when empty; destructive/secondary buttons disable without a valid
-selection.
+selection. A page that edits a list of things ("AI actions") puts the list left and a scrolling
+form right. Its form is one grid: label, value, and where the value comes from (muted text, or a
+cyan "Reset" link if it was changed). Problems stand in red below their field.
+
+"AI memory" has the same two parts under a row of mode selectors. Its buttons stay below the
+scrolling details, so that they are always in view. Warnings about modes, servers and outside
+text are `#ffb86c`. A choice that lets an assistant act without asking opens a dialog whose
+default button is Cancel; for all projects its confirm button needs a ticked checkbox first.
 
 ### 8.12 Popups (menus, palette, tooltips)
 Popup chrome `#21222c` with 1px `#44475a` border. Menus: radius 6px, 4px padding, item
-radius 4px, selection `#44475a`, disabled `#5a5d72`, separators `#2f3142`. Command palette:
+radius 4px, selection `#44475a`, disabled `#5a5d72`, separators `#2f3142`. The editor's context
+menu is the standard one; additions come below it after a separator, grouped in a submenu. Command palette:
 radius 8px, prominent 14px input with accent bottom-border on focus, roomy 7px rows. Tooltips
 share the popup chrome, `padding: 4px 8px`. The code tooltip adds 12px Markdown with code in
 the editor font; problems come first, above a rule.

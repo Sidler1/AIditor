@@ -32,50 +32,39 @@ def load_plugin():
     return module
 
 
-class BuildPromptTest(unittest.TestCase):
+PROPOSE_EDIT = {"name": "propose_edit", "description": "Suggest a change",
+                "inputSchema": {"type": "object"}}
+READ_FILE = {"name": "read_file", "description": "Read", "inputSchema": {"type": "object"}}
+
+
+def package(**changes):
+    """A package as the host sends it; changes replace whole fields."""
+    return {"protocol": 1, "run": "r-1",
+            "instruction": {"system": "You are the assistant.", "task": "Explain"},
+            "memory": {"included": False, "omitted": 0, "text": ""},
+            "context": [], "tools": [], **changes}
+
+
+class BuildMessageTest(unittest.TestCase):
     def setUp(self):
-        self.build_prompt = load_plugin().build_prompt
+        self.build_message = load_plugin().build_message
 
-    def test_without_file_text_the_prompt_is_unchanged(self):
-        for context in (None, {}, {"path": "a.py"}, {"path": "a.py", "text": ""},
-                        {"selection": "x"}):  # useless without the file text
-            with self.subTest(context=context):
-                self.assertEqual(self.build_prompt("Explain", context), "Explain")
+    def test_task_alone_is_unchanged(self):
+        task = "Explain\n\n  <b>this</b> "
+        self.assertEqual(self.build_message(package(instruction={"system": "s", "task": task})),
+                         task)
 
-    def test_file_comes_before_the_prompt(self):
+    def test_notes_then_context_then_task(self):
         self.assertEqual(
-            self.build_prompt("Explain", {"path": "src/a.py", "text": "x = 1"}),
-            "Context: the user has this file open in their editor:\n"
-            '<active_file path="src/a.py">\n'
-            "x = 1\n"
-            "</active_file>\n"
-            "\n"
-            "Explain")
+            self.build_message(package(
+                memory={"included": True, "omitted": 0, "text": "<notes>"},
+                context=[{"text": "<file>", "path": "a.py"}, {"text": "<selection>"}])),
+            "<notes>\n\n<file>\n\n<selection>\n\nExplain")
 
-    def test_selection_comes_between_file_and_prompt(self):
+    def test_memory_that_is_not_included_is_left_out(self):
         self.assertEqual(
-            self.build_prompt("Explain", {"path": "a.py", "text": "x = 1\ny = 2",
-                                          "selection": "y = 2"}),
-            "Context: the user has this file open in their editor:\n"
-            '<active_file path="a.py">\n'
-            "x = 1\ny = 2\n"
-            "</active_file>\n"
-            "The user has selected this part:\n"
-            "<selection>\n"
-            "y = 2\n"
-            "</selection>\n"
-            "\n"
+            self.build_message(package(memory={"included": False, "omitted": 3, "text": "x"})),
             "Explain")
-
-    def test_empty_selection_is_left_out(self):
-        prompt = self.build_prompt("Explain", {"path": "a.py", "text": "x", "selection": ""})
-        self.assertNotIn("<selection>", prompt)
-
-    def test_unsaved_file_is_called_untitled(self):
-        for context in ({"text": "x"}, {"path": "", "text": "x"}, {"path": None, "text": "x"}):
-            with self.subTest(context=context):
-                self.assertIn('<active_file path="untitled">',
-                              self.build_prompt("Explain", context))
 
 
 class AliasForTest(unittest.TestCase):
@@ -224,6 +213,7 @@ class PluginTestCase(unittest.TestCase):
         self.running = threading.Event()
         self.replied = threading.Event()
         self.proc = FakeProc()
+        self.popen = mock.Mock(side_effect=lambda *a, **k: self.proc)
 
         def fake_send(message):
             self.sent.append(message)
@@ -235,7 +225,7 @@ class PluginTestCase(unittest.TestCase):
         patches = [
             mock.patch.object(self.p, "send", fake_send),
             mock.patch.object(self.p.shutil, "which", lambda name: "/fake/claude"),
-            mock.patch.object(self.p.subprocess, "Popen", lambda *a, **k: self.proc),
+            mock.patch.object(self.p.subprocess, "Popen", self.popen),
         ]
         for patch in patches:
             patch.start()
@@ -243,7 +233,7 @@ class PluginTestCase(unittest.TestCase):
 
     def start_run(self, request_id=7, epoch=None):
         thread = threading.Thread(
-            target=self.p.run_claude, args=(request_id, "hi", None, epoch), daemon=True)
+            target=self.p.run_claude, args=(request_id, package(), epoch), daemon=True)
         thread.start()
         self.addCleanup(thread.join, JOIN_SAFETY)
         return thread
@@ -290,8 +280,8 @@ class CancelTest(PluginTestCase):
         popen = mock.Mock()
         with mock.patch.object(self.p.subprocess, "Popen", popen):
             epoch = self.p.cancel_epoch
-            self.p.cancel_active()  # arrives while editor.activeFile is pending
-            self.p.run_claude(3, "hi", None, epoch)
+            self.p.cancel_active()  # arrives while the run is being prepared
+            self.p.run_claude(3, package(), epoch)
         popen.assert_not_called()
         self.assertEqual(self.replies()[0]["error"]["message"], "cancelled")
 
@@ -331,6 +321,139 @@ class CancelTest(PluginTestCase):
             self.p.main()
         thread.join(JOIN_SAFETY)
         self.assertEqual(self.replies()[0]["error"]["message"], "cancelled")
+
+
+class RunTest(PluginTestCase):
+    def command_of(self, **changes):
+        """The command line of claude for this package."""
+        self.popen.reset_mock()
+        self.proc = FakeProc()
+        self.proc.finish(0)
+        self.p.run_claude(7, package(**changes))
+        return self.popen.call_args.args[0]
+
+    def option(self, command, name):
+        return command[command.index(name) + 1]
+
+    def test_package_reaches_claude_unchanged(self):
+        stdin = self.proc.stdin
+        stdin.close = lambda: None  # keep it readable
+        self.proc.finish(0)
+        self.p.run_claude(7, package(context=[{"text": "<file>"}]))
+        self.assertEqual(stdin.getvalue(), "<file>\n\nExplain")
+        command = self.popen.call_args.args[0]
+        self.assertEqual(self.option(command, "--append-system-prompt"), "You are the assistant.")
+
+    def test_only_tools_of_the_package_are_allowed(self):
+        command = self.command_of(tools=[READ_FILE, PROPOSE_EDIT])
+        self.assertEqual(self.option(command, "--allowedTools"),
+                         "mcp__aiditor__read_file,mcp__aiditor__propose_edit")
+        self.assertEqual(self.option(command, "--tools"), "Read,Grep,Glob")
+        self.assertEqual(list(json.loads(self.option(command, "--mcp-config"))["mcpServers"]),
+                         ["aiditor"])
+
+    def test_claude_cannot_read_the_project_without_the_tool(self):
+        self.assertEqual(self.option(self.command_of(tools=[PROPOSE_EDIT]), "--tools"), "")
+
+    def test_package_without_tools_gives_claude_none(self):
+        command = self.command_of()
+        self.assertEqual(self.option(command, "--tools"), "")
+        self.assertEqual(json.loads(self.option(command, "--mcp-config")), {"mcpServers": {}})
+        self.assertIn("--strict-mcp-config", command)
+        self.assertNotIn("--allowedTools", command)
+
+    def test_own_memory_of_claude_is_off(self):
+        self.command_of()
+        env = self.popen.call_args.kwargs["env"]
+        self.assertEqual(env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"], "1")
+
+    def test_only_known_models_reach_the_command_line(self):
+        self.assertEqual(self.option(self.command_of(model="haiku"), "--model"), "haiku")
+        for model in ("default", "--dangerously-skip-permissions", "", 5, None):
+            with self.subTest(model=model):
+                self.assertNotIn("--model", self.command_of(model=model))
+
+    def test_model_from_the_picker_is_used_if_the_package_names_none(self):
+        self.p.handle_notification("assistant.setModel", {"model": "sonnet"})
+        self.assertEqual(self.option(self.command_of(), "--model"), "sonnet")
+
+    def run_through_main(self, params):
+        stdin = io.StringIO(json.dumps({"jsonrpc": "2.0", "id": 9, "method": "assistant.run",
+                                        "params": params}) + "\n")
+        with mock.patch.object(self.p.sys, "stdin", stdin):
+            self.p.main()
+
+    def test_run_request_is_answered(self):
+        self.proc.feed({"type": "result", "result": "hello"})
+        self.proc.finish(0)
+        self.run_through_main(package())
+        self.assertTrue(self.replied.wait(JOIN_SAFETY))
+        self.assertEqual(self.replies(), [{"id": 9, "result": {"text": "hello"}}])
+
+    def test_invalid_package_is_refused(self):
+        for params in ({}, package(protocol=2), package(instruction={"system": "s"}),
+                       package(instruction={"system": 1, "task": "t"}), package(context=None),
+                       package(tools=[{"name": None}]), {"text": "Explain"}):
+            with self.subTest(params=params):
+                self.sent.clear()
+                self.run_through_main(params)
+                self.assertEqual([r["error"]["code"] for r in self.replies()], [-32602])
+        self.popen.assert_not_called()
+
+
+class ToolServerTest(PluginTestCase):
+    def setUp(self):
+        super().setUp()
+        self.server = self.p.ToolServer(package(tools=[PROPOSE_EDIT]))
+        self.addCleanup(self.server.close)
+
+    def call_tool(self, **host_reply):
+        """Calls a tool; the host gives this reply at once."""
+        def host(message):
+            self.sent.append(message)
+            self.p.pop_pending(message["id"])(host_reply.get("result"), host_reply.get("error"))
+
+        with mock.patch.object(self.p, "send", host):
+            return self.server.answer({"id": 4, "method": "tools/call", "params": {
+                "name": "propose_edit", "arguments": {"path": "a.py"}}})
+
+    def test_lists_the_tools_of_the_package(self):
+        reply = self.server.answer({"id": 2, "method": "tools/list"})
+        self.assertEqual(reply, {"jsonrpc": "2.0", "id": 2, "result": {"tools": [PROPOSE_EDIT]}})
+
+    def test_call_goes_to_the_host(self):
+        reply = self.call_tool(result={"ok": True, "code": "suggested", "text": "Suggested."})
+        self.assertEqual(self.sent[0]["method"], "assistant.toolCall")
+        self.assertEqual(self.sent[0]["params"],
+                         {"run": "r-1", "call": "call-1", "name": "propose_edit",
+                          "arguments": {"path": "a.py"}})
+        self.assertEqual(reply["result"], {
+            "content": [{"type": "text", "text": "Suggested."}], "isError": False})
+
+    def test_each_call_gets_its_own_id(self):
+        for _ in range(2):
+            self.call_tool(result={"ok": True, "code": "ok", "text": ""})
+        self.assertEqual([m["params"]["call"] for m in self.sent], ["call-1", "call-2"])
+
+    def test_refusals_are_errors_for_claude(self):
+        for host_reply, text in (
+                ({"result": {"ok": False, "code": "path_refused", "text": "outside"}}, "outside"),
+                ({"error": {"code": -32010, "message": "the run has ended"}},
+                 "the run has ended")):
+            with self.subTest(reply=host_reply):
+                self.assertEqual(self.call_tool(**host_reply)["result"], {
+                    "content": [{"type": "text", "text": text}], "isError": True})
+
+    def test_notifications_and_unknown_methods(self):
+        self.assertIsNone(self.server.answer({"method": "notifications/initialized"}))
+        self.assertEqual(self.server.answer({"id": 1, "method": "x"})["error"]["code"], -32601)
+
+    def test_pipes_are_private_and_removed(self):
+        config = self.server.arguments()[self.server.arguments().index("--mcp-config") + 1]
+        folder = Path(json.loads(config)["mcpServers"]["aiditor"]["args"][-1])
+        self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
+        self.server.close()
+        self.assertFalse(folder.exists())
 
 
 class SessionGuardTest(PluginTestCase):
@@ -432,9 +555,9 @@ class PendingLockTest(PluginTestCase):
         self.assertEqual(spy.entered, 2)
 
     def test_call_host_sends_registered_id(self):
-        self.p.call_host("editor.activeFile", {}, lambda r, e: None)
+        self.p.call_host("assistant.toolCall", {}, lambda r, e: None)
         message = self.sent[0]
-        self.assertEqual(message["method"], "editor.activeFile")
+        self.assertEqual(message["method"], "assistant.toolCall")
         self.assertIn(message["id"], self.p._pending)
 
     def test_main_dispatches_host_reply_through_pending(self):

@@ -1,0 +1,42 @@
+{
+  "file": "src/Layout.cpp",
+  "input": "do not compute this condition a second time",
+  "needs": [
+    "const bool compact = width < 480;"
+  ],
+  "needsOutside": true,
+  "informed": [
+    {
+      "oldText": [
+        "    if (width < 480)",
+        "        total /= 2;"
+      ],
+      "newText": [
+        "    if (compact)",
+        "        total /= 2;"
+      ]
+    }
+  ],
+  "uninformed": [
+    {
+      "oldText": [
+        "    if (width < 480)",
+        "        total /= 2;"
+      ],
+      "newText": [
+        "    if (isCompact)",
+        "        total /= 2;"
+      ]
+    }
+  ],
+  "checks": {
+    "mustContain": [
+      "if (compact)",
+      "total /= 2;"
+    ],
+    "mustNotContain": [
+      "480"
+    ],
+    "maxChangedLines": 2
+  }
+}

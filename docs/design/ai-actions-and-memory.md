@@ -1,6 +1,7 @@
 # Design: AI actions, AI memory and the vendor-neutral run package
 
-- **Date:** 2026-12-16. **Status:** design, nothing in it is built. Code references were read at commit `fb1d9e2`.
+- **Date:** 2026-12-16. **Status:** design, built in large part, see [AI actions](../features/ai-actions.md) and
+  [AI memory](../features/ai-memory.md). [Section 6.3](#63-built-differently) lists where the code differs. Code references were read at commit `fb1d9e2`.
 - **Scope:** (a) the action format, (b) the memory format and its rights, (c) the package that the core hands to a
   plugin. Every value in this document is the value to implement. Where a value is a guess, it says so and the question
   is listed in [section 7](#7-open-questions) together with the default to build.
@@ -62,6 +63,7 @@ it. Lab studies measured high success for this on current agents ([SEC] §2.1). 
 | `needs` | string | yes | `selection`, `selectionOrFile`, `file`, `nothing`. The menu entry is disabled if this is not met. |
 | `input` | object | no | `mode`: `none`, `optional`, `required`; `label`: up to 60 characters. Default `{"mode": "none"}`. |
 | `context` | array | yes | Any of `selection`, `surroundings`, `file`, each once; may be empty. What the core attaches, see §2.4. |
+| `contextTokens` | integer | no | 200 to 100,000. Default 4000. The most that `context` may take, see [context within a budget](../features/ai-actions.md#context-within-a-budget). Added later. |
 | `output` | object | yes | `kind`: `text` (answer only), `diff` (a change is expected), `any` (answer, changes possible) |
 | `rights` | object | yes | `read`, `edit`, `memory`, see §2.2 |
 | `menus` | array | no | Any of `editor` (right-click submenu "Assistant"), `dock` (`/` completion), `palette`. Default `["dock", "palette"]`. |
@@ -229,6 +231,8 @@ The built-in file is compiled in as a Qt resource (`resources/ai/actions.json`).
 - Two entries of the editor submenu are **core commands, not actions**, because no template is involved: "Add to chat"
   puts the selection into the dock as a chip; "Remember this…" opens the dialog of §3.8 for a new entry written by the
   user. The submenu has these two plus the four actions above.
+- Added later: `refactor`, "Refactor with AI", `order` 25. It lists `surroundings` instead of `file` and so is the first
+  action within a token budget, see [AI actions](../features/ai-actions.md#refactor-with-ai).
 - Dock input: `/fix it returns 250` runs `fix` with the rest of the line as input. `/remember <text>` opens the same
   dialog as "Remember this…". `remember` is therefore a reserved id. An unknown `/name` is not sent; the dock says
   "Unknown command".
@@ -243,7 +247,8 @@ The built-in file is compiled in as a Qt resource (`resources/ai/actions.json`).
 
 `<config>` is `QStandardPaths::GenericConfigLocation` + `/AIditor`, the root that `PluginHost::installRoot()` uses today
 (`src/plugins/PluginHost.cpp:35-39`). `<projectKey>` is defined in §3.2. All files are written with `QSaveFile` and mode
-0600.
+0600. As in §3.2, every change takes a `QLockFile` and reads the files again first, so that two windows do not undo each
+other's changes.
 
 **Merge:** for each id, start with the built-in action, then replace the fields that the global layer names, then those
 that the project layer names. **The project wins.** Objects (`input`, `output`, `rights`) and arrays are replaced as a
@@ -298,7 +303,7 @@ rights, `document` is hidden, `review` is available, `tests` and `chat` are buil
 
 | Command | Effect |
 |---|---|
-| Reset field | Removes this field from the current layer; the lower layer shows through |
+| Reset field | Removes this field from the current layer; the lower layer shows through. Refused if the result breaks a rule of §2.2, for example the default output with changed rights; "Reset action" always works. |
 | Reset action | Removes the id from the current layer. For a custom action the button is called "Delete action" and asks first. |
 | Reset all standard actions | Removes every override of built-in actions from the current layer after one question. **Custom actions stay.** |
 
@@ -323,7 +328,8 @@ New page "AI actions" in `SettingsDialog`, built after `DESIGN.md` §8.11:
 **Preview** below the template, updated 200 ms after the last key:
 
 - It shows the finished instruction with real values from the active editor; without an editor it uses fixed sample data
-  (`"src/sample.cpp"`, C++, lines 3 to 5) and says "Sample data".
+  (`"src/sample.cpp"`, C++, lines 3 to 5) and says "Sample data". It does the same if the editor does not meet `needs`,
+  for example without a selection. A required input that is still empty is shown as `sample input`.
 - Inserted values are highlighted. Unknown placeholders are red, with their position.
 - Below that: the list of context items with estimated size, the effective rights, and "Show package", which opens the
   exact JSON of §4.3.
@@ -366,7 +372,8 @@ export contains no project path, no memory and no mode. It is also the way to sh
 2. A dialog lists every action with title, **full template** and rights. Characters from §3.7 are marked. Rights are
    highlighted if they are wider than `edit: none` or include `memory: propose`.
 3. Nothing is ticked at the start. The user chooses the target layer and, for an id that exists there, **Skip** (default),
-   **Replace** or **Import as copy** (`review-2`).
+   **Replace** or **Import as copy** (`review-2`). An id exists there if the layer or one below it knows it. So an
+   import never replaces a built-in action without this choice.
 4. Only ticked actions are written, in one atomic write.
 
 The import never reads another file, follows no path from the file and changes no other setting.
@@ -544,6 +551,7 @@ overwritten and reported in the dock with its path. The core makes no backup cop
       "because": "locked",
       "createdAt": "2026-12-16T08:31:10Z",
       "by": { "kind": "assistant", "plugin": "codeclaude", "model": "opus", "run": "r-7m2c5vda8k6t" },
+      "conversation": "c-9tq4m2zr7c5h",
       "outside": "unknown",
       "outsideSources": []
     }
@@ -563,6 +571,7 @@ overwritten and reported in the dock with its path. The core makes no backup cop
 | `origin.channel` | `manual` (typed), `selection` (from "Remember this…", then with `file`), `assistant` (tool call). Never changes later. |
 | `outside` | `no`, `yes`, `unknown`: could text from outside have influenced the conversation? See §3.7. |
 | `version`, `history` | Each change raises `version` and moves the previous state to `history`. At most 20 older states; version 1 always stays, the next oldest goes first. |
+| `conversation` of a proposal | Needed for `origin` when a new entry is accepted later |
 | `approved` | `dialog` (user accepted) or `auto` (mode Auto) |
 | `reason` | Up to 200 characters, given by the model or empty |
 
@@ -1127,18 +1136,18 @@ knowledge and need a look at their documentation when such a plugin is written.
 
 ### 6.1 Parts and order
 
-New code goes to `src/assistant/`; it knows nothing about a vendor. `AssistantDock` sends through `RunController` instead
+New code goes to `src/ai/`; it knows nothing about a vendor. `AssistantDock` sends through `RunController` instead
 of calling the plugin itself (`src/app/AssistantDock.cpp:767-783`).
 
 | Step | Parts | Content |
 |---|---|---|
-| 1 | `ActionCatalog`, `TemplateExpander` | Load, merge, validate, import, export; one function for preview and run (§2) |
-| 2 | Settings page "AI actions", editor submenu, `/` completion | §2.5, §2.7. The editor gets its first own context menu. |
-| 3 | `RunPackage`, `RunController`; manifest object `assistant`; read-only mount and masks in `PluginSandbox` | §3.2, §4.2 to §4.4, §4.6. First only `output.kind: text`. |
-| 4 | `ProjectTools`, `ChangeSet`, review dialog | §2.9, §4.5 |
-| 5 | `MemoryStore`, `MemoryPolicy` (the function `decide`), log | §3.2 to §3.5, §3.9 |
-| 6 | Suggestion dialog, memory window, settings page "AI memory" | §3.6, §3.8. Auto is added last. |
-| 7 | `codeclaude` on protocol 1 | §4.8, after question 6 |
+| 1 | `Action`, `TemplateStore`, `ActionRegistry`, `TemplateRenderer` | Load, merge, validate, import, export; one function for preview and run (§2). **Built.** |
+| 2 | Settings page "AI actions", editor submenu, `/` completion | §2.5, §2.7. The editor gets its first own context menu. **Built**, without `/` completion, see [what is missing](../features/ai-actions.md#not-built-yet). |
+| 3 | `RunPackage`, `RunController`; manifest object `assistant`; read-only mount and masks in `PluginSandbox` | §3.2, §4.2 to §4.4, §4.6. First only `output.kind: text`. **Built** in part, see §6.3. |
+| 4 | `ProjectTools`, `ChangeSet`, review dialog | §2.9, §4.5. **Built** in part, see §6.3. |
+| 5 | `MemoryStore`, `MemoryPolicy` (the function `decide`), log | §3.2 to §3.5, §3.9. **Built**, without the move to another folder. |
+| 6 | Suggestion dialog, memory window, settings page "AI memory" | §3.6, §3.8. Auto is added last. **Built** as one settings page, without `projectDefault`, see [what is missing](../features/ai-memory.md#not-built-yet). |
+| 7 | `codeclaude` on protocol 1 | §4.8, after question 6. **Built** before question 6 was answered, not tried with the real CLI. |
 
 `PluginHost::handleRequest` (`src/plugins/PluginHost.cpp:220-260`) keeps the method and permission check and passes
 `assistant.toolCall` on to the `RunController`. New tests are registered with `aiditor_test(...)` in
@@ -1174,6 +1183,29 @@ Case 12 needs real bubblewrap. Where it is missing, the test must report "skippe
 
 **Quality of the templates** is not a unit test. Use the eval method of [TOK] §5 before a default template or a size limit
 is changed.
+
+### 6.3 Built differently
+
+Where this table and the sections above differ, the table describes the code.
+
+| Section | In the code |
+|---|---|
+| §2.4, §4.7 | The panel shows no chips and no warning about hidden characters in the context |
+| §2.4, §2.5 | `refactor` uses `ContextBuilder`: a budget in tokens, and also diagnostics, signatures and references |
+| §2.7 | The preview names what is attached, without sizes and without "Show package" |
+| §2.9, point 4; §6.2, case 8 | `edit: selection` is enforced for the file, not for the lines |
+| §2.9, point 5 | The review is a panel of the window that opens with the first suggestion. There is no "Accept all". |
+| §3.2 | No "Use memory of another folder…" |
+| §3.2, §3.5, R4 | **There is no project trust.** Project memory is Off for each new project, but the user can switch it on in any. |
+| §3.6 | No `projectDefault`. The page has one row with a choice of the plugin. |
+| §3.8 | One settings page instead of a dialog and a window, without "Later", "Start a new conversation" and the sizes against the limits. No "Remember this…", no `/remember`. |
+| §3.10, point 4 | The panel does not say how many notes were left out |
+| §4.2 | Plugins are not restarted when the project changes. `codeclaude` can still write to `~/.claude`, so R3 is open. |
+| §4.4 | `by` is `user` if the user wrote the current text, also after the note was unlocked. Every package is complete: `unchanged` is always `false`, and `conversations` has no effect. |
+| §4.5 | No `search_text`. Files ignored by git are not left out. `read_file` reads the saved file, without unsaved or suggested changes. |
+| §4.6 | The core reads only `text` and `outsideContent.seen` from the answer. Usage and cost come with `assistant.status`. |
+| §5, R1 | Git still runs outside of a sandbox, with file system monitor and hooks switched off |
+| §6.1 | `PackageBuilder`, `AssistantDock` and `PluginHost` do the work of `RunController`. `AssistantTools` and `EditApproval` stand for `ProjectTools` and `ChangeSet`. |
 
 ---
 

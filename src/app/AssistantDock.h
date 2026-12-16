@@ -3,8 +3,16 @@
 #include <QDockWidget>
 #include <QList>
 
+#include <functional>
+#include <optional>
+#include <utility>
+
+#include "ai/ContextBuilder.h"
+#include "ai/PackageBuilder.h"
+
 class QComboBox;
 class QJsonObject;
+class QJsonValue;
 class QLabel;
 class QPlainTextEdit;
 class QPushButton;
@@ -14,12 +22,15 @@ class QTimer;
 class QToolButton;
 class QVBoxLayout;
 class AssistantMessageWidget;
+class MemoryService;
 class PluginHost;
 class PluginProcess;
 
 // Chat panel served by any running plugin with the "assistant" capability.
-// Prompts go out as "assistant.prompt" requests; streamed answer chunks come
-// back as "assistant.delta" notifications referencing the request id.
+// Prompts go out as finished packages ("assistant.run"), or as plain text
+// ("assistant.prompt") to a plugin without the assistant protocol. Streamed
+// answer chunks come back as "assistant.delta" notifications referencing the
+// request id.
 //
 // The transcript renders one widget per message (role caption + markdown body
 // + syntax-highlighted code blocks) inside a scroll area; streamed deltas only
@@ -30,10 +41,38 @@ class AssistantDock : public QDockWidget {
 public:
     explicit AssistantDock(PluginHost *host, QWidget *parent = nullptr);
 
+    // What a free prompt is sent with; nullopt if that is not possible now.
+    using ChatSource = std::function<std::optional<PackageInput>(const QString &text)>;
+    void setChatSource(ChatSource source)
+    {
+        m_chatSource = std::move(source);
+    }
+
+    // Chooses the context of a run and calls the handler later, see
+    // ContextBuilder::request(). Asked only for actions that want it.
+    using ContextSource =
+        std::function<void(const PackageInput &input, const ContextBuilder::Handler &handler)>;
+    void setContextSource(ContextSource source)
+    {
+        m_contextSource = std::move(source);
+    }
+
+    // Where the notes of a run come from. Without it an assistant gets none.
+    void setMemory(MemoryService *memory);
+
+    // Shows the dock with the instruction of this action in the input, ready to be
+    // changed and sent. Sending uses the context and rights given here, unless the
+    // user empties the input first.
+    void setPrompt(const PackageInput &prepared);
+
 signals:
     // Empty-state "Enable an assistant plugin" link: the window owns the
     // Plugins menu, so it pops it up.
     void pluginsMenuRequested();
+    // The link about waiting suggestions: the window owns the settings.
+    void memoryRequested();
+    // The run was stopped or has failed, so what it suggested is incomplete.
+    void runDiscarded(const QString &runId);
 
 protected:
     // Enter in the input sends; Shift+Enter inserts a newline.
@@ -43,8 +82,19 @@ private:
     void onPluginStarted(PluginProcess *plugin);
     void refreshPlugins();
     void sendPrompt();
+    // Sends this as a run. If that is not possible, the user is told why and the
+    // text stays in the input.
+    void startRun(PluginProcess *plugin, PackageInput input, const QString &text);
+    // Moves the sent text from the input to the transcript and waits for the answer.
+    void beginTurn(PluginProcess *plugin, const QString &text);
+    void setBusy(bool busy);
+    // Says above the input why nothing was sent; an empty text hides it.
+    void showNotice(const QString &text);
+    // Takes the plugin's answer to a prompt or run.
+    void handleAnswer(const QJsonValue &result, const QJsonObject &error);
     void finishTurn();
-    // Stop button: asks the plugin to abort the running prompt; the prompt's
+    // Stop button: while the context is chosen, nothing has been sent and the text
+    // just stays in the input. Later it asks the plugin to abort the running prompt; the prompt's
     // reply (error "cancelled") then ends the turn through the normal path.
     void cancelPrompt();
     // The assistant currently selected in the title-bar combo (the one that
@@ -56,6 +106,7 @@ private:
     void resetStatus();        // forget everything (plugin changed/stopped)
     void updateStatusStrip();  // re-render combo + labels from the cached state
     void startNewConversation();
+    void updateMemoryLink();
     // Appends a message widget (before the trailing stretch) and makes it the
     // streaming target; caps the transcript length.
     AssistantMessageWidget *addMessage(const QString &role, bool accent);
@@ -85,6 +136,8 @@ private:
     QPlainTextEdit *m_input;
     QPushButton *m_sendButton;
     QPushButton *m_stopButton; // enabled only while a prompt is running
+    QLabel *m_notice;          // why the text was not sent; hidden otherwise
+    QPushButton *m_memoryLink; // hidden while the memory has nothing to say
 
     // Status strip between transcript and input, fed by "assistant.status".
     QWidget *m_statusBar;
@@ -115,8 +168,19 @@ private:
     bool m_streamed = false;
     bool m_pinnedToBottom = true; // autoscroll only while already at the bottom
     bool m_fakeTranscript = false;
-    PluginProcess *m_activePlugin = nullptr;
+    PluginProcess *m_activePlugin = nullptr; // also null while the context is chosen
+    quint64 m_contextRequest = 0;            // the last one; an older one is not wanted any more
     qint64 m_activeRequestId = -1;
+
+    ChatSource m_chatSource;
+    ContextSource m_contextSource;
+    MemoryService *m_memory = nullptr;
+    std::optional<PackageInput> m_prepared; // the action the input came from
+    int m_preparedUndoSteps = 0;            // of the input, right after it came
+    QString m_run;                          // empty for a plain prompt
+    QString m_conversation;                 // empty until the first run
+    int m_turn = 0;
+    QString m_pickedModel; // empty: the plugin decides
 
     QTimer *m_busyTimer; // drives the placeholder animation
     int m_busyPhase = 0;

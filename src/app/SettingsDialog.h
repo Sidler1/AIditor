@@ -17,7 +17,11 @@ class QPlainTextEdit;
 class QSpinBox;
 class QStackedWidget;
 class QVBoxLayout;
+class ActionsPage;
+class MemoryPage;
+class MemoryService;
 class PluginHost;
+struct TemplateContext;
 
 class SettingsDialog : public QDialog {
     Q_OBJECT
@@ -45,6 +49,14 @@ public:
     // Re-lists the installed plugins (e.g. after an install).
     void refreshPluginRows();
 
+    // Reads the AI actions of the project in context, whose values the preview
+    // shows. Without this call the page "AI actions" stays empty.
+    void setActionContext(const TemplateContext &context);
+
+    // Without this call the page "AI memory" stays empty.
+    void setMemory(MemoryService *memory);
+    void showMemory(); // selects that page, with the suggestions if there are any
+
     // Selects a settings category (sidebar row / page index).
     void setCurrentPage(int index);
 
@@ -67,13 +79,17 @@ private:
     QWidget *createLanguageServersPage();
     void addPath();
     void removeSelectedPaths();
-    void applySettings(); // persists everything; shared by Apply and OK
+    // Persists everything and then closes the dialog, if asked to. Does nothing
+    // while an AI action or a note is not valid. Shared by Apply and OK.
+    void applySettings(bool close);
     void saveShortcuts();
     void saveAdvancedJson();
     void saveLanguageServers();
 
     QListWidget *m_categories;
     QStackedWidget *m_pages;
+    ActionsPage *m_actionsPage;
+    MemoryPage *m_memoryPage;
     QFontComboBox *m_fontBox;
     QSpinBox *m_fontSize;
     QSpinBox *m_tabWidth;

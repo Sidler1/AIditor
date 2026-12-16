@@ -10,6 +10,30 @@ qt_standard_project_setup()
 # Everything except main() lives in a static lib so the test targets can link
 # the same code the app runs (no recompiling sources per test).
 qt_add_library(aiditor_lib STATIC
+    src/ai/Action.cpp
+    src/ai/Action.h
+    src/ai/ActionRegistry.cpp
+    src/ai/ActionRegistry.h
+    src/ai/ContextBuilder.cpp
+    src/ai/ContextBuilder.h
+    src/ai/Memory.cpp
+    src/ai/Memory.h
+    src/ai/MemoryLog.cpp
+    src/ai/MemoryLog.h
+    src/ai/MemoryModes.cpp
+    src/ai/MemoryModes.h
+    src/ai/MemoryPolicy.cpp
+    src/ai/MemoryPolicy.h
+    src/ai/MemoryService.cpp
+    src/ai/MemoryService.h
+    src/ai/MemoryStore.cpp
+    src/ai/MemoryStore.h
+    src/ai/PackageBuilder.cpp
+    src/ai/PackageBuilder.h
+    src/ai/TemplateRenderer.cpp
+    src/ai/TemplateRenderer.h
+    src/ai/TemplateStore.cpp
+    src/ai/TemplateStore.h
     src/app/AssistantDock.cpp
     src/app/AssistantDock.h
     src/app/CommandPalette.cpp
@@ -86,16 +110,36 @@ qt_add_library(aiditor_lib STATIC
     src/syntax/SyntaxService.h
     src/syntax/SyntaxTree.cpp
     src/syntax/SyntaxTree.h
+    src/ui/ActionCommands.cpp
+    src/ui/ActionCommands.h
+    src/ui/ActionImportDialog.cpp
+    src/ui/ActionImportDialog.h
+    src/ui/ActionsPage.cpp
+    src/ui/ActionsPage.h
     src/ui/DiffPreview.cpp
     src/ui/DiffPreview.h
     src/ui/LocationsPanel.cpp
     src/ui/LocationsPanel.h
+    src/ui/MemoryDialogs.cpp
+    src/ui/MemoryDialogs.h
+    src/ui/MemoryPage.cpp
+    src/ui/MemoryPage.h
+    src/ui/PageWidgets.cpp
+    src/ui/PageWidgets.h
 )
 target_include_directories(aiditor_lib PUBLIC src)
 target_link_libraries(aiditor_lib PUBLIC Qt6::Widgets)
 # Single source of truth for the app version: --version reads this, not a literal.
 target_compile_definitions(aiditor_lib PUBLIC AIDITOR_VERSION="${PROJECT_VERSION}")
 include(cmake/TreeSitter.cmake)
+
+# Part of the library, so that the tests check the same default actions.
+qt_add_resources(aiditor_lib "ai"
+    PREFIX "/"
+    BASE "resources"
+    FILES
+        resources/ai/actions.json
+)
 
 qt_add_executable(AIditor src/main.cpp)
 target_link_libraries(AIditor PRIVATE aiditor_lib)

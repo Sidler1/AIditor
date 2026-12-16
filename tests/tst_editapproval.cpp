@@ -92,6 +92,8 @@ private slots:
     void marksFilesForTools_data();
     void marksFilesForTools();
     void projectChangeDropsEverything();
+    void discardedRunLeavesNothing();
+    void discardedRunKeepsEarlierSuggestions();
 
     void diff_data();
     void diff();
@@ -572,6 +574,50 @@ void TstEditApproval::projectChangeDropsEverything()
     QVERIFY(propose(next).ok);
     QCOMPARE(only().path, QStringLiteral("c.txt"));
     QVERIFY(m_buffers.applied.isEmpty());
+}
+
+void TstEditApproval::discardedRunLeavesNothing()
+{
+    QVERIFY(propose(proposal(kMain, {kEdit})).ok);
+    const int revision = only().revision;
+    const EditProposal edit = proposal(QStringLiteral("a.txt"), QStringLiteral("x"));
+    m_approval->propose(edit); // in the worker
+    m_approval->discardRun(edit.runId);
+    EditProposal next = proposal(QStringLiteral("b.txt"), QStringLiteral("x"));
+    next.runId = QStringLiteral("next");
+    QVERIFY(propose(next).ok);
+    QCOMPARE(only().path, QStringLiteral("b.txt"));
+
+    m_approval->accept(kMain, revision); // too late
+    m_approval->discardRun(QStringLiteral("unknown"));
+    next.content = QStringLiteral("y");
+    QVERIFY(propose(next).ok); // handled after
+    QCOMPARE(only().path, QStringLiteral("b.txt"));
+    QVERIFY(m_buffers.applied.isEmpty());
+    QCOMPARE(contentOf(kMain), kMainText);
+}
+
+void TstEditApproval::discardedRunKeepsEarlierSuggestions()
+{
+    QVERIFY(propose(proposal(kMain, {kEdit})).ok);
+    // Two suggestions of the next run, which build on each other.
+    for (const TextEdit &edit : {TextEdit{QStringLiteral("main"), QStringLiteral("start")},
+                                 TextEdit{QStringLiteral("start"), QStringLiteral("begin")}}) {
+        EditProposal next = proposal(kMain, {edit});
+        next.runId = QStringLiteral("next");
+        QVERIFY(propose(next).ok);
+    }
+    QCOMPARE(only().diff.added, 2);
+    const int seen = only().revision;
+
+    QSignalSpy changed(m_approval.get(), &EditApproval::changed);
+    m_approval->discardRun(QStringLiteral("next"));
+    QTRY_COMPARE(changed.size(), 1);
+    QCOMPARE(only().diff.added, 1);
+    QVERIFY(only().revision != seen); // what was on screen can no longer be accepted
+    accept();
+    QCOMPARE(m_buffers.applied.size(), 1);
+    QCOMPARE(m_buffers.applied.constFirst().newText, kEdited);
 }
 
 void TstEditApproval::diff_data()

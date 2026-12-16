@@ -1,0 +1,23 @@
+#include <QFile>
+
+@@functions 40
+
+QByteArray readAll(const QString &path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+@@functions 30
+
+@@region
+QString readTitle(const QString &path)
+{
+@@cursor
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    const QByteArray bytes = file.readAll();
+    return QString::fromUtf8(bytes).section('\n', 0, 0);
+}
+@@end region
+@@functions 60

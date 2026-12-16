@@ -1,0 +1,15 @@
+#include <QList>
+@@functions 40
+
+int layoutColumns(const QList<int> &weights, int width)
+{
+    const bool compact = width < 480;
+    int total = compact ? 0 : 16;
+@@statements 70
+@@selection
+    if (width < 480)
+        total /= 2;
+@@end selection
+    return total;
+}
+@@functions 40

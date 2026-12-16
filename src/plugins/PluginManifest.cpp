@@ -33,6 +33,8 @@ const QStringList &PluginManifest::knownPermissions()
 QStringList PluginManifest::grants() const
 {
     QStringList grants = permissions;
+    if (assistant && assistant->readsProject)
+        grants << QStringLiteral("workspace:read");
     for (const QString &path : sandboxPaths)
         grants << QStringLiteral("path:") + path;
     for (const QString &host : networkHosts)
@@ -128,6 +130,31 @@ QString readNetwork(const QJsonValue &value, PluginManifest *manifest)
     return {};
 }
 
+// Reads "assistant" into the manifest and returns what is wrong with it, if anything.
+QString readAssistant(const QJsonValue &value, PluginManifest *manifest)
+{
+    if (value.isUndefined())
+        return {};
+    if (value[QStringLiteral("protocol")].toInt() != 1)
+        return QStringLiteral("assistant.protocol must be 1");
+    const QJsonValue workspace = value[QStringLiteral("workspace")];
+    const QJsonValue tools = value[QStringLiteral("tools")];
+    const bool readsProject = workspace.toString() == QLatin1String("read");
+    if (!workspace.isUndefined() && !readsProject && workspace.toString() != QLatin1String("none"))
+        return QStringLiteral("assistant.workspace must be \"read\" or \"none\"");
+    if (!tools.isUndefined() && !tools.isBool())
+        return QStringLiteral("assistant.tools must be true or false");
+    // Anything unexpected counts as yes, which is the careful reading.
+    const QJsonValue ownTools = value[QStringLiteral("ownTools")];
+    const QJsonValue ownMemory = value[QStringLiteral("ownMemory")];
+    manifest->assistant = {.readsProject = readsProject,
+                           .tools = tools.toBool(),
+                           .ownTools = !ownTools.isUndefined() &&
+                                       (!ownTools.isArray() || !ownTools.toArray().isEmpty()),
+                           .ownMemory = !ownMemory.isUndefined() && ownMemory.toBool(true)};
+    return {};
+}
+
 // Reads all rights into the manifest and returns what is wrong, if anything.
 QString readAllRights(const QJsonObject &obj, PluginManifest *manifest)
 {
@@ -143,9 +170,12 @@ QString readAllRights(const QJsonObject &obj, PluginManifest *manifest)
     if (!networkError.isEmpty())
         return networkError;
 
+    const QString assistantError = readAssistant(obj.value(QStringLiteral("assistant")), manifest);
+    if (!assistantError.isEmpty())
+        return assistantError;
     // Plugins of the assistant protocol get the context the user chose and only
     // suggest edits; these rights would lead around both.
-    if (obj.contains(QStringLiteral("assistant"))) {
+    if (manifest->assistant) {
         if (manifest->permissions.contains(QLatin1String("editor.read")) ||
             manifest->permissions.contains(QLatin1String("editor.write")))
             return QStringLiteral("editor.read and editor.write are not allowed with assistant");

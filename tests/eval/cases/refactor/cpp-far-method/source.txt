@@ -1,0 +1,21 @@
+#include <QDateTime>
+
+class Session {
+public:
+    QDateTime expiresAt() const;
+    bool isExpired(const QDateTime &now) const;
+    void renew(const QDateTime &now);
+
+private:
+    QDateTime m_expiresAt;
+};
+@@functions 55
+
+@@selection
+void renewIfNeeded(Session &session, const QDateTime &now)
+{
+    if (session.expiresAt() <= now)
+        session.renew(now);
+}
+@@end selection
+@@functions 50
