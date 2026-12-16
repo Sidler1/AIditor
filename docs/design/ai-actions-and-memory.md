@@ -1,7 +1,8 @@
 # Design: AI actions, AI memory and the vendor-neutral run package
 
 - **Date:** 2026-12-16. **Status:** design. Built: steps 1 and 2 of section 6.1, and the package with
-  `codeclaude` on protocol 1 (parts of steps 3, 4 and 7), see [AI actions](../features/ai-actions.md). Code references were read at commit `fb1d9e2`.
+  `codeclaude` on protocol 1 (parts of steps 3, 4 and 7), see [AI actions](../features/ai-actions.md), and step 5, see
+  [AI memory](../features/ai-memory.md). Code references were read at commit `fb1d9e2`.
 - **Scope:** (a) the action format, (b) the memory format and its rights, (c) the package that the core hands to a
   plugin. Every value in this document is the value to implement. Where a value is a guess, it says so and the question
   is listed in [section 7](#7-open-questions) together with the default to build.
@@ -548,6 +549,7 @@ overwritten and reported in the dock with its path. The core makes no backup cop
       "because": "locked",
       "createdAt": "2026-12-16T08:31:10Z",
       "by": { "kind": "assistant", "plugin": "codeclaude", "model": "opus", "run": "r-7m2c5vda8k6t" },
+      "conversation": "c-9tq4m2zr7c5h",
       "outside": "unknown",
       "outsideSources": []
     }
@@ -567,6 +569,7 @@ overwritten and reported in the dock with its path. The core makes no backup cop
 | `origin.channel` | `manual` (typed), `selection` (from "Remember this…", then with `file`), `assistant` (tool call). Never changes later. |
 | `outside` | `no`, `yes`, `unknown`: could text from outside have influenced the conversation? See §3.7. |
 | `version`, `history` | Each change raises `version` and moves the previous state to `history`. At most 20 older states; version 1 always stays, the next oldest goes first. |
+| `conversation` of a proposal | Needed for `origin` when a new entry is accepted later |
 | `approved` | `dialog` (user accepted) or `auto` (mode Auto) |
 | `reason` | Up to 200 characters, given by the model or empty |
 
@@ -1140,7 +1143,7 @@ of calling the plugin itself (`src/app/AssistantDock.cpp:767-783`).
 | 2 | Settings page "AI actions", editor submenu, `/` completion | §2.5, §2.7. The editor gets its first own context menu. **Built**, without `/` completion, see [what is missing](../features/ai-actions.md#not-built-yet). |
 | 3 | `RunPackage`, `RunController`; manifest object `assistant`; read-only mount and masks in `PluginSandbox` | §3.2, §4.2 to §4.4, §4.6. First only `output.kind: text`. |
 | 4 | `ProjectTools`, `ChangeSet`, review dialog | §2.9, §4.5 |
-| 5 | `MemoryStore`, `MemoryPolicy` (the function `decide`), log | §3.2 to §3.5, §3.9 |
+| 5 | `MemoryStore`, `MemoryPolicy` (the function `decide`), log | §3.2 to §3.5, §3.9. **Built**, without the masks of §3.2, the stored modes and the move to another folder. |
 | 6 | Suggestion dialog, memory window, settings page "AI memory" | §3.6, §3.8. Auto is added last. |
 | 7 | `codeclaude` on protocol 1 | §4.8, after question 6 |
 

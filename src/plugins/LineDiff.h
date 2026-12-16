@@ -27,4 +27,6 @@ struct LineDiff {
     // visible ones as "[U+200B]" (docs/design/ai-actions-and-memory.md §3.7).
     // Tabs stay. Sets *found if there was one.
     static QString markHidden(QStringView text, bool *found = nullptr);
+    // Whether markHidden() draws it as a code. True for a line feed.
+    static bool isHidden(char32_t c);
 };

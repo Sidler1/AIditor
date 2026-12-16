@@ -14,6 +14,14 @@ qt_add_library(aiditor_lib STATIC
     src/ai/Action.h
     src/ai/ActionRegistry.cpp
     src/ai/ActionRegistry.h
+    src/ai/Memory.cpp
+    src/ai/Memory.h
+    src/ai/MemoryLog.cpp
+    src/ai/MemoryLog.h
+    src/ai/MemoryPolicy.cpp
+    src/ai/MemoryPolicy.h
+    src/ai/MemoryStore.cpp
+    src/ai/MemoryStore.h
     src/ai/PackageBuilder.cpp
     src/ai/PackageBuilder.h
     src/ai/TemplateRenderer.cpp

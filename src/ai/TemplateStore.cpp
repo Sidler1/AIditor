@@ -15,14 +15,6 @@ constexpr int kFormatVersion = 1;
 constexpr int kLockTimeoutMs = 1000;
 const QString kActions = QStringLiteral("actions");
 
-// Not derived from anything inside the project, which could name a foreign one.
-QString projectKey(const QString &canonicalRoot)
-{
-    const QByteArray hash =
-        QCryptographicHash::hash(canonicalRoot.toUtf8(), QCryptographicHash::Sha256);
-    return QString::fromLatin1(hash.toHex().first(32));
-}
-
 ActionProblems fileProblem(const QString &path, const QString &message)
 {
     return {{QString(), QStringLiteral("%1: %2").arg(path, message)}};
@@ -45,6 +37,13 @@ QString TemplateStore::defaultConfigDir()
 {
     return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) +
            QStringLiteral("/AIditor");
+}
+
+QString TemplateStore::projectKey(const QString &canonicalRoot)
+{
+    const QByteArray hash =
+        QCryptographicHash::hash(canonicalRoot.toUtf8(), QCryptographicHash::Sha256);
+    return QString::fromLatin1(hash.toHex().first(32));
 }
 
 std::expected<QJsonObject, QString> TemplateStore::parse(const QByteArray &bytes)

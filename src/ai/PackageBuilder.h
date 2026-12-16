@@ -46,7 +46,7 @@ struct PackageInput {
     QString model; // a name from the plugin; empty: the plugin decides
     RunRights rights;
 
-    // Chosen, limited and sorted by the memory, which is not built yet.
+    // Chosen, limited and sorted by the memory. That part is not built yet.
     QList<PackageNote> notes;
     int omittedNotes = 0;
     QStringList memoryScopes; // where the assistant may suggest notes
