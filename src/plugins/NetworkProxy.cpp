@@ -82,6 +82,7 @@ public:
     Server(const PluginManifest &manifest, Network network)
         : pluginId(manifest.id)
         , hosts(manifest.networkHosts)
+        , allHosts(manifest.allHosts)
         , network(std::move(network))
     {
     }
@@ -107,6 +108,7 @@ public:
 
     const QString pluginId;
     const QStringList hosts;
+    const bool allHosts;
     const Network network;
 
 private:
@@ -186,14 +188,16 @@ void NetworkProxy::Connection::handleRequest()
     }
     // Apart from upper case, only the exact text of an entry counts. So no other
     // notation of a host and no IP address can match.
-    if (!m_server->hosts.contains(m_target)) {
+    if (!m_server->allHosts && !m_server->hosts.contains(m_target)) {
         reject("403 Forbidden",
                QStringLiteral("%1 is not in the host list of the plugin").arg(m_target));
         return;
     }
 
     m_state = State::Connecting;
-    const QString name = m_target.section(QLatin1Char(':'), 0, 0);
+    QString name = m_target.section(QLatin1Char(':'), 0, -2);
+    if (name.startsWith(QLatin1Char('[')) && name.endsWith(QLatin1Char(']')))
+        name = name.sliced(1, name.size() - 2); // IPv6, only with the right to all hosts
     m_server->network.resolve(name, this, [this](const QList<QHostAddress> &addresses) {
         if (addresses.isEmpty()) {
             reject("502 Bad Gateway", QStringLiteral("%1 was not found").arg(m_target));
@@ -224,7 +228,7 @@ void NetworkProxy::Connection::connectUpstream()
         if (m_state == State::Connecting)
             connectUpstream();
     });
-    const quint16 port = m_target.section(QLatin1Char(':'), 1).toUShort();
+    const quint16 port = m_target.section(QLatin1Char(':'), -1).toUShort();
     m_server->network.connect(m_upstream, m_addresses.takeFirst(), port);
 }
 

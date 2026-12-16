@@ -228,7 +228,7 @@ itself (`PathConfinement`, `AssistantTools`):
 
 - The user confirms all rights in `plugin.json` before the first start, and again
   when a new version asks for more. The network right can name single
-  hosts. **The list of hosts is shown but not enforced yet.**
+  hosts. A [proxy](plugin-permissions.md#network-proxy) enforces the list, but only with `bwrap`.
   See [Plugin rights](plugin-permissions.md).
 - `propose_edit` never writes. The change appears as a diff, and **Accept** puts
   it in the editor, unsaved. If the file has changed since, nothing is applied.
@@ -242,7 +242,9 @@ cmake --build build && ctest --test-dir build
 
 | Test | Covers here |
 |---|---|
-| `tst_manifest` | Valid and invalid rights, and that only a network right opens the network of the sandbox |
+| `tst_manifest` | Valid and invalid rights, and that no right shares the network of the host |
+| `tst_pluginsandbox` | The way of a plugin to the network: arguments for `bwrap`, relay and proxy |
+| `tst_networkproxy` | Which hosts the proxy lets through |
 | `tst_pathconfinement` | Links, `..`, absolute paths and other ways out of the project |
 | `tst_pluginhost` | Tools, errors, limits, runs and the dialog for rights |
 | `tst_editapproval`, `tst_diffpreview` | Approval of suggested changes |
@@ -251,5 +253,5 @@ cmake --build build && ctest --test-dir build
 | `tst_memorymodes` | Memory tools in each mode, and what the sandbox hides |
 
 No test covers the errors `-32601` and `-32002`. `tst_manifest` only looks at the arguments for
-`bwrap`. One case of `tst_memorymodes` starts a command in a real sandbox, if the system allows one.
-None does so with a whole plugin. All tests are listed in [Testing](../testing.md).
+`bwrap`. One case each of `tst_memorymodes` and `tst_pluginsandbox` starts a command in a real
+sandbox, if the system allows one. None does so with a whole plugin. All tests are listed in [Testing](../testing.md).

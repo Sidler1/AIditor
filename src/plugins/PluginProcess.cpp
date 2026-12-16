@@ -1,8 +1,11 @@
 #include "PluginProcess.h"
 
+#include "NetworkProxy.h"
 #include "PluginSandbox.h"
 
 #include <QJsonDocument>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 
 #include <utility>
 
@@ -36,6 +39,26 @@ PluginProcess::~PluginProcess()
         m_process.kill();
         m_process.waitForFinished(500);
     }
+}
+
+QString PluginProcess::useSandbox(const QStringList &extraPaths)
+{
+    QString socket;
+    if (m_manifest.usesNetwork()) {
+        // Not in /tmp, which a user may open to other plugins.
+        m_proxyFolder = std::make_unique<QTemporaryDir>(
+            QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) +
+            QStringLiteral("/aiditor-XXXXXX"));
+        if (!m_proxyFolder->isValid())
+            return m_proxyFolder->errorString();
+        socket = m_proxyFolder->filePath(QStringLiteral("proxy"));
+        m_proxy = std::make_unique<NetworkProxy>(m_manifest);
+        const QString error = m_proxy->listen(socket);
+        if (!error.isEmpty())
+            return error;
+    }
+    m_launchCommand = PluginSandbox::wrap(m_manifest, m_projectRoot, extraPaths, socket);
+    return {};
 }
 
 void PluginProcess::start()

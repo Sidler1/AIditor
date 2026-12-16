@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <memory>
 
+#include "UnixSockets.h"
 #include "ai/MemoryService.h"
 #include "app/AssistantDock.h"
 #include "app/CommandPalette.h"
@@ -37,6 +38,13 @@ namespace {
 
 const QString kPlain = QStringLiteral("plaintransport");
 const QString kClaude = QStringLiteral("codeclaude");
+constexpr char kNoSockets[] = "codeclaude needs a Unix socket, which is not allowed here";
+
+// CodeClaude has a network right, so it starts only with its proxy.
+bool needsMissingSocket(const QString &plugin)
+{
+    return plugin == kClaude && !mayCreateUnixSockets();
+}
 const QString kFile = QStringLiteral("main.cpp");
 const QString kMenu = QStringLiteral("context menu");
 const QString kPalette = QStringLiteral("command palette");
@@ -157,6 +165,7 @@ void TstRefactorFlow::initTestCase()
     QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, m_environment.path());
     QCoreApplication::setOrganizationName("AIditorTest");
     QCoreApplication::setApplicationName("tst_refactorflow");
+    qputenv("XDG_RUNTIME_DIR", QFile::encodeName(m_environment.path())); // socket of the proxy
 
     // A PATH with stand-ins for the CLI that codeclaude starts and for bwrap,
     // which cannot start everywhere. Notes are only sent to a plugin with bwrap.
@@ -166,7 +175,9 @@ void TstRefactorFlow::initTestCase()
     QVERIFY(QFile::link(AIDITOR_FIXTURES "/fake_claude.py", bin + "/claude"));
     writeFile(bin + "/bwrap", "#!/bin/sh\n"
                               "while [ \"$1\" != --chdir ]; do shift; done\n"
-                              "cd \"$2\" && shift 2 && exec \"$@\"\n");
+                              "cd \"$2\" && shift 2\n"
+                              "case \"$1\" in */aiditor-netbridge) shift 3;; esac\n"
+                              "exec \"$@\"\n");
     QVERIFY(QFile::setPermissions(bin + "/bwrap",
                                   QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
     qputenv("PATH", QFile::encodeName(bin));
@@ -337,6 +348,8 @@ void TstRefactorFlow::acceptApplies()
 {
     QFETCH(QString, plugin);
     QFETCH(QString, way);
+    if (needsMissingSocket(plugin))
+        QSKIP(kNoSockets);
     startAssistant(plugin);
     select(kOld);
     QVERIFY(startAction(way));
@@ -402,6 +415,8 @@ void TstRefactorFlow::stopTakesSuggestionsBack_data()
 void TstRefactorFlow::stopTakesSuggestionsBack()
 {
     QFETCH(QString, plugin);
+    if (needsMissingSocket(plugin))
+        QSKIP(kNoSockets);
     startAssistant(plugin);
     select(kOld);
     QVERIFY(startAction());
@@ -481,6 +496,8 @@ void TstRefactorFlow::failureIsShownInThePanel()
     QFETCH(QString, plugin);
     QFETCH(QJsonObject, end);
     QFETCH(QString, shown);
+    if (needsMissingSocket(plugin))
+        QSKIP(kNoSockets);
     startAssistant(plugin);
     select(kOld);
     QVERIFY(startAction());

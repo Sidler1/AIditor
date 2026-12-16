@@ -164,9 +164,11 @@ int main(int argc, char *argv[])
             QTextStream(stderr) << "unknown plugin id\n";
             return 1;
         }
+        // The socket of the proxy only exists while a plugin runs.
         const QStringList launchArgv = PluginSandbox::available()
                                            ? PluginSandbox::wrap(*manifest, QDir::currentPath(),
-                                                                 PluginSandbox::userExtraPaths())
+                                                                 PluginSandbox::userExtraPaths(),
+                                                                 QStringLiteral("<proxy socket>"))
                                            : manifest->command;
         QTextStream out(stdout);
         for (const QString &arg : launchArgv)
