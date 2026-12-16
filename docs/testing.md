@@ -9,7 +9,8 @@ cmake --build build && ctest --test-dir build
 
 The tests need Qt 6.5 or newer with the Qt Test module, and Python 3. They need
 no display: the Qt tests run with `QT_QPA_PLATFORM=offscreen`, which
-`tests/CMakeLists.txt` sets.
+`tests/CMakeLists.txt` sets. Add `--output-on-failure` to `ctest` to see
+the output of failing tests.
 
 To run one test and see its output:
 
@@ -54,7 +55,7 @@ returns nothing, `tst_editorsyntax` that the regex rules stay in use, and
 - `tst_pluginprocess` starts `tests/fixtures/echo_plugin.py` as a real child
   process. It checks that responses reach the right request, that notifications
   arrive, that open requests fail when the plugin exits, and that incomplete
-  lines are buffered.
+  lines are buffered, also when one line comes in many pieces.
 - `tst_lspclient` starts `tests/fixtures/fake_lsp_server.py`, a small language
   server that can also crash, stay silent or stop reading. It runs the server
   without `bwrap`. The sandbox test only checks the arguments for `bwrap`.
