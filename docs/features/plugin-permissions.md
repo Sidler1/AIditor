@@ -1,0 +1,63 @@
+# Plugin rights
+
+A plugin states in its `plugin.json` what it wants to do. The user confirms
+these rights before the plugin starts, and the host refuses requests for anything
+else. The project folder needs no right: the sandbox gives every plugin read and
+write access to it, see [Plugins](plugins.md#paths).
+
+```json
+{
+  "permissions": ["assistant.context", "assistant.edit"],
+  "network": { "hosts": ["api.example.org", "example.org:8443"] },
+  "paths": ["~/.config/example:ro"]
+}
+```
+
+## Permissions
+
+| Name | Allows | Host methods |
+|---|---|---|
+| `editor.read` | Read the active file, its path and the selection | `editor.activeFile` |
+| `editor.write` | Insert text in the active editor | `editor.insert` |
+| `ui` | Show messages in the status bar | `ui.message` |
+| `assistant.context` | Read project files in a run | `assistant.toolCall`: `read_file`, `list_files` |
+| `assistant.edit` | Suggest changes, which the user reviews | `assistant.toolCall`: `propose_edit` |
+| `assistant.memory` | Suggest notes for the memory | `assistant.toolCall`: `memory_add`, `memory_update`, `memory_archive` |
+
+A plugin with an `assistant` object may not ask for `editor.read` or
+`editor.write`.
+
+## Network
+
+| `network` | Meaning |
+|---|---|
+| missing or `false` | No network |
+| `{"hosts": [...]}` | These 1 to 20 hosts. Full names in lower case, port 443 if none is given. No wildcards, no IP addresses, no `localhost`. |
+| `true` | Every host. Not allowed with an `assistant` object. |
+
+With `"userHosts": true`, `hosts` may be empty. It is meant for hosts the user
+adds in the settings. That setting does not exist yet, so it gives no access.
+
+**The host list is not enforced yet.** The sandbox can only switch the whole
+network on or off, so a plugin with a host list could reach other hosts too. The
+dialog says so. Enforcing it needs the proxy described in
+[the guardrails design](../design/ai-threat-model-budget-guardrails.md), section 4.4.
+
+## Confirmation
+
+- The dialog lists every permission, path and host on a line of its own. The user
+  allows all of them or the plugin does not start.
+- The answer is stored in the settings under `plugins/<id>/approvedPermissions`.
+  Each host is one entry, `network:<host>:<port>`.
+- If a manifest asks for something that is not stored, the dialog appears again
+  and marks the new lines. An old approval of the whole network does not cover a
+  host list.
+- A running plugin keeps the rights it was started with. Changing its manifest
+  has no effect until the next start, which asks.
+- A host method without its right gets the JSON-RPC error `-32001`.
+
+## Invalid manifests
+
+A manifest with an unknown permission, an invalid host, an unknown key in
+`network` or a list of the wrong type is refused as a whole. The log names the
+reason.

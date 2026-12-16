@@ -42,7 +42,17 @@ qt_add_library(aiditor_lib STATIC
     src/editor/OverlayScrollBar.h
     src/editor/SyntaxHighlighter.cpp
     src/editor/SyntaxHighlighter.h
+    src/plugins/AssistantTools.cpp
+    src/plugins/AssistantTools.h
+    src/plugins/EditApproval.cpp
+    src/plugins/EditApproval.h
     src/plugins/HostServices.h
+    src/plugins/LineDiff.cpp
+    src/plugins/LineDiff.h
+    src/plugins/PathConfinement.cpp
+    src/plugins/PathConfinement.h
+    src/plugins/PermissionDialog.cpp
+    src/plugins/PermissionDialog.h
     src/plugins/PluginHost.cpp
     src/plugins/PluginHost.h
     src/plugins/PluginManifest.cpp
@@ -51,6 +61,8 @@ qt_add_library(aiditor_lib STATIC
     src/plugins/PluginProcess.h
     src/plugins/PluginSandbox.cpp
     src/plugins/PluginSandbox.h
+    src/ui/DiffPreview.cpp
+    src/ui/DiffPreview.h
 )
 target_include_directories(aiditor_lib PUBLIC src)
 target_link_libraries(aiditor_lib PUBLIC Qt6::Widgets)

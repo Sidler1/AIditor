@@ -14,17 +14,31 @@ struct PluginManifest {
     QString directory;        // absolute path to the plugin directory
     QStringList command;      // argv; argv[0] is resolved via PATH
     QStringList capabilities; // e.g. "assistant"
-    QStringList permissions;  // e.g. "editor.read", "editor.write", "ui"
+    QStringList permissions;  // only names from knownPermissions()
     QStringList sandboxPaths; // extra paths ("~" ok, ":ro" suffix = read-only)
-    bool network = false;     // sandbox grants network access
+    // Network right (docs/features/plugin-permissions.md). At most one is set.
+    QStringList networkHosts; // "name:port", e.g. "api.example.org:443"
+    bool allHosts = false;    // the explicit form "network": true
+    QString error;            // why fromFile refused the manifest
 
     bool isValid() const
     {
-        return hasSafeId() && !name.isEmpty() && !command.isEmpty();
+        return error.isEmpty() && hasSafeId() && !name.isEmpty() && !command.isEmpty();
     }
+    bool usesNetwork() const
+    {
+        return allHosts || !networkHosts.isEmpty();
+    }
+    // Every right the plugin asks for, one stable entry each. The user confirms
+    // exactly these, and they are what the settings remember.
+    QStringList grants() const;
     // The id becomes a directory name under the install root, so it must be a
     // single safe path segment — no separators, no "."/".." traversal.
     bool hasSafeId() const;
 
+    static const QStringList &knownPermissions();
+
+    // A manifest with an unknown or malformed right is invalid as a whole: a
+    // right is never dropped silently, nor read as something wider.
     static PluginManifest fromFile(const QString &manifestPath);
 };

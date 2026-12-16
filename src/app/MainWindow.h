@@ -4,6 +4,7 @@
 #include <QMainWindow>
 #include <QPointer>
 
+#include "plugins/EditApproval.h"
 #include "plugins/HostServices.h"
 
 class QAction;
@@ -16,6 +17,7 @@ class QTabWidget;
 class QToolButton;
 class AssistantDock;
 class CommandPalette;
+class DiffPreview;
 class EditorWidget;
 class FileTreeDock;
 class FindBar;
@@ -24,7 +26,7 @@ class PluginHost;
 class PluginProcess;
 class WelcomeWidget;
 
-class MainWindow : public QMainWindow, public HostServices {
+class MainWindow : public QMainWindow, public HostServices, private EditBuffers {
     Q_OBJECT
 
 public:
@@ -94,11 +96,18 @@ private slots:
     void updatePathLabel();
 
 private:
+    // EditBuffers (changes the user has accepted)
+    std::optional<QString> bufferText(const QString &absolutePath) const override;
+    bool applyEdit(const AcceptedEdit &edit) override;
+    // The tab of a project file given by its canonical path, or nullptr.
+    EditorWidget *editorForFile(const QString &absolutePath) const;
+
     QString tabTitle(const EditorWidget *editor) const;
     void refreshTabTitles();
 
     EditorWidget *currentEditor() const;
     EditorWidget *addEditorTab(const QString &path = {});
+    void insertEditorTab(EditorWidget *editor); // wires it up and selects it
     bool maybeSave(EditorWidget *editor);
     void rebuildPluginsMenu();
     void saveSession();
@@ -159,6 +168,8 @@ private:
     CommandPalette *m_commandPalette = nullptr;
     PluginHost *m_pluginHost;
     AssistantDock *m_assistant;
+    EditApproval *m_editApproval; // suggested changes waiting for the user
+    DiffPreview *m_diffPreview = nullptr;
     QMenu *m_pluginsMenu = nullptr;
     QMenu *m_recentFilesMenu = nullptr;
     QMenu *m_recentFoldersMenu = nullptr;

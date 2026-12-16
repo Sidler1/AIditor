@@ -4,6 +4,8 @@
 #include <QRegularExpression>
 #include <QTextEdit>
 
+#include <functional>
+
 class QFileSystemWatcher;
 class QTimer;
 struct Language;
@@ -31,8 +33,22 @@ public:
     }
 
     bool loadFile(const QString &path);
+    // Shows content as the file at path, which is not read and may be missing.
+    void loadContent(const QString &path, const QByteArray &content);
     // Saves to the given path, or to the current file path if empty.
     bool saveFile(const QString &path = {});
+    // Asked with the target right before each save; false cancels it.
+    using SaveCheck = std::function<bool(const QString &target)>;
+    void setSaveCheck(SaveCheck check)
+    {
+        m_saveCheck = std::move(check);
+    }
+
+    // The text with "\n" at line ends. toPlainText() turns no-break spaces into
+    // spaces, so it cannot tell whether two texts are the same.
+    QString exactText() const;
+    // Changes the text to newText in one undo step, where the two differ.
+    void replaceText(const QString &newText);
     // False when the file exists but is write-protected; editing is still
     // allowed (the user can Save As), only in-place saving will fail.
     bool isFileWritable() const;
@@ -174,6 +190,7 @@ private:
     // Raw bytes as last synced with disk; distinguishes real external edits
     // from our own atomic saves and spurious watcher events.
     QByteArray m_diskContent;
+    SaveCheck m_saveCheck;
     QFont m_baseFont;
     int m_lastCursorBlock = -1; // gutter repaints only on line changes
     int m_zoom = 0;
