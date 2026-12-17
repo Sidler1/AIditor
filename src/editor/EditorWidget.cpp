@@ -550,6 +550,28 @@ void EditorWidget::gotoPosition(LspPosition position)
     setFocus();
 }
 
+EditorPlace EditorWidget::place() const
+{
+    const QTextCursor cursor = textCursor();
+    EditorPlace place;
+    place.line = cursor.blockNumber();
+    place.column = cursor.positionInBlock();
+    place.firstVisibleLine = firstVisibleBlock().blockNumber();
+    return place;
+}
+
+void EditorWidget::applyPlace(const EditorPlace &place)
+{
+    QTextDocument *doc = document();
+    const int lastLine = doc->blockCount() - 1;
+    const QTextBlock block = doc->findBlockByNumber(qBound(0, place.line, lastLine));
+    QTextCursor cursor(block);
+    cursor.setPosition(block.position() + qBound(0, place.column, block.length() - 1));
+    setTextCursor(cursor);
+    const QTextBlock top = doc->findBlockByNumber(qBound(0, place.firstVisibleLine, lastLine));
+    verticalScrollBar()->setValue(top.firstLineNumber());
+}
+
 QString EditorWidget::displayName() const
 {
     if (!m_filePath.isEmpty())
