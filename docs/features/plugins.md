@@ -12,6 +12,24 @@ per line, on stdin and stdout.
 | Rights in `plugin.json`, network, the dialog | [Plugin rights](plugin-permissions.md) |
 | Diff and approval of suggested changes | [Suggested changes](suggested-changes.md) |
 
+## Installing
+
+**Plugins > Install plugin…** (also in **Settings > Plugins**) copies the chosen folder to
+`~/.config/AIditor/plugins/<id>` (`PluginInstaller`). If that plugin is installed
+already, AIditor asks before it replaces it.
+
+- The folder may contain only regular files and folders. A symbolic link (also to a folder or a
+  broken one) or a special file such as a FIFO, socket or device refuses the whole install. The
+  message names the entry. `plugin.json` itself must be a regular file too.
+- Hidden entries (names that start with `.`) are not copied, but checked the same way.
+- The copy goes into a hidden folder next to the target first. Only when every entry was copied
+  and the copied `plugin.json` is valid with the same id does it take the place of the installed
+  version, in one rename. If anything fails, the installed version stays as it was, and a running
+  plugin starts again with it.
+- A folder that is the installed plugin folder, lies inside it or contains it is refused. Picking
+  the installed folder itself therefore changes nothing.
+- This works on Unix only.
+
 ## Methods
 
 Requests from the plugin to the host:
@@ -262,6 +280,8 @@ cmake --build build && ctest --test-dir build
 | `tst_pluginsandbox` | The way of a plugin to the network: arguments for `bwrap`, relay and proxy. That a refused path keeps a plugin from starting. The project folder at launch and after a change |
 | `tst_networkproxy` | Which hosts the proxy lets through |
 | `tst_pathconfinement` | Links, `..`, absolute paths and other ways out of the project |
+| `tst_plugininstaller` | Install and replace, refused links, special files and overlapping folders, and that a failed copy keeps the old version |
+| `tst_dialogbuttons` | Install plugin in the window: the Replace question, and that a refused link or the installed folder itself leaves the installed version as it was |
 | `tst_pluginhost` | Tools, errors, limits, runs, stopping and starting again, and the dialog for rights |
 | `tst_editapproval`, `tst_diffpreview` | Approval of suggested changes |
 | `tst_pluginprocess` | The JSON-RPC connection, the limit for a line, many lines at once, and stopping a plugin that ignores SIGTERM |

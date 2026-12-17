@@ -426,6 +426,39 @@ private slots:
         QCOMPARE(readFile(installed), after);
     }
 
+    // A refused or failed install keeps the installed version.
+    void replacePluginRefusesLink()
+    {
+        const QString source = m_root + "/plugin";
+        const QString installed = PluginHost::installRoot() + "/linked/plugin.json";
+        const QByteArray manifest =
+            R"({"id": "linked", "name": "Linked", "version": "%1", "command": ["true"]})";
+        const QByteArray before = QByteArray(manifest).replace("%1", "1");
+        writeFile(installed, before);
+        writeFile(source + "/plugin.json", QByteArray(manifest).replace("%1", "2"));
+        writeFile(m_root + "/secret.txt", "secret\n");
+        QVERIFY(QFile::link(m_root + "/secret.txt", source + "/lib.txt"));
+
+        const QString text = replaceAndReadError(source);
+        QVERIFY2(text.contains("\"lib.txt\" is a symbolic link"), qPrintable(text));
+        QCOMPARE(readFile(installed), before);
+        QVERIFY(!QFileInfo::exists(PluginHost::installRoot() + "/linked/lib.txt"));
+    }
+
+    void installFromInstalledFolderKeepsIt()
+    {
+        const QString folder = PluginHost::installRoot() + "/self";
+        const QByteArray manifest =
+            R"({"id": "self", "name": "Self", "version": "1", "command": ["true"]})";
+        writeFile(folder + "/plugin.json", manifest);
+        writeFile(folder + "/run.sh", "exit 0\n");
+
+        const QString text = replaceAndReadError(folder);
+        QVERIFY2(text.contains("overlaps the installed plugin folder"), qPrintable(text));
+        QCOMPARE(readFile(folder + "/plugin.json"), manifest);
+        QCOMPARE(readFile(folder + "/run.sh"), "exit 0\n");
+    }
+
     void refusedPluginNamesTheReason()
     {
         const QString source = m_root + "/plugin";
@@ -445,6 +478,30 @@ private slots:
     }
 
 private:
+    // Installs source over an installed plugin, confirms Replace and returns
+    // the text of the warning that follows (empty if none).
+    QString replaceAndReadError(const QString &source)
+    {
+        MainWindow window;
+        window.show();
+        bool asked = false;
+        QString text;
+        withDialog<QFileDialog>(&window, [&](QFileDialog *dialog) {
+            withDialog<QMessageBox>(&window, [&](QMessageBox *box) {
+                asked = true;
+                withDialog<QMessageBox>(&window, [&](QMessageBox *warning) {
+                    text = warning->text();
+                });
+                clickButton(box, "Replace");
+            });
+            dialog->findChild<QLineEdit *>("fileNameEdit")->setText(source);
+            clickButton(dialog, "&Choose");
+        });
+        QMetaObject::invokeMethod(&window, "installPlugin");
+        [&] { QVERIFY(asked); }();
+        return text;
+    }
+
     QTemporaryDir m_environment;
     GermanTranslator m_german;
     std::unique_ptr<QTemporaryDir> m_dir;

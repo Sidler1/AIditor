@@ -18,6 +18,7 @@
 #include "plugins/LineDiff.h"
 #include "plugins/PathConfinement.h"
 #include "plugins/PluginHost.h"
+#include "plugins/PluginInstaller.h"
 #include "plugins/PluginManifest.h"
 #include "plugins/PluginProcess.h"
 #include "ui/ActionCommands.h"
@@ -61,25 +62,6 @@
 #include <utility>
 
 namespace {
-
-bool copyRecursively(const QString &source, const QString &destination)
-{
-    if (!QDir().mkpath(destination))
-        return false;
-    const QDir sourceDir(source);
-    const QFileInfoList entries =
-        sourceDir.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
-    for (const QFileInfo &entry : entries) {
-        const QString target = destination + QLatin1Char('/') + entry.fileName();
-        if (entry.isDir()) {
-            if (!copyRecursively(entry.absoluteFilePath(), target))
-                return false;
-        } else if (!QFile::copy(entry.absoluteFilePath(), target)) {
-            return false;
-        }
-    }
-    return true;
-}
 
 // Tab close button that doubles as the modified indicator (IntelliJ style):
 // a dot while the document is dirty, the close glyph on hover or on the
@@ -1078,8 +1060,16 @@ void MainWindow::installPlugin()
     if (source.isEmpty())
         return;
 
-    const PluginManifest manifest =
-        PluginManifest::fromFile(source + QStringLiteral("/plugin.json"));
+    // Read plugin.json only as a regular file: a link could point at anything.
+    const QString manifestPath = source + QStringLiteral("/plugin.json");
+    const QFileInfo manifestFile(manifestPath);
+    if (manifestFile.isSymLink() || !manifestFile.isFile()) {
+        QMessageBox::warning(
+            this, tr("AIditor"),
+            tr("\"%1\" does not contain plugin.json as a regular file.").arg(source));
+        return;
+    }
+    const PluginManifest manifest = PluginManifest::fromFile(manifestPath);
     if (!manifest.isValid()) {
         QString text = tr("\"%1\" does not contain a valid plugin.json.").arg(source);
         if (!manifest.error.isEmpty())
@@ -1099,23 +1089,27 @@ void MainWindow::installPlugin()
         if (box.clickedButton() != replace)
             return;
         m_pluginHost->stopPlugin(manifest.id);
-        QDir(destination).removeRecursively();
     }
 
-    QDir().mkpath(PluginHost::installRoot());
-    if (!copyRecursively(source, destination)) {
+    // The new version takes the place of the old one only if the whole copy
+    // worked; otherwise the old one stays and starts again if it ran.
+    const PluginInstaller::Result result =
+        PluginInstaller::install(source, PluginHost::installRoot());
+    if (!result.ok) {
         QMessageBox::warning(this, tr("AIditor"),
-                             tr("Could not copy the plugin to \"%1\".").arg(destination));
-        QDir(destination).removeRecursively();
+                             tr("Could not install plugin \"%1\".").arg(manifest.name)
+                                 + QLatin1Char('\n') + result.error);
+        if (wasRunning)
+            m_pluginHost->startPlugin(manifest.id, this);
         return;
     }
 
     m_pluginHost->discoverPlugins();
     rebuildPluginsMenu();
     if (wasRunning)
-        m_pluginHost->startPlugin(manifest.id, this);
-    statusBar()->showMessage(tr("Installed plugin %1 %2").arg(manifest.name, manifest.version),
-                             5000);
+        m_pluginHost->startPlugin(result.manifest.id, this);
+    statusBar()->showMessage(
+        tr("Installed plugin %1 %2").arg(result.manifest.name, result.manifest.version), 5000);
 }
 
 void MainWindow::showCommandPalette()
