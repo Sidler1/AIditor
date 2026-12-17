@@ -161,6 +161,9 @@ private:
     void refreshTabTitles();
 
     EditorWidget *currentEditor() const;
+    // Opens a project search hit and selects it (line, column 1-based). If the
+    // file cannot be opened, no cursor moves.
+    void openSearchHit(const QString &path, int line, int column, int length);
     EditorWidget *addEditorTab(const QString &path = {});
     void insertEditorTab(EditorWidget *editor); // wires it up and selects it
     bool maybeSave(EditorWidget *editor);
