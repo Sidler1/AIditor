@@ -1247,7 +1247,11 @@ void EditorWidget::indentSelection(bool outdent)
 
     cursor.beginEditBlock();
     const int startBlock = document()->findBlock(cursor.selectionStart()).blockNumber();
-    const int endBlock = document()->findBlock(cursor.selectionEnd()).blockNumber();
+    const QTextBlock last = document()->findBlock(cursor.selectionEnd());
+    // A selection that ends at the start of a line does not take that line.
+    const int endBlock = last.blockNumber() > startBlock && cursor.selectionEnd() == last.position()
+                             ? last.blockNumber() - 1
+                             : last.blockNumber();
 
     QTextCursor edit(document());
     for (int blockNo = startBlock; blockNo <= endBlock; ++blockNo) {
@@ -1489,8 +1493,10 @@ bool EditorWidget::handleAutoIndent(QKeyEvent *event)
     const QString line = cursor.block().text();
     const int pos = cursor.positionInBlock();
 
+    // Only the indent before the cursor: the rest moves down with the text,
+    // so Enter inside or before the indent keeps the line's own indent.
     QString indent;
-    for (const QChar c : line) {
+    for (const QChar c : line.left(pos)) {
         if (c != QLatin1Char(' ') && c != QLatin1Char('\t'))
             break;
         indent += c;

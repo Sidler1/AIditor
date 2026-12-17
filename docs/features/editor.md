@@ -4,8 +4,10 @@
 
 Tab, Enter after an opener (`{`, `(`, `[`, and `:` in Python) and Tab on a selection of several lines
 insert the same indent: one tab, or spaces. With spaces, Tab fills up to the next tab stop, so `ab` and
-Tab gives `ab` and two spaces at a tab width of 4. Enter keeps the indent of the line as it is. Shift+Tab
-removes one tab or up to one level of spaces.
+Tab gives `ab` and two spaces at a tab width of 4. Enter copies the indent as it is, but only the part
+before the cursor: Enter at the start of a line or inside its indent leaves that line's indent unchanged.
+Shift+Tab removes one tab or up to one level of spaces. Tab and Shift+Tab on a selection leave out a last
+line that the selection reaches only at its start, as when whole lines are selected.
 
 Which of the two a file uses is decided in this order:
 

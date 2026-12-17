@@ -1,5 +1,6 @@
 // Indent style in the editor: Tab, Enter after an opener and indenting a
-// selection, with the setting, the style of the file and the Makefile rule.
+// selection, with the setting, the style of the file and the Makefile rule;
+// the indent Enter copies and the lines Tab and Shift+Tab take.
 #include <QtTest>
 
 #include <QSettings>
@@ -140,6 +141,100 @@ private slots:
         QTest::keyClick(selection.get(), Qt::Key_Tab);
         QCOMPARE(line(*selection, 0), level + "ab");
         QCOMPARE(line(*selection, 1), level + "cd");
+    }
+
+    // Enter copies only the part of the indent before the cursor, so the
+    // line keeps its own indent.
+    void enterCopiesIndentBeforeCursor_data()
+    {
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<int>("column");
+        QTest::addColumn<QString>("above");
+        QTest::addColumn<QString>("below");
+        QTest::addColumn<int>("cursor"); // column of the cursor in the new line
+        QTest::newRow("spaces, column 0") << "    foo" << 0 << "" << "    foo" << 0;
+        QTest::newRow("spaces, inside the indent") << "    foo" << 2 << "  " << "    foo" << 2;
+        QTest::newRow("spaces, behind the indent") << "    foo" << 4 << "    " << "    foo" << 4;
+        QTest::newRow("spaces, in the text") << "    foo" << 5 << "    f" << "    oo" << 4;
+        QTest::newRow("tabs, column 0") << "\t\tfoo" << 0 << "" << "\t\tfoo" << 0;
+        QTest::newRow("tabs, inside the indent") << "\t\tfoo" << 1 << "\t" << "\t\tfoo" << 1;
+        QTest::newRow("tabs, behind the indent") << "\t\tfoo" << 2 << "\t\t" << "\t\tfoo" << 2;
+        QTest::newRow("tabs, in the text") << "\t\tfoo" << 3 << "\t\tf" << "\t\too" << 2;
+    }
+
+    void enterCopiesIndentBeforeCursor()
+    {
+        QFETCH(const QString, text);
+        QFETCH(const int, column);
+        QFETCH(const QString, above);
+        QFETCH(const QString, below);
+        QFETCH(const int, cursor);
+        auto editor = open("notes.txt", text.toUtf8() + '\n');
+        putCursor(*editor, 0, column);
+        QTest::keyClick(editor.get(), Qt::Key_Return);
+        QCOMPARE(line(*editor, 0), above);
+        QCOMPARE(line(*editor, 1), below);
+        QCOMPARE(editor->textCursor().blockNumber(), 1);
+        QCOMPARE(editor->textCursor().positionInBlock(), cursor);
+    }
+
+    // "{|}" and Enter over a selection behave as before.
+    void enterBetweenBracesAndOverSelection()
+    {
+        auto braces = open("main.c", "    if (x) {}\n");
+        putCursor(*braces, 0, 12);
+        QTest::keyClick(braces.get(), Qt::Key_Return);
+        QCOMPARE(braces->exactText(), QString("    if (x) {\n        \n    }\n"));
+        QCOMPARE(braces->textCursor().blockNumber(), 1);
+        QCOMPARE(braces->textCursor().positionInBlock(), 8);
+
+        auto selected = open("notes.txt", "    ab\n    cd\n");
+        QTextCursor cursor(selected->document());
+        cursor.setPosition(5);
+        cursor.setPosition(12, QTextCursor::KeepAnchor); // "b\n    c"
+        selected->setTextCursor(cursor);
+        QTest::keyClick(selected.get(), Qt::Key_Return);
+        QCOMPARE(selected->exactText(), QString("    a\n    d\n"));
+    }
+
+    // Tab and Shift+Tab leave out a last line the selection reaches only at
+    // its start, in both directions of the selection.
+    void indentWholeLines_data()
+    {
+        QTest::addColumn<bool>("outdent");
+        QTest::addColumn<int>("lines"); // whole lines selected, from line 1
+        QTest::addColumn<bool>("upwards");
+        QTest::addColumn<QString>("expected");
+        for (const bool upwards : {false, true}) {
+            const char *way = upwards ? ", bottom up" : ", top down";
+            QTest::addRow("Tab, one line%s", way) << false << 1 << upwards << "a\n    b\nc\nd\n";
+            QTest::addRow("Tab, two lines%s", way)
+                << false << 2 << upwards << "a\n    b\n    c\nd\n";
+            QTest::addRow("Shift+Tab, one line%s", way)
+                << true << 1 << upwards << "    a\nb\n    c\n    d\n";
+            QTest::addRow("Shift+Tab, two lines%s", way)
+                << true << 2 << upwards << "    a\nb\nc\n    d\n";
+        }
+    }
+
+    void indentWholeLines()
+    {
+        QFETCH(const bool, outdent);
+        QFETCH(const int, lines);
+        QFETCH(const bool, upwards);
+        QFETCH(const QString, expected);
+        auto editor = open("notes.txt", outdent ? "    a\n    b\n    c\n    d\n" : "a\nb\nc\nd\n");
+        const int start = editor->document()->findBlockByNumber(1).position();
+        const int end = editor->document()->findBlockByNumber(1 + lines).position();
+        QTextCursor cursor(editor->document());
+        cursor.setPosition(upwards ? end : start);
+        cursor.setPosition(upwards ? start : end, QTextCursor::KeepAnchor);
+        editor->setTextCursor(cursor);
+        if (outdent)
+            QTest::keyClick(editor.get(), Qt::Key_Backtab, Qt::ShiftModifier);
+        else
+            QTest::keyClick(editor.get(), Qt::Key_Tab);
+        QCOMPARE(editor->exactText(), expected);
     }
 
     void fileStyleWinsOverTheSetting()
