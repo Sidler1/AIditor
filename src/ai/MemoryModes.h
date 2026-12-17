@@ -31,6 +31,7 @@ MemoryMode allowed(const MemoryPlugin &plugin, MemoryScope scope, const QString 
 MemoryMode effective(const MemoryPlugin &plugin, MemoryScope scope, const QString &projectRoot);
 
 // Changes with every file of the folder. Empty if it cannot be made, such as for a
-// link that leads out of the folder. Reads all files.
+// link that leads out of the folder. Reads all files: Fingerprint::ofFolder with
+// nothing ignored.
 QString fingerprint(const QString &folder);
 } // namespace MemoryModes

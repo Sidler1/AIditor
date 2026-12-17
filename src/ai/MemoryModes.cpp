@@ -1,17 +1,11 @@
 #include "MemoryModes.h"
 
 #include "TemplateStore.h"
+#include "core/Fingerprint.h"
 
-#include <QCryptographicHash>
-#include <QDirIterator>
-#include <QFile>
 #include <QFileInfo>
 #include <QSettings>
 #include <QTimeZone>
-
-#include <algorithm>
-#include <filesystem>
-#include <system_error>
 
 namespace {
 
@@ -43,14 +37,6 @@ QString groupOf(const QString &pluginId, MemoryScope scope, const QString &proje
     if (root.isEmpty())
         return {};
     return memory + QStringLiteral("/projects/") + TemplateStore::projectKey(root);
-}
-
-QByteArray hashOf(const QString &path)
-{
-    QFile file(path);
-    QCryptographicHash hash(QCryptographicHash::Sha256);
-    return file.open(QIODevice::ReadOnly) && hash.addData(&file) ? hash.result().toHex()
-                                                                 : QByteArray();
 }
 
 } // namespace
@@ -114,38 +100,5 @@ MemoryMode MemoryModes::effective(const MemoryPlugin &plugin, MemoryScope scope,
 
 QString MemoryModes::fingerprint(const QString &folder)
 {
-    const QString root = QFileInfo(folder).canonicalFilePath();
-    if (root.isEmpty())
-        return {};
-
-    // No field can contain the null character that ends it.
-    QList<QByteArray> lines;
-    const auto add = [&lines](const char *kind, const QByteArray &path, const QByteArray &size,
-                              const QByteArray &content) {
-        lines.append(path + '\0' + kind + '\0' + size + '\0' + content + '\0');
-    };
-    QDirIterator files(root, QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot,
-                       QDirIterator::Subdirectories);
-    while (files.hasNext()) {
-        const QFileInfo file = files.nextFileInfo();
-        const QByteArray path = QFile::encodeName(file.filePath().mid(root.size() + 1));
-        if (file.isSymLink()) {
-            std::error_code error;
-            const std::filesystem::path target =
-                std::filesystem::read_symlink(file.filesystemFilePath(), error);
-            if (error || !file.canonicalFilePath().startsWith(root + QLatin1Char('/')))
-                return {};
-            add("link", path, {}, QByteArray::fromStdString(target.string()));
-        } else if (file.isFile()) {
-            const QByteArray hash = hashOf(file.filePath());
-            if (hash.isEmpty())
-                return {};
-            add("file", path, QByteArray::number(file.size()), hash);
-        } else if (!file.isDir()) {
-            return {}; // such as a pipe
-        }
-    }
-    std::sort(lines.begin(), lines.end());
-    return QString::fromLatin1(
-        QCryptographicHash::hash(lines.join(), QCryptographicHash::Sha256).toHex());
+    return Fingerprint::ofFolder(folder); // nothing ignored: every file counts
 }
