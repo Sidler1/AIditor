@@ -1548,7 +1548,7 @@ void MainWindow::trackPlaces(EditorWidget *editor)
                 const int blocks = document->blockCount();
                 const int lineDelta = blocks - std::exchange(*blockCount, blocks);
                 const int length = document->characterCount() - 1;
-                // A reload from disk replaces the whole text: keep the lines.
+                // The whole text replaced, as a reload of a large file does: keep the lines.
                 if (editor->filePath().isEmpty() || (position == 0 && added >= length))
                     return;
                 const int line = document->findBlock(position).blockNumber();

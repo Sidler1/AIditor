@@ -594,17 +594,28 @@ void EditorWidget::reloadFromDisk()
     if (!file.open(QIODevice::ReadOnly))
         return;
     const int cursorPosition = textCursor().position();
+    const int cursorLine = textCursor().blockNumber();
     const int scrollValue = verticalScrollBar()->value();
+    const bool wasPlain = m_degraded || m_decodeError;
     m_diskContent = file.readAll();
     m_degraded = exceedsDegradedThreshold(m_diskContent);
     applyDegradedMode(); // a file that grew past the threshold drops highlighting
-    setPlainText(decodeDiskContent());
+    const QString text = decodeDiskContent();
+    if (wasPlain || m_degraded || m_decodeError) {
+        // Load anew: no undo step keeps a copy of a large text or one with
+        // replacement characters that a save would write back.
+        setPlainText(text);
+        QTextCursor cursor = textCursor();
+        cursor.setPosition(qMin(cursorPosition, qMax(0, document()->characterCount() - 1)));
+        setTextCursor(cursor);
+        verticalScrollBar()->setValue(scrollValue);
+    } else {
+        // One undo step back to the text before; the cursor moves with its line.
+        replaceText(text);
+        verticalScrollBar()->setValue(scrollValue + textCursor().blockNumber() - cursorLine);
+    }
     detectIndentStyle();
     updateIndentStyle();
-    QTextCursor cursor = textCursor();
-    cursor.setPosition(qMin(cursorPosition, qMax(0, document()->characterCount() - 1)));
-    setTextCursor(cursor);
-    verticalScrollBar()->setValue(scrollValue);
     document()->setModified(false);
     watchCurrentFile();
 }
