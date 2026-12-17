@@ -362,6 +362,11 @@ An overlay **inside the editor island, below the tab bar** (editor-surface backg
 Aa / word / .* icon toggles (checkable trailing `QAction`s with `-on` icon states). Prev/next
 = one 0-spacing unit; ✕ at the 8px margin. Replace / Replace all are **ghost buttons**
 (transparent until hover). Invalid regex = `[invalid="true"]` red border, never a dialog.
+The bar **never covers text**: while it is open, the editor below it gets a top viewport
+margin of the bar's height (with or without the Replace row), and the line numbers move
+down with the text. Scrolled text keeps its place on screen; at the top of the file it moves
+down, so line 1 stays readable. The margin follows the bar's editor on tab and group changes
+and is 0 in every other editor and in all editors once the bar closes.
 
 ### 8.5 Status bar
 Live widgets, not dead text. Left: project-relative path (`#9a9db2`, elide-middle). Right:

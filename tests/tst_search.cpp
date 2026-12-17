@@ -4,6 +4,7 @@
 #include <QtTest>
 
 #include <QLineEdit>
+#include <QScrollBar>
 #include <QSettings>
 
 #include "app/FindBar.h"
@@ -32,6 +33,10 @@ private slots:
     void replaceCurrentLookbehind();
     void replaceCurrentLookbehindBackrefs();
     void closingFindBarClearsAllGroups();
+    void findBarLeavesLineOneVisible_data();
+    void findBarLeavesLineOneVisible();
+    void findBarMarginFollowsEditor();
+    void topMarginKeepsScrolledText();
 
 private:
     QTemporaryDir m_environment;
@@ -353,6 +358,207 @@ void TstSearch::closingFindBarClearsAllGroups()
     QCOMPARE(left->textCursor().selectedText(), QStringLiteral("foo"));
     QCOMPARE(left->textCursor().selectionStart(), 0);
     QVERIFY(!right->property("searchActive").toBool());
+}
+
+namespace {
+
+QLineEdit *findField(const FindBar *bar)
+{
+    for (QLineEdit *edit : bar->findChildren<QLineEdit *>()) {
+        if (edit->placeholderText() == QStringLiteral("Find"))
+            return edit;
+    }
+    return nullptr;
+}
+
+EditorWidget *editorFor(const MainWindow &window, const QString &fileName)
+{
+    for (EditorWidget *editor : window.findChildren<EditorWidget *>()) {
+        if (QFileInfo(editor->filePath()).fileName() == fileName)
+            return editor;
+    }
+    return nullptr;
+}
+
+bool writeFile(const QString &path, const QByteArray &bytes)
+{
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+}
+
+} // namespace
+
+void TstSearch::findBarLeavesLineOneVisible_data()
+{
+    // The actions opened one after the other; the last decides the bar's rows.
+    QTest::addColumn<QStringList>("actions");
+    QTest::newRow("find") << QStringList{QStringLiteral("&Find…")};
+    QTest::newRow("replace") << QStringList{QStringLiteral("&Replace…")};
+    QTest::newRow("find then replace")
+        << QStringList{QStringLiteral("&Find…"), QStringLiteral("&Replace…")};
+    QTest::newRow("replace then find")
+        << QStringList{QStringLiteral("&Replace…"), QStringLiteral("&Find…")};
+}
+
+void TstSearch::findBarLeavesLineOneVisible()
+{
+    QFETCH(QStringList, actions);
+    QSettings().clear();
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("top.txt"));
+    QVERIFY(writeFile(path, "needle in line one\nsecond line\nthird line\n"));
+
+    MainWindow window;
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.openFile(path);
+    EditorWidget *editor = editorFor(window, QStringLiteral("top.txt"));
+    QVERIFY(editor);
+
+    for (const QString &text : actions) {
+        QAction *action = windowAction(window, text);
+        QVERIFY(action);
+        action->trigger();
+    }
+    auto *bar = window.findChild<FindBar *>();
+    QVERIFY(bar && bar->isVisible());
+    QLineEdit *field = findField(bar);
+    QVERIFY(field);
+    field->setText(QStringLiteral("needle"));
+    QVERIFY(editor->property("searchActive").toBool());
+    QCOMPARE(searchMarks(editor), 1);
+    QCoreApplication::processEvents(); // let the layouts settle
+
+    // The match in line 1, in window coordinates, starts at or below the
+    // bar's bottom edge and is inside the part of the editor one can see.
+    QTextCursor match(editor->document());
+    match.setPosition(0);
+    const QRect matchStart = editor->cursorRect(match);
+    match.setPosition(6); // after "needle"
+    const QRect matchEnd = editor->cursorRect(match);
+    const QRect matchRect = QRect(matchStart.topLeft(), matchEnd.bottomRight());
+    QVERIFY(editor->viewport()->rect().contains(matchRect));
+    const QRect onScreen(editor->viewport()->mapTo(&window, matchRect.topLeft()),
+                         matchRect.size());
+    const QRect barRect(bar->mapTo(&window, QPoint(0, 0)), bar->size());
+    QVERIFY2(onScreen.top() >= barRect.bottom() + 1,
+             qPrintable(QStringLiteral("match top %1, bar bottom %2")
+                            .arg(onScreen.top())
+                            .arg(barRect.bottom())));
+    // The line number of line 1 sits beside it, below the bar too.
+    QWidget *numbers =
+        editor->childAt(editor->contentsRect().left() + 1, editor->height() / 2);
+    QVERIFY(numbers && numbers != editor->viewport());
+    QVERIFY(numbers->mapTo(&window, QPoint(0, 0)).y() >= barRect.bottom() + 1);
+}
+
+void TstSearch::findBarMarginFollowsEditor()
+{
+    QSettings().clear();
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    for (const char *name : {"a.txt", "b.txt", "c.txt"})
+        QVERIFY(writeFile(dir.filePath(QString::fromLatin1(name)), "foo\n"));
+
+    MainWindow window;
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.openFile(dir.filePath(QStringLiteral("a.txt")));
+    window.openFile(dir.filePath(QStringLiteral("b.txt")));
+    window.openFile(dir.filePath(QStringLiteral("c.txt")));
+    QAction *split = windowAction(window, QStringLiteral("Split editor &right"));
+    QVERIFY(split);
+    split->trigger(); // c.txt moves to a second group, which is active
+    EditorWidget *a = editorFor(window, QStringLiteral("a.txt"));
+    EditorWidget *b = editorFor(window, QStringLiteral("b.txt"));
+    EditorWidget *c = editorFor(window, QStringLiteral("c.txt"));
+    QVERIFY(a && b && c);
+    for (EditorWidget *editor : {a, b, c})
+        QCOMPARE(editor->topMargin(), 0);
+
+    QAction *find = windowAction(window, QStringLiteral("&Find…"));
+    QVERIFY(find);
+    find->trigger();
+    auto *bar = window.findChild<FindBar *>();
+    QVERIFY(bar && bar->isVisible());
+    QVERIFY(bar->height() > 0);
+    QCOMPARE(c->topMargin(), bar->height());
+    QCOMPARE(a->topMargin(), 0);
+    QCOMPARE(b->topMargin(), 0);
+
+    // Replace makes the bar taller; the margin grows with it.
+    const int findHeight = bar->height();
+    QAction *replace = windowAction(window, QStringLiteral("&Replace…"));
+    QVERIFY(replace);
+    replace->trigger();
+    QVERIFY(bar->height() > findHeight);
+    QCOMPARE(c->topMargin(), bar->height());
+
+    // Group change: the bar moves to b's group; c, which is left, has no margin.
+    window.openFile(dir.filePath(QStringLiteral("b.txt")));
+    QCOMPARE(bar->parentWidget(), b->parentWidget()->parentWidget());
+    QCOMPARE(b->topMargin(), bar->height());
+    QCOMPARE(c->topMargin(), 0);
+    QCOMPARE(a->topMargin(), 0);
+
+    // Tab change in the same group: the tab that is left loses its margin.
+    window.openFile(dir.filePath(QStringLiteral("a.txt")));
+    QCOMPARE(a->topMargin(), bar->height());
+    QCOMPARE(b->topMargin(), 0);
+    QCOMPARE(c->topMargin(), 0);
+
+    // Closing the bar leaves no margin in any editor of any group.
+    QLineEdit *field = findField(bar);
+    QVERIFY(field);
+    QTest::keyClick(field, Qt::Key_Escape);
+    QVERIFY(!bar->isVisible());
+    for (EditorWidget *editor : {a, b, c})
+        QCOMPARE(editor->topMargin(), 0);
+}
+
+void TstSearch::topMarginKeepsScrolledText()
+{
+    EditorWidget ed;
+    QStringList lines;
+    for (int i = 1; i <= 200; ++i)
+        lines << QStringLiteral("line %1").arg(i);
+    ed.setPlainText(lines.join(QLatin1Char('\n')));
+    ed.resize(500, 400);
+    ed.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&ed));
+    const auto lineTop = [&ed](int blockNumber) {
+        QTextCursor cursor(ed.document()->findBlockByNumber(blockNumber));
+        return ed.viewport()->mapTo(&ed, ed.cursorRect(cursor).topLeft()).y();
+    };
+    const int lineHeight = lineTop(1) - lineTop(0); // as drawn on screen
+    QVERIFY(lineHeight > 0);
+
+    // At the top of the file, line 1 moves down below the margin.
+    const int margin = 3 * lineHeight;
+    const int firstBefore = lineTop(0);
+    ed.setTopMargin(margin);
+    QCOMPARE(ed.topMargin(), margin);
+    QCOMPARE(lineTop(0), firstBefore + margin);
+    ed.setTopMargin(0);
+    QCOMPARE(lineTop(0), firstBefore);
+
+    // Scrolled: a line in the middle keeps its place on screen.
+    ed.verticalScrollBar()->setValue(50);
+    const int middleBefore = lineTop(60);
+    ed.setTopMargin(margin);
+    QCOMPARE(lineTop(60), middleBefore);
+    ed.setTopMargin(0);
+    QCOMPARE(lineTop(60), middleBefore);
+
+    // The editor scrolls in whole lines: with a margin of a line and a bit,
+    // the text moves by less than half a line.
+    ed.setTopMargin(lineHeight + 3);
+    QVERIFY(qAbs(lineTop(60) - middleBefore) <= lineHeight / 2);
+    ed.setTopMargin(0);
+    QCOMPARE(lineTop(60), middleBefore);
 }
 
 QTEST_MAIN(TstSearch)
