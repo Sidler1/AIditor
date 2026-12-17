@@ -55,6 +55,26 @@ the start of a line leaves that line out.
 
 In code: `EditorWidget::toggleLineComment()`, with the marker in `Language::lineComment`.
 
+## Move, duplicate and delete lines
+
+In the Edit menu, the command palette and on the Keyboard page, with the keys of VSCode:
+
+| Command | Key | What it does |
+|---|---|---|
+| Move line up | Alt+Up | Swaps the lines with the one above; the cursor or selection moves along. |
+| Move line down | Alt+Down | Swaps the lines with the one below; the cursor or selection moves along. |
+| Duplicate line | Shift+Alt+Down | Puts a copy below; the cursor or selection goes to the copy. |
+| Delete line | Ctrl+Shift+K | Removes the lines; the cursor keeps its column on the line below, or on the line above if the last lines were removed, and stops at the end of a shorter line. |
+
+- They act on the cursor line or all selected lines; a selection that ends at the start of a line
+  leaves that line out.
+- Each is one undo step and leaves the clipboard alone. A read-only file, also one that is not valid
+  UTF-8, is not changed; without an open file the entries are disabled.
+- The first line does not move up, the last does not move down, and a file keeps whether it ends with
+  a line break. On the empty line after a final line break they do nothing.
+
+In code: `EditorWidget::moveLinesUp()`, `moveLinesDown()`, `duplicateLines()` and `deleteLines()`.
+
 ## Back and forward
 
 Edit → Go back (Ctrl+Alt+Left or Alt+Left) returns to the place you were at before a jump, and
