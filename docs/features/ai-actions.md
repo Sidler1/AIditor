@@ -289,8 +289,8 @@ lines takes longer than this:
 | Keystroke and painting with 2000 problems | 50 ms |
 
 It tests the editor alone. `bench_assistant` types while an answer of 64 KiB is streamed. Of all keys,
-95 % must be painted within 50 ms and the slowest within 100 ms. **This does not hold yet:** the rules
-against stalls are [not built](../design/ai-threat-model-budget-guardrails.md#8-what-is-built).
+95 % must be painted within 50 ms and the slowest within 100 ms. **This does not hold yet:** not all
+rules against stalls are [built](../design/ai-threat-model-budget-guardrails.md#8-what-is-built).
 
 ## Tests
 
