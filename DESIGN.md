@@ -451,10 +451,27 @@ default button is Cancel; for all projects its confirm button needs a ticked che
 ### 8.12 Popups (menus, palette, tooltips)
 Popup chrome `#21222c` with 1px `#44475a` border. Menus: radius 6px, 4px padding, item
 radius 4px, selection `#44475a`, disabled `#5a5d72`, separators `#2f3142`. The editor's context
-menu is the standard one; additions come below it after a separator, grouped in a submenu. Command palette:
-radius 8px, prominent 14px input with accent bottom-border on focus, roomy 7px rows. Tooltips
+menu is the standard one; additions come below it after a separator, grouped in a submenu. Tooltips
 share the popup chrome, `padding: 4px 8px`. The code tooltip adds 12px Markdown with code in
 the editor font; problems come first, above a rule.
+
+**Palette** (Go to file and commands, one popup): 560px wide, centered 60px below the window
+top; `#21222c`, 1px `#3a3c50` border, radius 8px. A prominent 14px input on `#1a1b23` with an
+accent bottom border on focus; the list below it is at most 360px high, roomy rows
+(`padding: 7px 10px`, radius 5px, §9 hover and selection).
+
+![Palette in file mode (left) and command mode (right)](docs/features/images/palette-modes.png)
+
+- **Files** (Ctrl+P, empty input): a row is the file name in the normal foreground, then 10px
+  later its folder in the hint gray `#b4b4b4` (`qproperty-hintColor`), elided from the start.
+  Recent files come first; typing ranks name prefix → name → path → scattered letters, then
+  recent, then shorter paths ([details](docs/features/command-palette.md#files)). `name:42`
+  opens the file at line 42. At most 200 rows.
+- **Commands** (Ctrl+Shift+P, input `>`): the command name, its shortcut right-aligned in the
+  faint `#545771` (`#b4b4b4` on the selected row).
+- A `>` at the start of the input is the switch: typing or deleting it changes the mode, and
+  Ctrl+P / Ctrl+Shift+P do the same while the palette is open. The placeholder says so:
+  "Go to file by name, add :line for a line, > for commands".
 
 ### 8.13 Suggested changes (diff panel)
 A panel island in the bottom dock area, solo `DockTitleBar` with a 12px `#b4b4b4` summary
