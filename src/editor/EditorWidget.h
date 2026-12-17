@@ -151,7 +151,8 @@ public:
     {
         return m_indentSpaces;
     }
-    // Columns of one indent level.
+    // Columns of one indent level: the width of the override, else for a file
+    // that indents with spaces the step it clearly uses most, else the tab width.
     int indentWidth() const
     {
         return m_indentWidth;
@@ -387,6 +388,7 @@ private:
     int m_tabWidth = 4;
     bool m_spacesSetting = true;
     IndentChoice m_detectedIndent = IndentChoice::None;
+    int m_detectedWidth = 0; // of one level of spaces in the file; 0: unclear
     IndentChoice m_indentOverride = IndentChoice::None;
     int m_overrideWidth = 4;
     bool m_indentSpaces = true; // in effect

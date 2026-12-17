@@ -1517,6 +1517,14 @@ void EditorWidget::detectIndentStyle()
     // aligns, it does not indent.
     constexpr int kSample = 20;      // indented lines
     constexpr int kMaxLines = 2000; // to look at for them
+    // The width of one level of spaces: each step in from one non-empty line
+    // to the next votes for its size. Steps of one (comment stars) or over 8
+    // (continuations aligned under a bracket) get no vote.
+    constexpr int kMinWidth = 2;
+    constexpr int kMaxWidth = 8;
+    int votes[kMaxWidth + 1] = {};
+    int previous = -1; // indent of the last line that counts; -1: none
+    bool inComment = false;
     int tabs = 0;
     int spaces = 0;
     int lines = 0;
@@ -1530,6 +1538,26 @@ void EditorWidget::detectIndentStyle()
             ++tabs;
         else if (text.startsWith(QLatin1String("  ")))
             ++spaces;
+
+        // The lines of a block comment after its "/*" line do not count.
+        if (inComment) {
+            inComment = !text.contains(QLatin1String("*/"));
+            continue;
+        }
+        int indent = 0;
+        while (text.at(indent) == QLatin1Char(' '))
+            ++indent;
+        const QStringView rest = QStringView(text).mid(indent);
+        if (rest.front() == QLatin1Char('\t')) {
+            previous = -1; // indented with tabs
+            continue;
+        }
+        if (rest.startsWith(QLatin1String("/*")) && !rest.mid(2).contains(QLatin1String("*/")))
+            inComment = true;
+        const int step = indent - previous;
+        if (previous >= 0 && step >= kMinWidth && step <= kMaxWidth)
+            ++votes[step];
+        previous = indent;
     }
     // Clear: at least twice as many lines of one kind as of the other.
     if (tabs > 2 * spaces)
@@ -1538,6 +1566,18 @@ void EditorWidget::detectIndentStyle()
         m_detectedIndent = IndentChoice::Spaces;
     else
         m_detectedIndent = IndentChoice::None;
+
+    // Clear: one step more frequent than any other.
+    m_detectedWidth = 0;
+    int best = 0;
+    for (int width = kMinWidth; width <= kMaxWidth; ++width) {
+        if (votes[width] > best) {
+            best = votes[width];
+            m_detectedWidth = width;
+        } else if (votes[width] == best && best > 0) {
+            m_detectedWidth = 0; // a tie so far
+        }
+    }
 }
 
 void EditorWidget::updateIndentStyle()
@@ -1549,7 +1589,11 @@ void EditorWidget::updateIndentStyle()
         choice = m_detectedIndent;
     const bool spaces = choice == IndentChoice::None ? m_spacesSetting
                                                      : choice == IndentChoice::Spaces;
-    const int width = m_indentOverride == IndentChoice::Spaces ? m_overrideWidth : m_tabWidth;
+    int width = m_tabWidth;
+    if (m_indentOverride == IndentChoice::Spaces)
+        width = m_overrideWidth;
+    else if (choice == IndentChoice::Spaces && m_detectedWidth > 0)
+        width = m_detectedWidth; // the file indents with spaces of this width
     if (spaces == m_indentSpaces && width == m_indentWidth)
         return;
     m_indentSpaces = spaces;
