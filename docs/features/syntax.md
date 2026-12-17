@@ -45,6 +45,21 @@ All four use regex rules only.
 HTML and CSS have only block comments. Toggle line comment knows line markers only, so neither
 has a marker and the entry is disabled for them.
 
+### Rust
+
+Rust (`.rs`) uses regex rules only. Colored are keywords, primitive types (`i32`, `str` ...) and
+`String`, `Vec`, `Option`, `Result`, `Some`, `None`, `Ok`, `Err`, function calls and macros
+such as `println!`, numbers with `_` and suffixes (`1_000u32`, `0xff_u8`, `2.5e-3_f64`),
+attributes `#[...]` and `#![...]`, strings, byte strings, raw strings (`r"..."`, `r#"..."#`),
+char literals and lifetimes. `'a` and `'static` are lifetimes, `'a'` and `'\''` are chars.
+Strings, chars, lifetimes and `//` comments skip each other, so `"http://x"` and `'/'` are no
+comment and `"it's"` has no lifetime. The line comment marker is `//`.
+
+- `/* */` comments and raw strings with one or two `#` (`r#"..."#`, `r##"..."##`) span lines.
+- Rust nests block comments. Here a comment ends at its first `*/`, so in `/* a /* b */ c */`
+  the part ` c */` is not colored. Comments without nesting are colored correctly.
+- Normal strings and `r"..."` without `#` are colored only when they end on the same line.
+
 ## Syntax layer
 
 `src/syntax/` needs only Qt Core and shows no tree-sitter types in its API.
