@@ -1,5 +1,6 @@
 #include "SettingsDialog.h"
 
+#include "SettingsJson.h"
 #include "editor/Language.h"
 #include "lsp/LspServers.h"
 #include "plugins/PluginHost.h"
@@ -191,9 +192,9 @@ QWidget *SettingsDialog::createAppearancePage()
     themeBox->setFixedWidth(280);
     m_fontBox->setFontFilters(QFontComboBox::MonospacedFonts);
     m_fontBox->setFixedWidth(280);
-    m_fontSize->setRange(8, 32);
+    m_fontSize->setRange(SettingsJson::kFontSize.min, SettingsJson::kFontSize.max);
     m_fontSize->setFixedWidth(90);
-    m_tabWidth->setRange(2, 8);
+    m_tabWidth->setRange(SettingsJson::kTabWidth.min, SettingsJson::kTabWidth.max);
     m_tabWidth->setFixedWidth(90);
 
     const QFont current = editorFont();
@@ -298,21 +299,39 @@ QWidget *SettingsDialog::createAdvancedPage()
     layout->addWidget(
         mutedCaption(tr("Editor settings as JSON. Edited values apply on OK."), page));
 
-    // Show the editor/* settings as a JSON object.
-    QSettings settings;
-    QJsonObject obj;
-    settings.beginGroup(QStringLiteral("editor"));
-    for (const QString &key : settings.childKeys())
-        obj.insert(key, QJsonValue::fromVariant(settings.value(key)));
-    settings.endGroup();
-    m_jsonOriginal = obj; // remember the snapshot so save can write only edits
-
     m_jsonEdit = new QPlainTextEdit(page);
     m_jsonEdit->setObjectName(QStringLiteral("advancedJson"));
-    m_jsonEdit->setPlainText(
-        QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Indented)));
     layout->addWidget(m_jsonEdit, 1);
+    m_jsonProblem = textLabel("advancedProblem", QString(), page);
+    m_jsonProblem->hide();
+    layout->addWidget(m_jsonProblem);
+    showStoredJson();
+    // Typing never brings up an error, it only updates the one of a failed save.
+    connect(m_jsonEdit, &QPlainTextEdit::textChanged, this, [this] {
+        if (!m_jsonProblem->isHidden())
+            checkAdvancedJson();
+    });
     return page;
+}
+
+void SettingsDialog::showStoredJson()
+{
+    m_jsonOriginal = SettingsJson::stored();
+    m_jsonEdit->setPlainText(
+        QString::fromUtf8(QJsonDocument(m_jsonOriginal).toJson(QJsonDocument::Indented)));
+}
+
+bool SettingsDialog::checkAdvancedJson()
+{
+    const auto problem = SettingsJson::check(m_jsonEdit->toPlainText());
+    if (problem) {
+        m_jsonProblem->setText(tr("Line %1, column %2: %3")
+                                   .arg(problem->line)
+                                   .arg(problem->column)
+                                   .arg(problem->text));
+    }
+    m_jsonProblem->setVisible(problem.has_value());
+    return !problem;
 }
 
 void SettingsDialog::saveShortcuts()
@@ -334,14 +353,10 @@ void SettingsDialog::saveShortcuts()
 
 void SettingsDialog::saveAdvancedJson()
 {
-    if (!m_jsonEdit)
-        return;
-    const QJsonDocument doc = QJsonDocument::fromJson(m_jsonEdit->toPlainText().toUtf8());
-    if (!doc.isObject())
-        return; // invalid JSON: leave settings untouched
     QSettings settings;
     settings.beginGroup(QStringLiteral("editor"));
-    const QJsonObject obj = doc.object();
+    const QJsonObject obj =
+        QJsonDocument::fromJson(m_jsonEdit->toPlainText().toUtf8()).object();
     // Only write keys the user actually changed in the JSON pane. The snapshot
     // is captured at dialog construction, so the unedited keys still hold the
     // pre-dialog values; writing them back would clobber edits made on the
@@ -639,6 +654,10 @@ void SettingsDialog::applySettings(bool close)
         showActions();
         return;
     }
+    if (!checkAdvancedJson()) {
+        setCurrentPage(m_pages->indexOf(m_jsonEdit->parentWidget()));
+        return;
+    }
 
     QStringList paths;
     for (int i = 0; i < m_paths->count(); ++i)
@@ -657,16 +676,7 @@ void SettingsDialog::applySettings(bool close)
 
     // Re-snapshot the JSON pane against the now-applied values so a later
     // Apply/OK only writes keys edited after this point.
-    if (m_jsonEdit) {
-        QJsonObject obj;
-        settings.beginGroup(QStringLiteral("editor"));
-        for (const QString &key : settings.childKeys())
-            obj.insert(key, QJsonValue::fromVariant(settings.value(key)));
-        settings.endGroup();
-        m_jsonOriginal = obj;
-        m_jsonEdit->setPlainText(
-            QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Indented)));
-    }
+    showStoredJson();
 
     emit applied();
 
