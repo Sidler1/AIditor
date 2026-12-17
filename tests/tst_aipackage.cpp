@@ -903,12 +903,15 @@ void TstAiPackage::dockAsksBeforeSendingSecrets()
     openWindow(".env");
     QTimer timer;
     int asked = 0;
-    QMessageBox::StandardButton choice = QMessageBox::No;
+    QString choice = "Cancel";
     connect(&timer, &QTimer::timeout, this, [&] {
         if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
             QVERIFY2(box->text().contains(".env"), qPrintable(box->text()));
             ++asked;
-            box->button(choice)->click();
+            const QList<QAbstractButton *> buttons = box->buttons();
+            const auto button = std::ranges::find(buttons, choice, &QAbstractButton::text);
+            QVERIFY(button != buttons.end());
+            (*button)->click();
         }
     });
     timer.start(5);
@@ -922,7 +925,7 @@ void TstAiPackage::dockAsksBeforeSendingSecrets()
     QCOMPARE(dockInput()->toPlainText(), script({}));
     QVERIFY(messages.isEmpty());
 
-    choice = QMessageBox::Yes;
+    choice = "Send";
     QVERIFY(sendFromDock(script({}))["message"].toString().contains("int answer = 1;"));
     QCOMPARE(asked, 2);
 }
