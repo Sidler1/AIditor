@@ -3,6 +3,9 @@
 #include <QHash>
 #include <QMainWindow>
 #include <QPointer>
+#include <QSet>
+
+#include <memory>
 
 #include "CommandPalette.h"
 #include "NavigationHistory.h"
@@ -36,6 +39,8 @@ class LocationsPanel;
 class MemoryService;
 class PluginHost;
 class PluginProcess;
+class QTimer;
+class RecoveryStore;
 class WelcomeWidget;
 
 class MainWindow : public QMainWindow, public HostServices, private EditBuffers {
@@ -67,6 +72,10 @@ public:
     void applyEditorSettings();
     // Reopens last session's folder and tabs; called on launch without files.
     void restoreSession();
+    // Asks about the unsaved changes that windows which did not close normally
+    // (a crash) left behind: Restore opens them as unsaved tabs, Discard deletes
+    // them. Does nothing if there are none. Called once the window is shown.
+    void offerRecovery();
 
     // HostServices (plugin-facing editor access)
     QString projectRootPath() const override;
@@ -179,6 +188,12 @@ private:
     void updateCodeActions();
     void updateCommentAction(); // enabled when the current language has a line comment
     void saveSession();
+    // Recovery copies: written for the modified tabs whose text changed, a few
+    // seconds after the last change; dropped when a tab is saved, its changes are
+    // discarded or it is closed.
+    void writeRecoveryCopies();
+    void dropRecoveryCopy(EditorWidget *editor);
+    QString recoveryId(const EditorWidget *editor);
     void recordRecent(const QString &key, const QString &path);
     void rebuildRecentMenus();
     // Queued, coalesced rebuildRecentMenus(): safe to call from inside a
@@ -281,4 +296,10 @@ private:
     // Default dock sizes requested before the window was shown (see showEvent).
     bool m_applyDockSizesOnShow = false;
     bool m_pluginsStarted = false; // the enabled ones, when the window was first shown
+    std::unique_ptr<RecoveryStore> m_recovery;
+    QTimer *m_recoveryTimer = nullptr;
+    QHash<const EditorWidget *, QString> m_recoveryIds;
+    QSet<const EditorWidget *> m_recoveryPending; // changed since the last copy
+    QSet<const EditorWidget *> m_recoveryCopied;  // have a copy
+    quint64 m_lastRecoveryId = 0;
 };

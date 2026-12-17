@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDateTime>
 #include <QPlainTextEdit>
 #include <QRegularExpression>
 #include <QTextBlock>
@@ -57,6 +58,16 @@ public:
     // The user is asked about the file as it is on disk now: the watcher does
     // not ask about the same bytes again. Saving over them still asks.
     void noteDiskChangeAsked();
+    // The file on disk when the tab last loaded, reloaded or saved it: its time of
+    // change (invalid if there was no file) and its size (-1 then).
+    QDateTime diskModifiedAtSync() const
+    {
+        return m_diskModified;
+    }
+    qint64 diskSizeAtSync() const
+    {
+        return m_diskSize;
+    }
     // Asked with the target right before each save; false cancels it.
     using SaveCheck = std::function<bool(const QString &target)>;
     void setSaveCheck(SaveCheck check)
@@ -288,6 +299,7 @@ private:
     void watchCurrentFile();
     void handleExternalChange();
     void clearMissingOnDisk();
+    void noteDiskState(const QString &path);
 
     QString m_filePath;
     QWidget *m_lineNumberArea;
@@ -330,6 +342,8 @@ private:
     // Raw bytes as last synced with disk; distinguishes real external edits
     // from our own atomic saves and spurious watcher events.
     QByteArray m_diskContent;
+    QDateTime m_diskModified; // see diskModifiedAtSync()
+    qint64 m_diskSize = -1;
     // Bytes on disk the user was asked about on Save; none until then.
     std::optional<QByteArray> m_askedDiskContent;
     SaveCheck m_saveCheck;

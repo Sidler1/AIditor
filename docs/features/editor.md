@@ -140,8 +140,29 @@ ends, the path of the current tab comes back. With no file open (the welcome pag
 
 ## Recovery copies
 
-`RecoveryStore` (`src/editor/RecoveryStore.h`) keeps copies of unsaved text, so that it can be offered
-again after a crash. The window does not use it yet.
+Unsaved text survives a crash. Three seconds after the last change, the window keeps a copy of each
+tab with unsaved changes, also of untitled tabs. The copy goes when the tab is saved, when undo takes it
+back to the file, when its changes are discarded or the tab is closed, and when the window closes
+normally.
+
+At the next start, after the window is shown, a question names the kept files and untitled tabs:
+
+- **Restore** (the default, also Enter and Escape) opens each as unsaved changes. A file opens with the
+  kept text, one undo step away from the text on disk; an untitled tab stays untitled. Nothing is
+  saved until you save. The status bar says how many were restored.
+- **Discard** deletes the copies.
+
+If a file changed on disk since the copy was made (another time or size, or it was created or
+deleted), the question marks it "(changed on disk since)" and the status bar names it. The file is not
+written: its tab shows the kept text as unsaved changes, and undo shows what is on disk now. Saving is
+up to you.
+
+In code: `MainWindow::writeRecoveryCopies()` on a single-shot timer that each change restarts, so the
+text is copied only when it fires, never per key; `MainWindow::offerRecovery()`, called from
+`src/main.cpp`; the time and size of the file at load, reload and save from
+`EditorWidget::diskModifiedAtSync()` and `diskSizeAtSync()`.
+
+`RecoveryStore` (`src/editor/RecoveryStore.h`) keeps the copies:
 
 - The copies lie in `recovery` in the app data folder, `~/.local/share/AIditor/AIditor/recovery`.
   Folders are made with mode 0700, copies are 0600. One JSON file per buffer holds the text, the
