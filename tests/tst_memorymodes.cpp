@@ -641,6 +641,7 @@ void TstMemoryModes::withoutSandboxEveryModeIsOff()
     m_host.reset();
 
     setSandbox(false);
+    QSettings().setValue("plugins/relay/approvedWithoutSandbox", true);
     QTest::ignoreMessage(QtWarningMsg,
                          "bwrap not found: plugin relay runs without filesystem sandboxing");
     startHost();

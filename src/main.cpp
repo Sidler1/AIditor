@@ -5,7 +5,6 @@
 #include <QFileInfo>
 #include <QLoggingCategory>
 #include <QPalette>
-#include <QSettings>
 #include <QTextStream>
 #include <QTimer>
 
@@ -127,8 +126,7 @@ int main(int argc, char *argv[])
             return 1;
         }
         // Pre-approve exactly what the dialog would (sandbox still applies).
-        QSettings().setValue(QStringLiteral("plugins/%1/approvedPermissions").arg(id),
-                             manifest->grants());
+        PluginHost::storeApproval(*manifest, PluginSandbox::available());
 
         if (!host.startPlugin(id, nullptr)) {
             QTextStream(stderr) << "failed to start plugin\n";

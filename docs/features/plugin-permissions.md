@@ -120,6 +120,13 @@ the check does not apply to it. The check also does not apply to the folders tha
 - If a manifest asks for something that is not stored, the dialog appears again
   and marks the new lines. An old approval of the whole network does not cover a
   host list.
+- `plugins/<id>/approvedWithoutSandbox` stores whether `bwrap` was missing when the
+  user answered. Without `bwrap` only such an answer counts. Otherwise the dialog
+  appears again with the warning that the plugin runs without a sandbox, also for
+  a plugin without any rights, and the plugin does not start if the user declines.
+  An approval from before this entry counts as given with a sandbox.
+- An answer given without `bwrap` stays valid when `bwrap` is back. The plugin then
+  starts in the sandbox.
 - A running plugin keeps the rights it was started with. Changing its manifest
   has no effect until the next start, which asks.
 - A host method without its right gets the JSON-RPC error `-32001`.

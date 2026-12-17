@@ -142,6 +142,10 @@ private slots:
     void changedRightsAskAgain_data();
     void changedRightsAskAgain();
     void sameOrFewerRightsDoNotAsk();
+    void missingSandboxAsksAgain_data();
+    void missingSandboxAsksAgain();
+    void approvalWithoutSandboxStaysValid();
+    void laterApprovalWithSandboxReplacesIt();
     void invalidManifestIsNotOffered();
     void hostMethodsNeedConfirmedRight_data();
     void hostMethodsNeedConfirmedRight();
@@ -169,6 +173,10 @@ private:
     enum class Answer { Cancel, Allow, Enter };
     bool startRightsPlugin(Answer answer);
     static QStringList approvedRights();
+    void stopRightsPlugin();
+    // Puts a stand-in for bwrap in the PATH, which starts the command without a
+    // sandbox, or takes it away.
+    void setBwrap(bool available);
 
     QTemporaryDir m_environment;
     std::unique_ptr<QTemporaryDir> m_dir; // holds proj/ and outside/
@@ -177,6 +185,7 @@ private:
     std::unique_ptr<PluginHost> m_host;
     QList<EditProposal> m_edits;
     QStringList m_dialogTexts;
+    bool m_warningsFit = false; // whether the last dialog showed them in full
     int m_nextCall = 0;
 };
 
@@ -189,12 +198,13 @@ void TstPluginHost::initTestCase()
     // Neither read nor change the settings and plugins of the user.
     QVERIFY(m_environment.isValid());
     qputenv("XDG_CONFIG_HOME", QFile::encodeName(m_environment.path()));
+    qputenv("XDG_DATA_HOME", QFile::encodeName(m_environment.filePath(QStringLiteral("data"))));
     QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, m_environment.path());
     QCoreApplication::setOrganizationName(QStringLiteral("AIditorTest"));
     QCoreApplication::setApplicationName(QStringLiteral("tst_pluginhost"));
 
     // A PATH without bwrap: the sandbox is not under test, and it cannot start
-    // where user namespaces are switched off.
+    // where user namespaces are switched off. See setBwrap().
     const QString bin = m_environment.filePath(QStringLiteral("bin"));
     QVERIFY(QDir().mkpath(bin));
     QVERIFY(QFile::link(python, bin + QStringLiteral("/python3")));
@@ -204,8 +214,10 @@ void TstPluginHost::initTestCase()
     QSettings settings;
     const QStringList all{QStringLiteral("assistant.context"), QStringLiteral("assistant.edit"),
                           QStringLiteral("assistant.memory")};
-    for (const QString &id : {kPlugin, kReadOnlyPlugin})
+    for (const QString &id : {kPlugin, kReadOnlyPlugin}) {
         settings.setValue(QStringLiteral("plugins/%1/approvedPermissions").arg(id), all);
+        settings.setValue(QStringLiteral("plugins/%1/approvedWithoutSandbox").arg(id), true);
+    }
 }
 
 void TstPluginHost::init()
@@ -237,6 +249,7 @@ void TstPluginHost::cleanup()
 {
     m_host.reset();
     m_dir.reset();
+    setBwrap(false);
     QDir(PluginHost::installRoot() + QLatin1Char('/') + kRightsPlugin).removeRecursively();
     QSettings().remove(QStringLiteral("plugins/") + kRightsPlugin);
 }
@@ -333,6 +346,12 @@ bool TstPluginHost::startRightsPlugin(Answer answer)
             return;
         for (const QLabel *label : dialog->findChildren<QLabel *>())
             m_dialogTexts << label->text().remove(QChar(0x200B)); // only there for line breaks
+        m_warningsFit = true;
+        for (const QLabel *label : dialog->findChildren<QLabel *>()) {
+            if (label->property("warning").toBool() &&
+                label->height() < label->heightForWidth(label->width()))
+                m_warningsFit = false;
+        }
         if (answer == Answer::Enter) {
             QTest::keyClick(dialog, Qt::Key_Return);
             QTest::keyClick(dialog->focusWidget(), Qt::Key_Return);
@@ -360,6 +379,28 @@ QStringList TstPluginHost::approvedRights()
     return QSettings()
         .value(QStringLiteral("plugins/%1/approvedPermissions").arg(kRightsPlugin))
         .toStringList();
+}
+
+void TstPluginHost::stopRightsPlugin()
+{
+    m_host->stopPlugin(kRightsPlugin);
+    QTRY_VERIFY(!m_host->runningPlugin(kRightsPlugin));
+}
+
+void TstPluginHost::setBwrap(bool available)
+{
+    const QString path = m_environment.filePath(QStringLiteral("bin/bwrap"));
+    QFile::remove(path);
+    if (!available)
+        return;
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("#!/bin/sh\n"
+               "while [ \"$1\" != --chdir ]; do shift; done\n"
+               "cd \"$2\" && shift 2\n"
+               "exec \"$@\"\n");
+    file.close();
+    QVERIFY(file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
 }
 
 void TstPluginHost::readsFile()
@@ -1148,6 +1189,94 @@ void TstPluginHost::sameOrFewerRightsDoNotAsk()
     QJsonObject params = callParams(QStringLiteral("read_file"), {{"path", "main.cpp"}});
     params.insert(QStringLiteral("run"), run);
     QCOMPARE(rpcErrorOf(wait(sendParams(params, kRightsPlugin))), -32001);
+}
+
+void TstPluginHost::missingSandboxAsksAgain_data()
+{
+    QTest::addColumn<QJsonArray>("permissions");
+    QTest::addColumn<bool>("stored"); // by a version that did not know the sandbox entry
+    QTest::addColumn<QString>("line");
+
+    const QJsonArray ui{"ui"};
+    QTest::newRow("given with a sandbox") << ui << false << "Show messages in the status bar";
+    QTest::newRow("from an older version") << ui << true << "Show messages in the status bar";
+    QTest::newRow("no rights, never asked")
+        << QJsonArray{} << false << "Start (asks for no rights)";
+}
+
+void TstPluginHost::missingSandboxAsksAgain()
+{
+    QFETCH(QJsonArray, permissions);
+    QFETCH(bool, stored);
+    QFETCH(QString, line);
+    writeRightsPlugin({{"version", "1.0.0"}, {"permissions", permissions}});
+    if (stored) {
+        QSettings().setValue(QStringLiteral("plugins/%1/approvedPermissions").arg(kRightsPlugin),
+                             QStringList{"ui"});
+    }
+    setBwrap(true);
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    QCOMPARE(m_dialogTexts.isEmpty(), stored || permissions.isEmpty());
+    QVERIFY(m_host->isSandboxed(kRightsPlugin));
+    stopRightsPlugin();
+
+    setBwrap(false);
+    // As on a first start without bwrap: nothing is marked as new.
+    const QStringList dialog{
+        "Enable Rights?", "Version 1.0.0 wants to:", line,
+        "Bubblewrap (bwrap) is not installed. The plugin runs without a sandbox and can access "
+        "all your files and the network."};
+    for (int i = 0; i < 2; ++i) { // a refusal is no answer for the next start
+        QVERIFY(!startRightsPlugin(Answer::Cancel));
+        QCOMPARE(m_dialogTexts, dialog);
+        QVERIFY(m_warningsFit);
+        QVERIFY(!m_host->runningPlugin(kRightsPlugin));
+    }
+
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    QCOMPARE(m_dialogTexts, dialog);
+    QVERIFY(!m_host->isSandboxed(kRightsPlugin));
+    stopRightsPlugin();
+    QVERIFY(startRightsPlugin(Answer::Cancel));
+    QCOMPARE(m_dialogTexts, QStringList{}); // the new answer counts
+}
+
+void TstPluginHost::approvalWithoutSandboxStaysValid()
+{
+    writeRightsPlugin({{"permissions", QJsonArray{"ui"}}});
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    QVERIFY(!m_dialogTexts.isEmpty());
+    QVERIFY(!m_host->isSandboxed(kRightsPlugin));
+    stopRightsPlugin();
+
+    setBwrap(true);
+    QVERIFY(startRightsPlugin(Answer::Cancel));
+    QCOMPARE(m_dialogTexts, QStringList{});
+    QVERIFY(m_host->isSandboxed(kRightsPlugin));
+    stopRightsPlugin();
+
+    // Nor does that start take the answer back.
+    setBwrap(false);
+    QVERIFY(startRightsPlugin(Answer::Cancel));
+    QCOMPARE(m_dialogTexts, QStringList{});
+}
+
+void TstPluginHost::laterApprovalWithSandboxReplacesIt()
+{
+    writeRightsPlugin({{"permissions", QJsonArray{"ui"}}});
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    stopRightsPlugin();
+
+    setBwrap(true);
+    writeRightsPlugin({{"permissions", QJsonArray{"ui", "editor.read"}}});
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    QVERIFY(!m_dialogTexts.isEmpty());
+    stopRightsPlugin();
+
+    // The new right was never allowed without a sandbox.
+    setBwrap(false);
+    QVERIFY(!startRightsPlugin(Answer::Cancel));
+    QVERIFY(!m_dialogTexts.isEmpty());
 }
 
 void TstPluginHost::invalidManifestIsNotOffered()
