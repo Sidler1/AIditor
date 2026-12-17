@@ -124,12 +124,26 @@ panel tint on canvas makes it invisible.
 |---|---|---|
 | `#f8f8f2` | primary | editor text, active tab, selected items, emphasized titles |
 | `#e8e8e2` | chrome text | default UI text (menus, buttons, message bodies) |
-| `#9a9db2` | secondary | dock titles, inactive tabs, status items, role captions, icon idle tint |
-| `#6272a4` | muted | captions, match counts, comments, empty-state bodies, path label |
-| `#545771` | faint | shortcut hints, empty-list placeholders |
+| `#b4b4b4` | hint | explanatory text: captions, notes, empty-state bodies, empty-list placeholders; counts, summaries and plugin meta lines |
+| `#9a9db2` | secondary | dock titles, inactive tabs, status items with the path label, role captions, icon idle tint |
+| `#6272a4` | comment | code comments and decoration (empty-state icons, pressed scrollbars, busy dots); **never** for text to read |
+| `#545771` | faint | shortcut hints |
 | `#5a5d72` | disabled | disabled text everywhere |
 
 Pick the *lowest* tier that stays legible: chrome should whisper, content should speak.
+
+**Hint rule:** every text that explains something uses the hint gray, set once in the "Hint
+text" rule of `dark.qss`; a new hint label adds its object name there. It is neutral on purpose:
+a blue one reads as a link, and `#8be9fd` is for real links only. Hint text needs a WCAG
+contrast of at least 4.5:1 on its background:
+
+| Background | `#b4b4b4` |
+|---|---|
+| dialog / canvas `#343649` | 5.72:1 |
+| panel `#1e1f29` | 7.89:1 |
+| editor surface `#282a36` | 6.87:1 |
+| recessed list `#1a1b23` | 8.27:1 |
+| plugin row, hovered `#424559` | 4.55:1 |
 
 ### 3.4 Accent — strict budget
 
@@ -342,13 +356,13 @@ cursor shows that a click goes to the definition.
 An overlay **inside the editor island, below the tab bar** (editor-surface background, 1px
 `#191a21` bottom hairline, drop shadow). Grid layout: fields in one stretch column
 (pixel-equal widths), trailing fixed clusters. Inside the find field, trailing: the
-`1/130` counter (12px `#6272a4`; `#ff5555` + `[noResults]` when empty) then the
+`1/130` counter (12px `#b4b4b4`; `#ff5555` + `[noResults]` when empty) then the
 Aa / word / .* icon toggles (checkable trailing `QAction`s with `-on` icon states). Prev/next
 = one 0-spacing unit; ✕ at the 8px margin. Replace / Replace all are **ghost buttons**
 (transparent until hover). Invalid regex = `[invalid="true"]` red border, never a dialog.
 
 ### 8.5 Status bar
-Live widgets, not dead text. Left: project-relative path (`#6272a4`, elide-middle). Right:
+Live widgets, not dead text. Left: project-relative path (`#9a9db2`, elide-middle). Right:
 branch (12px icon + name) · cursor `49:35 (7 selected)` · encoding · EOL · language combo.
 Every item gets the same hover pill (`#424559`, radius 4px) — uniform affordance: if one item
 in a region is clickable, all its neighbors must look clickable too. Combos in the status bar
@@ -396,7 +410,7 @@ Test hook: `AIDITOR_FAKE_TRANSCRIPT=1` (canned conversation + populated status s
 the input, 4px above it, sharing the input's horizontal edges. Left: the model picker
 (`#assistantModelBox`, the `#assistantPluginBox` pattern — 11px, transparent, hover pill,
 resting chevron hidden). Right: compact context and cost readouts (`#assistantContextLabel`
-"45.2k / 1M", `#assistantCostLabel` "$0.13" — 11px `#6272a4`, padding 1px 6px; exact numbers
+"45.2k / 1M", `#assistantCostLabel` "$0.13" — 11px `#b4b4b4`, padding 1px 6px; exact numbers
 live in the tooltips). At ≥ 80% of the context window the context label flips a
 `[warning="true"]` dynamic property → `#ffb86c` (repolish only on flip, §13). The whole
 strip stays hidden until the plugin's first `assistant.status` notification (§10 — no dead
@@ -417,7 +431,7 @@ Cancel / Apply`. Apply applies without closing. New settings pages follow this s
 groups use titled separators, never caps labels. Lists cap their height (~5 rows) and show a
 centered `#emptyListHint` when empty; destructive/secondary buttons disable without a valid
 selection. A page that edits a list of things ("AI actions") puts the list left and a scrolling
-form right. Its form is one grid: label, value, and where the value comes from (muted text, or a
+form right. Its form is one grid: label, value, and where the value comes from (hint text, or a
 cyan "Reset" link if it was changed). Problems stand in red below their field.
 
 "AI memory" has the same two parts under a row of mode selectors. Its buttons stay below the
@@ -434,10 +448,10 @@ share the popup chrome, `padding: 4px 8px`. The code tooltip adds 12px Markdown 
 the editor font; problems come first, above a rule.
 
 ### 8.13 Suggested changes (diff panel)
-A panel island in the bottom dock area, solo `DockTitleBar` with a 12px `#6272a4` summary
+A panel island in the bottom dock area, solo `DockTitleBar` with a 12px `#b4b4b4` summary
 ("4 changes in 3 files") and the hide chevron. Visible only while something is undecided; it
 never takes the focus. Left: the file list (200px, §8.8 rows), hidden for a single file.
-Right: path (13px/600, elide-middle) · `+4 −6 by plugin` (12px muted) · Reject (neutral) ·
+Right: path (13px/600, elide-middle) · `+4 −6 by plugin` (12px hint gray) · Reject (neutral) ·
 Accept (accent). **Update** takes the place of Accept on a conflict. Notes go on one line
 below, `[warning="true"]` → `#ffb86c`.
 
@@ -449,7 +463,7 @@ are painted.
 
 ### 8.14 References
 A panel island in the bottom dock area, solo `DockTitleBar` with the searched name as title
-("References to “area”"), a 12px `#6272a4` summary ("3 places in 2 files") and the hide
+("References to “area”"), a 12px `#b4b4b4` summary ("3 places in 2 files") and the hide
 chevron. The tree is the one of the Search panel (`#searchResults`), with file icons. It opens
 only when the user asks for it and then takes the focus, so that the arrow keys and Enter work.
 Its View menu entry is disabled until there is something to show.
@@ -478,11 +492,11 @@ descendant labels (Qt can't do ancestor-`:hover` descendant selectors anyway, §
 ## 10. Empty, loading & error states
 
 - **Empty state pattern** (JetBrains): centered block — 32px muted icon (`#6272a4`) · title
-  13px/600 `#9a9db2` · one body line 12px `#6272a4` · **exactly one** action (link-styled or
+  13px/600 `#9a9db2` · one body line 12px `#b4b4b4` · **exactly one** action (link-styled or
   a chip). Say things once: never repeat the message in a placeholder, a title, *and* a combo.
 - **Hide what has no action**: if a panel's controls can't do anything in the empty state
   (assistant input with no plugin), hide them — don't show disabled husks.
-- **Empty lists** get a centered `#545771` placeholder ("No additional paths").
+- **Empty lists** get a centered `#b4b4b4` placeholder ("No additional paths").
 - **Loading/streaming**: animated `·/··/···` in `PlaceholderText` color, or a quiet progress
   affordance in the header — never a modal, never a frozen blank.
 - **Inline errors**: dynamic-property styling on the offending control (`[invalid]` red

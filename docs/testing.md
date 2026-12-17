@@ -64,6 +64,7 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 | `tst_actions` | `tests/tst_actions.cpp` | [AI actions](features/ai-actions.md): layers, reset, checks, preview, export and import |
 | `tst_actionsui` | `tests/tst_actionsui.cpp` | [AI actions](features/ai-actions.md) in the window: entries of the context menu and the command palette, settings page, import dialog |
 | `tst_dialogbuttons` | `tests/tst_dialogbuttons.cpp` | [Dialogs](features/dialogs.md): English standard buttons on a simulated German desktop, and the questions for unsaved changes, files changed on disk, deleting a file and replacing a plugin |
+| `tst_hinttext` | `tests/tst_hinttext.cpp` | [Hint text](../DESIGN.md#33-text-tiers) with the real stylesheet: one gray, its contrast on dialog and panel, and no label in the color of code comments |
 | `tst_contextbuilder` | `tests/tst_contextbuilder.cpp` | The [context of a run](features/ai-actions.md#context-within-a-budget): budget, what is left out first, local checks, and what is left without a server or a grammar |
 | `tst_aipackage` | `tests/tst_aipackage.cpp` | The [package](features/ai-actions.md#package) for assistant plugins: contents, limits, rights, and its way through two transports |
 | `tst_refactorflow` | `tests/tst_refactorflow.cpp` | ["Refactor with AI"](features/ai-actions.md#refactor-with-ai) from end to end in the main window: accept, reject, stop, errors, notes, and the editor without an assistant |

@@ -51,7 +51,7 @@ public:
         if (!shortcut.isEmpty()) {
             const int sw = opt.fontMetrics.horizontalAdvance(shortcut);
             const QRect scRect(text.right() - sw, text.top(), sw, text.height());
-            painter->setPen(QColor(selected ? 0x6272a4 : 0x545771));
+            painter->setPen(QColor(selected ? 0xb4b4b4 : 0x545771));
             painter->drawText(scRect, Qt::AlignRight | Qt::AlignVCenter, shortcut);
             nameRect.setRight(scRect.left() - 12);
         }
