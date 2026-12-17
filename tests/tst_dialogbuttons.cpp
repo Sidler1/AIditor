@@ -123,6 +123,8 @@ private slots:
         QVERIFY(m_environment.isValid());
         qputenv("XDG_CONFIG_HOME", QFile::encodeName(m_environment.path()));
         qputenv("XDG_DATA_HOME", QFile::encodeName(m_environment.path()));
+        // Deleted files go to a trash in it, on the same file system as the project.
+        qputenv("HOME", QFile::encodeName(m_environment.path()));
         QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, m_environment.path());
         QCoreApplication::setOrganizationName(QStringLiteral("AIditorTest"));
         QCoreApplication::setApplicationName(QStringLiteral("tst_dialogbuttons"));
@@ -279,7 +281,7 @@ private slots:
                 QVERIFY(menu);
                 withDialog<QMessageBox>(&dock, [&](QMessageBox *box) {
                     asked = true;
-                    QCOMPARE(buttonTexts(box), QStringList({"Cancel", "Delete"}));
+                    QCOMPARE(buttonTexts(box), QStringList({"Cancel", "Move to Trash"}));
                     answer(box);
                 });
                 QAction *entry = menu->actions().constLast();
@@ -293,8 +295,9 @@ private slots:
         };
         remove([](QMessageBox *box) { QTest::keyClick(box, Qt::Key_Return); });
         QVERIFY(QFile::exists(path));
-        remove([](QMessageBox *box) { clickButton(box, "Delete"); });
+        remove([](QMessageBox *box) { clickButton(box, "Move to Trash"); });
         QVERIFY(!QFile::exists(path));
+        QCOMPARE(readFile(m_environment.path() + "/Trash/files/notes.txt"), "old\n");
     }
 
     // Also shows that a file dialog drawn by Qt keeps its own "Choose".
