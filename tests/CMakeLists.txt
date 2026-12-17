@@ -34,6 +34,9 @@ target_compile_definitions(bench_assistant PRIVATE
     AIDITOR_THEME="${CMAKE_CURRENT_SOURCE_DIR}/../resources/theme/dark.qss")
 aiditor_test(tst_treesitter)
 aiditor_test(tst_editorsyntax)
+aiditor_test(tst_editorgutter)
+target_compile_definitions(tst_editorgutter PRIVATE
+    AIDITOR_THEME="${CMAKE_CURRENT_SOURCE_DIR}/../resources/theme/dark.qss")
 aiditor_test(tst_codemarks)
 aiditor_test(tst_actions)
 aiditor_test(tst_memory)
@@ -54,6 +57,9 @@ aiditor_test(tst_dialogbuttons)
 aiditor_test(tst_hinttext)
 target_compile_definitions(tst_hinttext PRIVATE
     AIDITOR_PLUGINS="${CMAKE_CURRENT_SOURCE_DIR}/../plugins"
+    AIDITOR_THEME="${CMAKE_CURRENT_SOURCE_DIR}/../resources/theme/dark.qss")
+aiditor_test(tst_docktitlebar)
+target_compile_definitions(tst_docktitlebar PRIVATE
     AIDITOR_THEME="${CMAKE_CURRENT_SOURCE_DIR}/../resources/theme/dark.qss")
 aiditor_test(tst_actionsui)
 target_compile_definitions(tst_actionsui PRIVATE
