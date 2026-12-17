@@ -2,7 +2,22 @@
 
 The Search panel (Ctrl+Shift+F) finds a text in all files of the opened folder. `SearchWorker` in
 `src/app/FindInFilesDock.cpp` reads the files on its own thread, so the window never waits. It skips
-binary files, files over 2 MB and links, and stops after 5000 matches.
+binary files, files over 2 MB and links, and stops after 5000 hits.
+
+## Results
+
+Every hit counts, also several on one line. Each line with hits is one row, with each hit in bold
+on a highlight. The file row and the summary count hits: `1 result in 1 file`,
+`2 results in 1 file`, `No results`.
+
+Opening a row opens the file and selects the first hit of the line. If the file cannot be opened,
+for example because it was deleted since the search, the status bar says so and no cursor moves.
+
+## Unsaved changes
+
+A file with unsaved changes in a tab is searched in the tab's text, not on disk: a word you just
+typed is found, and a hit that is only on disk is not. The panel copies these texts once when a
+search starts, so typing in the editor costs nothing. Untitled tabs are not searched.
 
 ## Order
 
@@ -24,7 +39,7 @@ hand-edited settings file. Names must match exactly, including upper and lower c
 folder itself is never left out.
 
 When folders were left out, the summary under the query names them, for example
-`1 results in 1 files (excluded: build, node_modules)`. Check **Include excluded folders** in the
+`1 result in 1 file (excluded: build, node_modules)`. Check **Include excluded folders** in the
 panel to search them as well. `.git` stays out.
 
 [Go to file](command-palette.md#files) (Ctrl+P) leaves out the same folders.

@@ -3,6 +3,7 @@
 #include "DockTitleBar.h"
 #include "ProjectFileIndex.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QDir>
 #include <QFile>
@@ -12,8 +13,11 @@
 #include <QIcon>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPainter>
+#include <QPoint>
 #include <QSet>
 #include <QStringConverter>
+#include <QStyledItemDelegate>
 #include <QThread>
 #include <QTimer>
 #include <QToolButton>
@@ -25,6 +29,67 @@
 namespace {
 constexpr int kMaxMatches = 5000;       // cap so a huge tree can't flood the UI
 constexpr qint64 kMaxFileBytes = 2 << 20; // skip files over 2 MB
+
+// Paints a result row with its hits in bold on a light highlight. Rows
+// without marks (the file rows) paint as usual.
+class HitDelegate : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option,
+               const QModelIndex &index) const override
+    {
+        const QVariantList marks = index.data(FindInFilesDock::MarksRole).toList();
+        if (marks.isEmpty()) {
+            QStyledItemDelegate::paint(painter, option, index);
+            return;
+        }
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
+        const QString text = opt.text;
+        opt.text.clear();
+        const QWidget *widget = opt.widget;
+        QStyle *style = widget ? widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, widget);
+
+        QRect rect = style->subElementRect(QStyle::SE_ItemViewItemText, &opt, widget);
+        const int margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, widget) + 1;
+        rect.adjust(margin, 0, -margin, 0);
+        const bool selected = opt.state & QStyle::State_Selected;
+        const QColor color = opt.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
+        QColor mark = opt.palette.color(QPalette::Highlight);
+        mark.setAlpha(110);
+        QFont bold = opt.font;
+        bold.setBold(true);
+
+        painter->save();
+        painter->setClipRect(rect);
+        painter->setPen(color);
+        int x = rect.left();
+        const auto draw = [&](int from, int to, const QFont &font, bool hit) {
+            if (to <= from || x > rect.right())
+                return;
+            const QString part = text.mid(from, to - from);
+            const int width = QFontMetrics(font).horizontalAdvance(part);
+            if (hit && !selected)
+                painter->fillRect(QRect(x, rect.top() + 2, width, rect.height() - 4), mark);
+            painter->setFont(font);
+            painter->drawText(QRect(x, rect.top(), width + 1, rect.height()),
+                              Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, part);
+            x += width;
+        };
+        int done = 0;
+        for (const QVariant &entry : marks) {
+            const QPoint hit = entry.toPoint(); // x: start, y: length
+            draw(done, hit.x(), opt.font, false);
+            draw(hit.x(), hit.x() + hit.y(), bold, true);
+            done = hit.x() + hit.y();
+        }
+        draw(done, int(text.size()), opt.font, false);
+        painter->restore();
+    }
+};
 } // namespace
 
 void SearchWorker::cancel()
@@ -33,7 +98,8 @@ void SearchWorker::cancel()
 }
 
 void SearchWorker::search(const QString &root, const QString &query, bool caseSensitive,
-                          quint64 generation, const QStringList &excludedFolders)
+                          quint64 generation, const QStringList &excludedFolders,
+                          const QHash<QString, QString> &unsaved)
 {
     m_current.storeRelaxed(generation);
     const Qt::CaseSensitivity cs = caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
@@ -77,29 +143,43 @@ void SearchWorker::search(const QString &root, const QString &query, bool caseSe
         }
         const QString path = entry.filePath();
 
-        QFile file(path);
-        if (!file.open(QIODevice::ReadOnly) || file.size() > kMaxFileBytes)
-            continue;
-        const QByteArray bytes = file.readAll();
-        if (bytes.contains('\0'))
-            continue; // binary
+        QString text;
+        const auto edited = unsaved.isEmpty() ? unsaved.cend()
+                                              : unsaved.constFind(entry.absoluteFilePath());
+        if (edited != unsaved.cend()) {
+            text = *edited; // the text of a modified tab, not the one on disk
+        } else {
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly) || file.size() > kMaxFileBytes)
+                continue;
+            const QByteArray bytes = file.readAll();
+            if (bytes.contains('\0'))
+                continue; // binary
 
-        QStringDecoder decoder(QStringConverter::Utf8, QStringConverter::Flag::Stateless);
-        const QString text = decoder.decode(bytes);
-        if (decoder.hasError())
-            continue;
+            QStringDecoder decoder(QStringConverter::Utf8, QStringConverter::Flag::Stateless);
+            text = decoder.decode(bytes);
+            if (decoder.hasError())
+                continue;
+        }
 
         QList<FileMatch> matches;
         const QList<QStringView> lines = QStringView(text).split(QLatin1Char('\n'));
-        for (int i = 0; i < lines.size(); ++i) {
-            const int col = lines.at(i).indexOf(query, 0, cs);
-            if (col < 0)
-                continue;
-            matches.append({i + 1, col + 1, lines.at(i).trimmed().toString()});
-            if (++matchCount >= kMaxMatches) {
-                truncated = true;
-                break;
+        for (int i = 0; i < lines.size() && !truncated; ++i) {
+            const QStringView line = lines.at(i);
+            QList<int> hits;
+            for (qsizetype col = line.indexOf(query, 0, cs); col >= 0;
+                 col = line.indexOf(query, col + query.size(), cs)) {
+                hits.append(int(col) + 1);
+                if (++matchCount >= kMaxMatches) {
+                    truncated = true;
+                    break;
+                }
             }
+            if (hits.isEmpty())
+                continue;
+            const QStringView shown = line.trimmed();
+            const int indent = shown.isEmpty() ? 0 : int(shown.data() - line.data());
+            matches.append({i + 1, hits.first(), shown.toString(), hits, int(query.size()), indent});
         }
         if (!matches.isEmpty()) {
             ++fileCount;
@@ -162,6 +242,7 @@ FindInFilesDock::FindInFilesDock(QWidget *parent)
     m_results->setHeaderHidden(true);
     m_results->setObjectName(QStringLiteral("searchResults"));
     m_results->setUniformRowHeights(true);
+    m_results->setItemDelegate(new HitDelegate(m_results));
 
     auto *queryRow = new QHBoxLayout;
     queryRow->setContentsMargins(8, 8, 8, 0);
@@ -216,11 +297,10 @@ FindInFilesDock::FindInFilesDock(QWidget *parent)
     });
 
     connect(m_results, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem *item) {
-        if (!item || item->data(0, Qt::UserRole).toString().isEmpty())
+        if (!item || item->data(0, PathRole).toString().isEmpty())
             return;
-        emit openLocation(item->data(0, Qt::UserRole).toString(),
-                          item->data(0, Qt::UserRole + 1).toInt(),
-                          item->data(0, Qt::UserRole + 2).toInt());
+        emit openLocation(item->data(0, PathRole).toString(), item->data(0, LineRole).toInt(),
+                          item->data(0, ColumnRole).toInt(), item->data(0, LengthRole).toInt());
     });
 }
 
@@ -260,11 +340,18 @@ void FindInFilesDock::startSearch()
     }
     m_summary->setText(tr("Searching…"));
     ++m_generation;
-    QMetaObject::invokeMethod(m_worker, "search", Qt::QueuedConnection, Q_ARG(QString, m_root),
-                              Q_ARG(QString, query), Q_ARG(bool, m_caseButton->isChecked()),
-                              Q_ARG(quint64, m_generation),
-                              Q_ARG(QStringList,
-                                    m_includeExcluded->isChecked() ? QStringList() : excluded));
+    // A copy of the unsaved texts, taken once per search; the worker owns it.
+    const QHash<QString, QString> unsaved = m_unsavedTexts ? m_unsavedTexts()
+                                                           : QHash<QString, QString>();
+    const QString root = m_root;
+    const bool caseSensitive = m_caseButton->isChecked();
+    const quint64 generation = m_generation;
+    const QStringList left = m_includeExcluded->isChecked() ? QStringList() : excluded;
+    SearchWorker *worker = m_worker;
+    QMetaObject::invokeMethod(
+        worker,
+        [=] { worker->search(root, query, caseSensitive, generation, left, unsaved); },
+        Qt::QueuedConnection);
 }
 
 void FindInFilesDock::onFileMatched(quint64 generation, const QString &path,
@@ -272,17 +359,32 @@ void FindInFilesDock::onFileMatched(quint64 generation, const QString &path,
 {
     if (generation != m_generation)
         return; // a stale search's results
+    int hits = 0;
+    for (const FileMatch &m : matches)
+        hits += int(m.hits.size());
     auto *fileItem = new QTreeWidgetItem(m_results);
     fileItem->setText(0, QStringLiteral("%1  (%2)")
                              .arg(QDir(m_root).relativeFilePath(path))
-                             .arg(matches.size()));
+                             .arg(hits));
     fileItem->setExpanded(true);
     for (const FileMatch &m : matches) {
         auto *line = new QTreeWidgetItem(fileItem);
-        line->setText(0, QStringLiteral("%1: %2").arg(m.line).arg(m.text));
-        line->setData(0, Qt::UserRole, path);
-        line->setData(0, Qt::UserRole + 1, m.line);
-        line->setData(0, Qt::UserRole + 2, m.column);
+        const QString prefix = QStringLiteral("%1: ").arg(m.line);
+        line->setText(0, prefix + m.text);
+        line->setData(0, PathRole, path);
+        line->setData(0, LineRole, m.line);
+        line->setData(0, ColumnRole, m.column);
+        line->setData(0, LengthRole, m.length);
+        // Each hit as (start, length) in the row text; parts trimmed away are cut off.
+        QVariantList marks;
+        for (int column : m.hits) {
+            const int start = column - 1 - m.indent;
+            const int from = qMax(0, start);
+            const int to = qMin(start + m.length, int(m.text.size()));
+            if (to > from)
+                marks.append(QPoint(int(prefix.size()) + from, to - from));
+        }
+        line->setData(0, MarksRole, marks);
     }
 }
 
@@ -291,9 +393,10 @@ void FindInFilesDock::onFinished(quint64 generation, int fileCount, int matchCou
 {
     if (generation != m_generation)
         return;
-    QString text = matchCount == 0
-                       ? tr("No results")
-                       : tr("%1 results in %2 files").arg(matchCount).arg(fileCount);
+    const QString results =
+        matchCount == 1 ? tr("1 result") : tr("%1 results").arg(matchCount);
+    const QString files = fileCount == 1 ? tr("1 file") : tr("%1 files").arg(fileCount);
+    QString text = matchCount == 0 ? tr("No results") : tr("%1 in %2").arg(results, files);
     if (truncated)
         text += tr(" (showing first %1)").arg(matchCount);
     if (!excluded.isEmpty())
