@@ -30,6 +30,17 @@ already, AIditor asks before it replaces it.
   the installed folder itself therefore changes nothing.
 - This works on Unix only.
 
+### Where AIditor looks
+
+AIditor reads plugins from these folders. The first one with a given id wins.
+
+1. The install folder, `~/.config/AIditor/plugins`
+2. `plugins` next to the `AIditor` program, and `../plugins` from there
+3. The folders in `AIDITOR_PLUGIN_PATH`, separated by `:`
+
+The current folder is not searched, so a project opened from a terminal cannot bring a plugin
+of its own.
+
 ## Methods
 
 Requests from the plugin to the host:

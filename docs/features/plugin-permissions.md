@@ -127,6 +127,19 @@ the check does not apply to it. The check also does not apply to the folders tha
   An approval from before this entry counts as given with a sandbox.
 - An answer given without `bwrap` stays valid when `bwrap` is back. The plugin then
   starts in the sandbox.
+- An answer counts only for the plugin's folder and the code in it.
+  `plugins/<id>/approvedFolder` stores the folder (without links) and
+  `plugins/<id>/approvedFingerprint` a SHA-256 over all its files (`src/core/Fingerprint.h`).
+  Both are checked at every start. If the folder or a file differs, also `plugin.json`, the
+  dialog appears again and says why: *The code of this plugin has changed* or *The plugin was
+  found in another folder*. `__pycache__`, `*.pyc` and `.pytest_cache` do not count, so a
+  normal run of a Python plugin does not ask.
+- If a link in the folder leads out of it, the code cannot be checked and the dialog appears
+  at every start.
+- An answer from before the folder was stored asks once more, then it is stored with both.
+- A plugin without rights asks nothing in a sandbox, so its code is not checked there.
+- Reading the files takes about 0.1 ms for `codeclaude` and about 2 ms for 140 files
+  (1.4 MB), so it runs when the plugin starts.
 - A running plugin keeps the rights it was started with. Changing its manifest
   has no effect until the next start, which asks.
 - A host method without its right gets the JSON-RPC error `-32001`.

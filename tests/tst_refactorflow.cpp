@@ -190,17 +190,9 @@ void TstRefactorFlow::init()
     QSettings settings;
     settings.clear();
     settings.setValue("lsp/cpp/enabled", false); // start no real server
-    const QStringList approved{"assistant.context",
-                               "assistant.edit",
-                               "assistant.memory",
-                               "workspace:read",
-                               "path:~/.claude",
-                               "path:~/.claude.json",
-                               "path:~/.local/bin:ro",
-                               "path:~/.local/share/claude:ro",
-                               "network:api.anthropic.com:443"};
-    for (const QString &id : {kPlain, kClaude})
-        settings.setValue(QStringLiteral("plugins/%1/approvedPermissions").arg(id), approved);
+    for (const char *manifest : {AIDITOR_FIXTURES "/plaintransport/plugin.json",
+                                 AIDITOR_PLUGINS "/codeclaude/plugin.json"})
+        PluginHost::storeApproval(PluginManifest::fromFile(QString::fromUtf8(manifest)), true);
 
     m_dir = std::make_unique<QTemporaryDir>();
     QVERIFY(m_dir->isValid());
