@@ -208,6 +208,7 @@ private:
     QStackedWidget *m_centralStack = nullptr;
     WelcomeWidget *m_welcome = nullptr;
     FindBar *m_findBar = nullptr;
+    QPointer<EditorWidget> m_searchEditor; // the editor the search was last given to
     QToolButton *m_cursorButton;
     QLabel *m_readOnlyLabel = nullptr;
     QLabel *m_branchLabel = nullptr;

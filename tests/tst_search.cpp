@@ -1,7 +1,13 @@
 // Regression tests for EditorWidget find/replace semantics: match counting,
 // forward/backward navigation with wrap-around, replace-all, case sensitivity.
+// Also the find bar of the window across two editor groups.
 #include <QtTest>
 
+#include <QLineEdit>
+#include <QSettings>
+
+#include "app/FindBar.h"
+#include "app/MainWindow.h"
 #include "editor/EditorWidget.h"
 
 class TstSearch : public QObject
@@ -9,6 +15,7 @@ class TstSearch : public QObject
     Q_OBJECT
 
 private slots:
+    void initTestCase();
     void matchCount();
     void navigationWraps();
     void replaceAllCounts();
@@ -24,7 +31,22 @@ private slots:
     void replaceAllIsOneUndoStep();
     void replaceCurrentLookbehind();
     void replaceCurrentLookbehindBackrefs();
+    void closingFindBarClearsAllGroups();
+
+private:
+    QTemporaryDir m_environment;
 };
+
+void TstSearch::initTestCase()
+{
+    // The window test must neither read nor change the settings of the user.
+    QVERIFY(m_environment.isValid());
+    qputenv("XDG_CONFIG_HOME", QFile::encodeName(m_environment.path()));
+    qputenv("XDG_DATA_HOME", QFile::encodeName(m_environment.path()));
+    QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, m_environment.path());
+    QCoreApplication::setOrganizationName(QStringLiteral("AIditorTest"));
+    QCoreApplication::setApplicationName(QStringLiteral("tst_search"));
+}
 
 void TstSearch::matchCount()
 {
@@ -227,6 +249,110 @@ void TstSearch::replaceCurrentLookbehindBackrefs()
     QVERIFY(ed.findNextMatch(false));
     ed.replaceCurrent(QStringLiteral("\\2-\\1"));
     QCOMPARE(ed.exactText(), QStringLiteral("xoo-f yfoo"));
+}
+
+namespace {
+
+QAction *windowAction(const MainWindow &window, const QString &text)
+{
+    for (QAction *action : window.findChildren<QAction *>()) {
+        if (action->text() == text)
+            return action;
+    }
+    return nullptr;
+}
+
+// Search marks are the extra selections that select text (the current-line
+// highlight selects none, and these files have no brackets).
+int searchMarks(const EditorWidget *editor)
+{
+    int marks = 0;
+    for (const QTextEdit::ExtraSelection &selection : editor->extraSelections()) {
+        if (selection.cursor.hasSelection())
+            ++marks;
+    }
+    return marks;
+}
+
+} // namespace
+
+void TstSearch::closingFindBarClearsAllGroups()
+{
+    QSettings().clear();
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString leftPath = dir.filePath(QStringLiteral("left.txt"));
+    const QString rightPath = dir.filePath(QStringLiteral("right.txt"));
+    for (const QString &path : {leftPath, rightPath}) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("foo bar foo\n");
+    }
+
+    MainWindow window;
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.openFile(leftPath);
+    window.openFile(rightPath);
+    QAction *split = windowAction(window, QStringLiteral("Split editor &right"));
+    QVERIFY(split);
+    split->trigger(); // right.txt moves to a second group, which is active
+    EditorWidget *left = nullptr;
+    EditorWidget *right = nullptr;
+    for (EditorWidget *editor : window.findChildren<EditorWidget *>()) {
+        if (QFileInfo(editor->filePath()).fileName() == QStringLiteral("left.txt"))
+            left = editor;
+        else if (QFileInfo(editor->filePath()).fileName() == QStringLiteral("right.txt"))
+            right = editor;
+    }
+    QVERIFY(left && right);
+    QVERIFY(left->isVisible() && right->isVisible());
+
+    // Search in the right group.
+    QAction *find = windowAction(window, QStringLiteral("&Find…"));
+    QVERIFY(find);
+    find->trigger();
+    auto *bar = window.findChild<FindBar *>();
+    QVERIFY(bar && bar->isVisible());
+    QLineEdit *field = nullptr;
+    for (QLineEdit *edit : bar->findChildren<QLineEdit *>()) {
+        if (edit->placeholderText() == QStringLiteral("Find"))
+            field = edit;
+    }
+    QVERIFY(field);
+    field->setText(QStringLiteral("foo"));
+    QVERIFY(right->property("searchActive").toBool());
+    QCOMPARE(searchMarks(right), 2);
+    QCOMPARE(searchMarks(left), 0);
+
+    // Change to the left group: only the bar's group shows matches.
+    window.openFile(leftPath);
+    QCOMPARE(bar->parentWidget(), left->parentWidget()->parentWidget());
+    QVERIFY(left->property("searchActive").toBool());
+    QCOMPARE(searchMarks(left), 2);
+    QVERIFY(!right->property("searchActive").toBool());
+    QCOMPARE(searchMarks(right), 0);
+
+    // Close the bar: no editor keeps marks or the property.
+    QTest::keyClick(field, Qt::Key_Escape);
+    QVERIFY(!bar->isVisible());
+    for (EditorWidget *editor : {left, right}) {
+        QVERIFY(!editor->property("searchActive").toBool());
+        QCOMPARE(searchMarks(editor), 0);
+    }
+
+    // F3 still finds the remembered term in the current editor.
+    QAction *findNext = windowAction(window, QStringLiteral("Find &next"));
+    QVERIFY(findNext);
+    QTextCursor cursor = left->textCursor();
+    cursor.setPosition(0);
+    left->setTextCursor(cursor);
+    findNext->trigger();
+    QVERIFY(left->property("searchActive").toBool());
+    QCOMPARE(left->textCursor().selectedText(), QStringLiteral("foo"));
+    QCOMPARE(left->textCursor().selectionStart(), 0);
+    QVERIFY(!right->property("searchActive").toBool());
 }
 
 QTEST_MAIN(TstSearch)
