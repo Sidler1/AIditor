@@ -911,6 +911,8 @@ void MainWindow::createStatusBar()
 
     statusBar()->setSizeGripEnabled(false);
     statusBar()->addWidget(m_pathLabel);
+    connect(statusBar(), &QStatusBar::messageChanged, this,
+            &MainWindow::updatePathLabelVisibility);
     statusBar()->addPermanentWidget(m_branchLabel);
     statusBar()->addPermanentWidget(m_readOnlyLabel);
     statusBar()->addPermanentWidget(m_cursorButton);
@@ -2141,19 +2143,27 @@ void MainWindow::updatePathLabel()
 {
     const auto *editor = currentEditor();
     const QString path = editor ? editor->filePath() : QString();
-    m_pathLabel->setVisible(!path.isEmpty());
     if (path.isEmpty()) {
         m_pathLabel->clear();
         m_pathLabel->setToolTip(QString());
-        return;
+    } else {
+        QString shown = path;
+        if (!m_projectRoot.isEmpty() && path.startsWith(m_projectRoot + QLatin1Char('/')))
+            shown = QDir(m_projectRoot).relativeFilePath(path);
+        // QLabel doesn't elide; do it here so a deep path can't push the
+        // permanent status items off the right edge.
+        m_pathLabel->setText(m_pathLabel->fontMetrics().elidedText(shown, Qt::ElideMiddle, 420));
+        m_pathLabel->setToolTip(path);
     }
-    QString shown = path;
-    if (!m_projectRoot.isEmpty() && path.startsWith(m_projectRoot + QLatin1Char('/')))
-        shown = QDir(m_projectRoot).relativeFilePath(path);
-    // QLabel doesn't elide; do it here so a deep path can't push the
-    // permanent status items off the right edge.
-    m_pathLabel->setText(m_pathLabel->fontMetrics().elidedText(shown, Qt::ElideMiddle, 420));
-    m_pathLabel->setToolTip(path);
+    updatePathLabelVisibility();
+}
+
+void MainWindow::updatePathLabelVisibility()
+{
+    // The path and status messages share the left of the status bar: the path
+    // gives way to a message and comes back when it ends.
+    m_pathLabel->setVisible(!m_pathLabel->text().isEmpty()
+                            && statusBar()->currentMessage().isEmpty());
 }
 
 void MainWindow::updateLanguageBox()

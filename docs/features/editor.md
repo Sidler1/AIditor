@@ -34,3 +34,10 @@ checked; a width the menu does not offer, such as a tab width of 3, checks none.
 that file only, wins over the setting, the style of the file and the Makefile rule, and lasts while
 its tab is open. It changes how new indents are typed, not the text that is already there, and it does
 not mark the file as changed.
+
+## Path in the status bar
+
+The left of the status bar shows the path of the current file, relative to the open folder if it lies
+in it, with its full path as tooltip. A status message, such as "… was changed on disk — reloaded",
+takes that place: while it shows, the path stays hidden, also when you switch tabs. When the message
+ends, the path of the current tab comes back. With no file open (the welcome page) there is no path.
