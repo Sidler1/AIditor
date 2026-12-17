@@ -37,21 +37,23 @@ AIDITOR_REQUIRE_SANDBOX=1 QT_QPA_PLATFORM=offscreen ctest --test-dir build --out
 
 ### Sandbox in CI
 
-Two cases start a plugin in a real sandbox: `realSandboxHidesMemoryAndSettings` in `tst_memorymodes`
-and `realSandboxReachesOnlyListedHosts` in `tst_pluginsandbox`. CI does not pass without a sandbox:
+Four cases use a real sandbox. `realSandboxHidesMemoryAndSettings` in `tst_memorymodes` and
+`realSandboxReachesOnlyListedHosts` in `tst_pluginsandbox` start a plugin in it,
+`realSandboxKeepsFiltersIn` and `realSandboxFollowsGitFile` in `tst_gitstatus` start git. CI does not
+pass without a sandbox:
 
 1. If Ubuntu restricts user namespaces, the workflow turns `kernel.apparmor_restrict_unprivileged_userns`
    off. This affects only the runner.
 2. A step of its own runs `bwrap --unshare-all --ro-bind / / true`. If that fails, the job ends
    with an error before it builds.
-3. `AIDITOR_REQUIRE_SANDBOX=1` is set for `ctest`. With this variable (any value but an empty one) the two
+3. `AIDITOR_REQUIRE_SANDBOX=1` is set for `ctest`. With this variable (any value but an empty one) the four
    cases fail with the reason if `bwrap` is missing or may not create a sandbox. Without it they are
    [skipped](#skipped-cases). The check is `NEEDS_REAL_SANDBOX()` in `tests/RealSandbox.h`.
-4. After the tests, a step prints the result lines of the two cases, because `ctest` does not show
+4. After the tests, a step prints the result lines of the four cases, because `ctest` does not show
    them for a test that passed.
 
-The variable does not change skips for another reason, such as no Python 3 or no Unix sockets. Step 4 shows
-`SKIP` if Unix sockets are missing.
+The variable does not change skips for another reason, such as no Python 3, no `git` or no Unix sockets.
+Step 4 shows `SKIP` if `git` or Unix sockets are missing.
 
 ## Registered tests
 
@@ -66,7 +68,7 @@ The variable does not change skips for another reason, such as no Python 3 or no
 | `tst_findinfiles` | `tests/tst_findinfiles.cpp` | Search across project files |
 | `tst_settings` | `tests/tst_settings.cpp` | Saved keyboard shortcut overrides |
 | `tst_settingsjson` | `tests/tst_settingsjson.cpp` | The [JSON of the settings](features/dialogs.md#settings-as-json): what is refused and at which line and column, and that the dialog stays open and saves nothing until the text is valid |
-| `tst_gitstatus` | `tests/tst_gitstatus.cpp` | Git status: parsing of fixed `git status` output (names, renames, branch), and with a real git the colors and the branch of the Explorer, also for a subfolder or a link |
+| `tst_gitstatus` | `tests/tst_gitstatus.cpp` | [Git status](features/git-status.md): parsing of fixed `git status` output (names, renames, branch), with a real git the colors and the branch of the Explorer, also for a subfolder or a link, and the sandbox: its arguments, no git without it, and filters of a hostile project |
 | `tst_pathconfinement` | `tests/tst_pathconfinement.cpp` | Keeping plugin paths inside the project |
 | `tst_networkproxy` | `tests/tst_networkproxy.cpp` | The [proxy for host lists](features/plugin-permissions.md#network-proxy): listed and unlisted hosts, names that lead to local addresses, malformed requests, and the tunnel |
 | `tst_pluginsandbox` | `tests/tst_pluginsandbox.cpp` | The [way of a plugin to the network](features/plugin-permissions.md#from-the-plugin-to-the-proxy): arguments for `bwrap`, the relay `aiditor-netbridge`, and the proxy that starts and ends with a plugin. Also that [refused paths](features/plugin-permissions.md#refused-paths) from the manifest or the settings keep a plugin from starting, and which [project folder](features/plugins.md#starting-and-project-changes) a plugin gets at launch and after a change |
@@ -108,9 +110,11 @@ registered on Linux only. `tst_pluginhost`,
 Without `python3` in the `PATH`, `tst_aipackage` and `tst_assistantstream` skip what needs a plugin and
 the others skip everything. `tst_contextbuilder` skips its two cases with a language
 server if CMake found no Python 3.
-Without `git` in the `PATH`, `tst_gitstatus` only checks the parser.
-`realSandboxHidesMemoryAndSettings` in `tst_memorymodes` and `realSandboxReachesOnlyListedHosts` in
-`tst_pluginsandbox` are skipped where `bwrap` is missing or may
+Without `git` in the `PATH`, `tst_gitstatus` only checks the parser and that git does not run
+without a sandbox.
+`realSandboxHidesMemoryAndSettings` in `tst_memorymodes`, `realSandboxReachesOnlyListedHosts` in
+`tst_pluginsandbox`, and `realSandboxKeepsFiltersIn` and `realSandboxFollowsGitFile` in
+`tst_gitstatus` are skipped where `bwrap` is missing or may
 not create a sandbox, for example inside of another one. In CI they [fail instead](#sandbox-in-ci).
 
 A plugin with a network right needs a Unix socket for its proxy. Where these are not allowed, as in the
@@ -123,10 +127,10 @@ sandbox of some coding agents, these cases are skipped:
 | `tst_memorymodes` | `pageWarnsAboutCloudPlugins` |
 | `tst_refactorflow` | the three rows with `codeclaude` |
 
-To check the two cases with a real sandbox on your own machine:
+To check the four cases with a real sandbox on your own machine:
 
 ```sh
-AIDITOR_REQUIRE_SANDBOX=1 ctest --test-dir build -R 'tst_pluginsandbox|tst_memorymodes' -V
+AIDITOR_REQUIRE_SANDBOX=1 ctest --test-dir build -R 'tst_pluginsandbox|tst_memorymodes|tst_gitstatus' -V
 ```
 
 Without tree-sitter grammars, `tst_treesitter` only checks that the syntax layer
@@ -142,7 +146,9 @@ skipped if the C++ or the Python grammar is missing.
   three in a row stop the plugin. With a shorter time limit it checks that `stop()` returns at
   once and that a plugin that ignores SIGTERM is killed.
 - `tst_gitstatus` creates its repositories in a temporary folder and ignores the git settings of
-  the user.
+  the user. A script in place of `bwrap` notes its arguments and starts git without a sandbox. Only
+  the cases that start with `realSandbox` use the real one. The case with the filters first
+  runs git without a sandbox, to show that the filter of the test does run there.
 - `tst_lspclient` starts `tests/fixtures/fake_lsp_server.py`, a small language
   server that can also crash, stay silent or stop reading. It runs the server
   without `bwrap`. The sandbox test only checks the arguments for `bwrap`.
