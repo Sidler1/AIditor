@@ -4,6 +4,7 @@
 #include <QMainWindow>
 #include <QPointer>
 
+#include "CommandPalette.h"
 #include "NavigationHistory.h"
 #include "ai/PackageBuilder.h"
 #include "plugins/EditApproval.h"
@@ -24,7 +25,6 @@ class QToolBar;
 class QToolButton;
 class ActionCommands;
 class AssistantDock;
-class CommandPalette;
 class ContextBuilder;
 class DiffPreview;
 class EditorWidget;
@@ -59,7 +59,8 @@ public:
     {
         return m_pluginHost;
     }
-    // Every leaf command from the menu bar; public so --screenshot can fill
+    // Every leaf command from the menu bar but the recent paths and their
+    // "Clear list"; public so --screenshot can fill
     // the Settings dialog's Keyboard page the same way openSettings() does.
     QList<QAction *> menuCommands() const;
     // Re-applies the persisted editor font / tab width to all open editors.
@@ -127,7 +128,8 @@ private:
     QMenu *createViewMenu();
     void addZoomActions(QMenu *menu);
     void addSplitActions(QMenu *menu);
-    void createCommandPalette();
+    // "Go to file…" (Ctrl+P) into fileMenu, "Command palette…" (Ctrl+Shift+P) into viewMenu.
+    void createCommandPalette(QMenu *fileMenu, QMenu *viewMenu);
     void createPluginsMenu();
     void createToolBar(const QList<QMenu *> &menus); // menus: behind the hamburger button
     QPushButton *createSearchButton(QToolBar *toolbar);
@@ -155,7 +157,7 @@ private:
     void setProjectRoot(const QString &root);
     // Shows a place a language server has named, in its tab or a new one.
     void openLocation(const LspLocation &location);
-    void showCommandPalette();
+    void showCommandPalette(CommandPalette::Mode mode);
     // Back and forward between the places of jumps (definition, references,
     // problems, search hits, go to line).
     std::optional<NavigationPlace> currentPlace() const;

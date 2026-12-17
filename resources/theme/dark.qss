@@ -56,6 +56,12 @@ QPushButton#actionOrigin:disabled {
     color: #b4b4b4;
 }
 
+/* The same color where it is painted, not a label: the folder beside a file's
+ * name in the palette. */
+QListWidget#commandPaletteList {
+    qproperty-hintColor: #b4b4b4;
+}
+
 /* ---------- Menu bar & menus ---------- */
 
 QMenuBar {
