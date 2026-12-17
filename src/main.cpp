@@ -9,6 +9,7 @@
 #include <QTextStream>
 #include <QTimer>
 
+#include "app/DialogButtonLocalizer.h"
 #include "app/MainWindow.h"
 #include "app/SettingsDialog.h"
 #include "plugins/PluginHost.h"
@@ -88,6 +89,7 @@ int main(int argc, char *argv[])
     QApplication::setOrganizationName(QStringLiteral("AIditor"));
     QApplication::setApplicationVersion(QStringLiteral(AIDITOR_VERSION));
     applyDarkTheme(app);
+    new DialogButtonLocalizer(&app);
 
     QCommandLineParser parser;
     parser.addHelpOption();

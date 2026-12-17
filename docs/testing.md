@@ -63,6 +63,7 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 | `tst_structuredcontext` | `tests/tst_structuredcontext.cpp` | The [structured context](features/structured-context.md): all parts together, and what is left without a server or a grammar |
 | `tst_actions` | `tests/tst_actions.cpp` | [AI actions](features/ai-actions.md): layers, reset, checks, preview, export and import |
 | `tst_actionsui` | `tests/tst_actionsui.cpp` | [AI actions](features/ai-actions.md) in the window: entries of the context menu and the command palette, settings page, import dialog |
+| `tst_dialogbuttons` | `tests/tst_dialogbuttons.cpp` | [Dialogs](features/dialogs.md): English standard buttons on a simulated German desktop, and the questions for unsaved changes, files changed on disk, deleting a file and replacing a plugin |
 | `tst_contextbuilder` | `tests/tst_contextbuilder.cpp` | The [context of a run](features/ai-actions.md#context-within-a-budget): budget, what is left out first, local checks, and what is left without a server or a grammar |
 | `tst_aipackage` | `tests/tst_aipackage.cpp` | The [package](features/ai-actions.md#package) for assistant plugins: contents, limits, rights, and its way through two transports |
 | `tst_refactorflow` | `tests/tst_refactorflow.cpp` | ["Refactor with AI"](features/ai-actions.md#refactor-with-ai) from end to end in the main window: accept, reject, stop, errors, notes, and the editor without an assistant |
@@ -135,6 +136,8 @@ skipped if the C++ or the Python grammar is missing.
 - `tst_editapproval` uses a stand-in for the editor. `tst_diffpreview` uses the
   real main window and clicks the buttons of the panel. Neither starts a plugin.
   See [suggested changes](features/suggested-changes.md).
+- `tst_dialogbuttons` installs a translator that gives standard buttons German texts, as the
+  platform theme of a German desktop does. It does not use a real platform theme.
 - `tst_actionsui` uses the real main window and settings dialog, and starts
   `tests/fixtures/hostapi` as the assistant, without `bwrap`.
 - `tst_aipackage` runs the same cases with `tests/fixtures/plaintransport` and with
@@ -153,6 +156,9 @@ skipped if the C++ or the Python grammar is missing.
   `assistant.run` with error `cancelled`, that a run started before
   `assistant.newSession` does not affect the new conversation, and that pending
   host requests are locked. It never starts the `claude` CLI.
+
+**Open for QA:** the buttons have not been checked on a real German KDE desktop. With a file that has
+unsaved changes, closing its tab must show Save, Discard and Cancel, and the settings OK, Cancel and Apply.
 
 **What no test shows:** no test calls a live model, a real CLI of a vendor or the network. Whether an
 answer is good is not tested, see [what the eval cannot show](features/ai-eval.md#what-is-measured).

@@ -11,6 +11,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QSize>
 #include <QTreeView>
 #include <QVBoxLayout>
@@ -175,12 +176,14 @@ void FileTreeDock::deleteEntry(const QModelIndex &index)
     const QString path = m_model->filePath(index);
     const QString name = m_model->fileName(index);
     const bool isDir = m_model->isDir(index);
-    const auto choice = QMessageBox::warning(
-        this, tr("Delete"),
-        tr("Permanently delete \"%1\"%2?")
-            .arg(name, isDir ? tr(" and everything inside it") : QString()),
-        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
-    if (choice != QMessageBox::Yes)
+    QMessageBox box(QMessageBox::Warning, tr("Delete"),
+                    tr("Permanently delete \"%1\"%2?")
+                        .arg(name, isDir ? tr(" and everything inside it") : QString()),
+                    QMessageBox::Cancel, this);
+    const QPushButton *confirm = box.addButton(tr("Delete"), QMessageBox::AcceptRole);
+    box.setDefaultButton(QMessageBox::Cancel);
+    box.exec();
+    if (box.clickedButton() != confirm)
         return;
     const bool removed = isDir ? QDir(path).removeRecursively() : QFile::remove(path);
     if (!removed)

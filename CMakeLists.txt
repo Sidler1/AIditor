@@ -38,6 +38,8 @@ qt_add_library(aiditor_lib STATIC
     src/app/AssistantDock.h
     src/app/CommandPalette.cpp
     src/app/CommandPalette.h
+    src/app/DialogButtonLocalizer.cpp
+    src/app/DialogButtonLocalizer.h
     src/app/DockTitleBar.cpp
     src/app/DockTitleBar.h
     src/app/FileIconProvider.cpp
