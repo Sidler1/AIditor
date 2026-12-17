@@ -1,6 +1,7 @@
 // Tests for the way of a plugin to the network: the arguments for bwrap, the relay
 // aiditor-netbridge, and the proxy that a plugin process brings along. Only
 // realSandboxReachesOnlyListedHosts uses the real bwrap.
+#include "RealSandbox.h"
 #include "UnixSockets.h"
 #include "plugins/NetworkProxy.h"
 #include "plugins/PermissionDialog.h"
@@ -323,11 +324,7 @@ void TstPluginSandbox::failedProxyKeepsThePluginFromStarting()
 // Needs a system where bwrap may create a sandbox with a network of its own.
 void TstPluginSandbox::realSandboxReachesOnlyListedHosts()
 {
-    QProcess probe;
-    probe.start("bwrap", {"--unshare-all", "--ro-bind", "/", "/", "true"});
-    if (!probe.waitForFinished() || probe.exitStatus() != QProcess::NormalExit ||
-        probe.exitCode() != 0)
-        QSKIP("bubblewrap is missing or may not create a sandbox here");
+    NEEDS_REAL_SANDBOX();
     if (!mayCreateUnixSockets())
         QSKIP("Unix sockets are not allowed here");
 

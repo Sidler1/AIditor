@@ -22,6 +22,7 @@
 #include <functional>
 #include <memory>
 
+#include "RealSandbox.h"
 #include "UnixSockets.h"
 #include "ai/MemoryService.h"
 #include "app/MainWindow.h"
@@ -860,11 +861,7 @@ void TstMemoryModes::realSandboxHidesMemoryAndSettings()
     qputenv("PATH", m_realPath);
     const auto restorePath =
         qScopeGuard([this] { qputenv("PATH", QFile::encodeName(m_environment.filePath("bin"))); });
-    QProcess probe;
-    probe.start("bwrap", {"--ro-bind", "/", "/", "true"});
-    if (!probe.waitForFinished() || probe.exitStatus() != QProcess::NormalExit ||
-        probe.exitCode() != 0)
-        QSKIP("bubblewrap is missing or may not create a sandbox here");
+    NEEDS_REAL_SANDBOX();
 
     PluginSandbox::createAppFolders();
     const QString notes = m_environment.filePath("data/AIditor/memory/user.json");

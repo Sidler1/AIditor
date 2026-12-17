@@ -164,5 +164,5 @@ started.
 - Taking over the notes of a folder that was moved.
 
 `tst_memory` and `tst_memorymodes` test what is built, see [testing](../testing.md). The test
-with the real sandbox is skipped where `bwrap` may not create one. `ctest` then still says "Passed", see
-[skipped cases](../testing.md#skipped-cases).
+with the real sandbox is skipped where `bwrap` may not create one, and `ctest` then still says "Passed".
+CI [enforces it](../testing.md#sandbox-in-ci): there it fails instead.
