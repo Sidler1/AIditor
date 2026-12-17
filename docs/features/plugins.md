@@ -30,6 +30,17 @@ already, AIditor asks before it replaces it.
   the installed folder itself therefore changes nothing.
 - This works on Unix only.
 
+### Where AIditor looks
+
+AIditor reads plugins from these folders. The first one with a given id wins.
+
+1. The install folder, `~/.config/AIditor/plugins`
+2. `plugins` next to the `AIditor` program, and `../plugins` from there
+3. The folders in `AIDITOR_PLUGIN_PATH`, separated by `:`
+
+The current folder is not searched, so a project opened from a terminal cannot bring a plugin
+of its own.
+
 ## Methods
 
 Requests from the plugin to the host:
@@ -261,8 +272,9 @@ itself (`PathConfinement`, `AssistantTools`):
 ## Rights and approval
 
 - The user confirms all rights in `plugin.json` before the first start, and again
-  when a new version asks for more or the sandbox is missing. The network right can name single
-  hosts. A [proxy](plugin-permissions.md#network-proxy) enforces the list, but only with `bwrap`.
+  when a new version asks for more, the sandbox is missing, or the plugin's
+  [folder or code](plugin-permissions.md#folder-and-code) has changed. The network right can
+  name single hosts. A [proxy](plugin-permissions.md#network-proxy) enforces the list, but only with `bwrap`.
   See [Plugin rights](plugin-permissions.md).
 - `propose_edit` never writes. The change appears as a diff, and **Accept** puts
   it in the editor, unsaved. If the file has changed since, nothing is applied.

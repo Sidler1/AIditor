@@ -70,6 +70,8 @@ qt_add_library(aiditor_lib STATIC
     src/app/WelcomeWidget.h
     src/context/StructuredContext.cpp
     src/context/StructuredContext.h
+    src/core/Fingerprint.cpp
+    src/core/Fingerprint.h
     src/editor/CodeTooltip.cpp
     src/editor/CodeTooltip.h
     src/editor/CompletionPopup.cpp

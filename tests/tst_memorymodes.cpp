@@ -285,9 +285,7 @@ void TstMemoryModes::writePlugin(const QJsonObject &changes)
     for (auto it = changes.begin(); it != changes.end(); ++it)
         manifest.insert(it.key(), it.value());
     writeFile(pluginFolder() + "/plugin.json", QJsonDocument(manifest).toJson());
-    QSettings().setValue(
-        "plugins/relay/approvedPermissions",
-        QStringList{"assistant.context", "assistant.memory", "network:api.example.org:443"});
+    PluginHost::storeApproval(PluginManifest::fromFile(pluginFolder() + "/plugin.json"), true);
 }
 
 // A stand-in that starts the command without any sandbox and relay.
@@ -1296,8 +1294,8 @@ void TstMemoryModes::settingsSaveEditedNotes()
 
 void TstMemoryModes::dockLeadsToSuggestions()
 {
-    QSettings().setValue("plugins/plaintransport/approvedPermissions",
-                         QStringList{"assistant.context", "assistant.edit", "assistant.memory"});
+    PluginHost::storeApproval(
+        PluginManifest::fromFile(AIDITOR_FIXTURES "/plaintransport/plugin.json"), true);
     QVERIFY(MemoryModes::store("plaintransport", kProject, m_root, MemoryMode::Ask));
     writeFile(m_root + "/notes.txt", "text\n");
     MainWindow window;

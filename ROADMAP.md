@@ -139,10 +139,12 @@ fixes stop being one edit away from regressing. Spans versions; seed it now.
 - [ ] Plugin secrets: a host-mediated key store so AI plugins don't read raw tokens off
       disk (codeclaude relies on `~/.claude` being mounted) — needed before "easy to add
       OpenAI/Grok/OpenRouter plugins" means users pasting keys into plugin-readable files
+- [x] Ask again when a plugin's code changes, also under an unchanged manifest: an approval
+      counts only for the plugin's folder and a fingerprint of its files, a change asks
+      again with the reason, and the current folder is no longer searched for plugins
+      (`docs/features/plugin-permissions.md#folder-and-code`)
 - [ ] Plugin provenance & safe updates: record where a plugin came from, warn on author
-      change across updates, and re-prompt when a code update arrives under an unchanged
-      manifest (today `ensurePermissions` keys only on manifest content, so a malicious
-      code-only update re-runs with all prior grants silently)
+      change across updates
 - [ ] Plugin activity/audit log (per-plugin host-API calls, esp. `editor.read` + `network`)
       surfaced in the manager — the privacy-accountability counterpart to enforcement; cheap
       to add at the `handleRequest` dispatch point

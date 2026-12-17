@@ -54,7 +54,7 @@ QLabel *textLabel(const QString &text, const char *objectName, QWidget *parent)
 } // namespace
 
 PermissionDialog::PermissionDialog(const PluginManifest &manifest, const QStringList &approved,
-                                   bool sandboxed, QWidget *parent)
+                                   bool sandboxed, const QString &reason, QWidget *parent)
     : QDialog(parent)
 {
     const QString name = shownName(manifest.name);
@@ -67,6 +67,11 @@ PermissionDialog::PermissionDialog(const PluginManifest &manifest, const QString
     layout->addWidget(textLabel(approved.isEmpty() ? tr("Enable %1?").arg(name)
                                                    : tr("%1 asks for new rights").arg(name),
                                 "pageTitle", this));
+    if (!reason.isEmpty()) {
+        QLabel *label = textLabel(wrappable(reason), "permissionNote", this);
+        label->setProperty("warning", true);
+        layout->addWidget(label);
+    }
     layout->addWidget(textLabel(tr("Version %1 wants to:").arg(shownName(manifest.version)),
                                 "permissionNote", this));
 

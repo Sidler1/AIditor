@@ -154,6 +154,16 @@ private slots:
     void dialogShowsManifestTextAsIs();
     void enterDoesNotConfirm();
 
+    void sameCodeInSameFolderDoesNotAsk();
+    void otherFolderAsksAgain();
+    void changedCodeAsksAgain_data();
+    void changedCodeAsksAgain();
+    void codeThatCannotBeCheckedAsksEveryTime();
+    void oldApprovalAsksOnce();
+    void generatedFilesDoNotAsk_data();
+    void generatedFilesDoNotAsk();
+    void currentFolderIsNotSearched();
+
 private:
     using Reply = std::shared_ptr<QJsonObject>; // empty until the host answered
 
@@ -168,6 +178,15 @@ private:
 
     // Writes the manifest of kRightsPlugin with these rights and reads it.
     void writeRightsPlugin(const QJsonObject &rights);
+    QString rightsFolder() const
+    {
+        return PluginHost::installRoot() + QLatin1Char('/') + kRightsPlugin;
+    }
+    // Another place to find plugins in.
+    QString otherFolder() const
+    {
+        return m_environment.filePath(QStringLiteral("other"));
+    }
     // Starts kRightsPlugin, presses the button if the dialog appears and keeps
     // its texts in m_dialogTexts (empty: there was no dialog).
     enum class Answer { Cancel, Allow, Enter };
@@ -211,12 +230,12 @@ void TstPluginHost::initTestCase()
     qputenv("PATH", QFile::encodeName(bin));
     qputenv("AIDITOR_PLUGIN_PATH", AIDITOR_FIXTURES);
 
-    QSettings settings;
-    const QStringList all{QStringLiteral("assistant.context"), QStringLiteral("assistant.edit"),
-                          QStringLiteral("assistant.memory")};
+    // As if the user had allowed them, without a sandbox.
+    PluginHost host(nullptr);
+    host.discoverPlugins();
     for (const QString &id : {kPlugin, kReadOnlyPlugin}) {
-        settings.setValue(QStringLiteral("plugins/%1/approvedPermissions").arg(id), all);
-        settings.setValue(QStringLiteral("plugins/%1/approvedWithoutSandbox").arg(id), true);
+        QVERIFY(host.manifestById(id));
+        PluginHost::storeApproval(*host.manifestById(id), false);
     }
 }
 
@@ -251,7 +270,9 @@ void TstPluginHost::cleanup()
     m_dir.reset();
     setBwrap(false);
     QDir(PluginHost::installRoot() + QLatin1Char('/') + kRightsPlugin).removeRecursively();
+    QDir(otherFolder()).removeRecursively();
     QSettings().remove(QStringLiteral("plugins/") + kRightsPlugin);
+    qputenv("AIDITOR_PLUGIN_PATH", AIDITOR_FIXTURES);
 }
 
 void TstPluginHost::writeFile(const QString &relative, const QByteArray &content)
@@ -322,9 +343,11 @@ void TstPluginHost::writeRightsPlugin(const QJsonObject &rights)
     manifest.insert(QStringLiteral("id"), kRightsPlugin);
     if (!manifest.contains(QStringLiteral("name")))
         manifest.insert(QStringLiteral("name"), QStringLiteral("Rights"));
-    manifest.insert(
-        QStringLiteral("command"),
-        QJsonArray{QStringLiteral("python3"), QStringLiteral(AIDITOR_FIXTURES "/hostapi/main.py")});
+    if (!manifest.contains(QStringLiteral("command"))) {
+        manifest.insert(QStringLiteral("command"),
+                        QJsonArray{QStringLiteral("python3"),
+                                   QStringLiteral(AIDITOR_FIXTURES "/hostapi/main.py")});
+    }
     const QString dir = PluginHost::installRoot() + QLatin1Char('/') + kRightsPlugin;
     QVERIFY(QDir().mkpath(dir));
     QFile file(dir + QStringLiteral("/plugin.json"));
@@ -1176,12 +1199,17 @@ void TstPluginHost::sameOrFewerRightsDoNotAsk()
 {
     writeRightsPlugin({{"permissions", QJsonArray{"ui", "assistant.context"}}});
     QVERIFY(startRightsPlugin(Answer::Allow));
-    m_host->stopPlugin(kRightsPlugin);
-    QTRY_VERIFY(!m_host->runningPlugin(kRightsPlugin));
-
-    writeRightsPlugin({{"permissions", QJsonArray{"ui"}}});
+    stopRightsPlugin();
     QVERIFY(startRightsPlugin(Answer::Cancel));
     QCOMPARE(m_dialogTexts, QStringList{});
+    stopRightsPlugin();
+
+    // A new manifest is new code, so it asks, but for no new right.
+    writeRightsPlugin({{"permissions", QJsonArray{"ui"}}});
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    QVERIFY(m_dialogTexts.contains(QStringLiteral("The code of this plugin has changed.")));
+    QVERIFY(m_dialogTexts.contains(QStringLiteral("Enable Rights?")));
+    QCOMPARE(m_dialogTexts.filter(QStringLiteral("(new)")), QStringList{});
 
     // What the manifest no longer asks for is gone, although it was confirmed.
     const QString run = QStringLiteral("r-rights");
@@ -1211,8 +1239,8 @@ void TstPluginHost::missingSandboxAsksAgain()
     QFETCH(QString, line);
     writeRightsPlugin({{"version", "1.0.0"}, {"permissions", permissions}});
     if (stored) {
-        QSettings().setValue(QStringLiteral("plugins/%1/approvedPermissions").arg(kRightsPlugin),
-                             QStringList{"ui"});
+        PluginHost::storeApproval(*m_host->manifestById(kRightsPlugin), true);
+        QSettings().remove(QStringLiteral("plugins/%1/approvedWithoutSandbox").arg(kRightsPlugin));
     }
     setBwrap(true);
     QVERIFY(startRightsPlugin(Answer::Allow));
@@ -1406,6 +1434,186 @@ void TstPluginHost::enterDoesNotConfirm()
     QVERIFY(!startRightsPlugin(Answer::Enter));
     QVERIFY(!m_dialogTexts.isEmpty());
     QCOMPARE(approvedRights(), QStringList{});
+}
+
+void TstPluginHost::sameCodeInSameFolderDoesNotAsk()
+{
+    writeRightsPlugin({{"permissions", QJsonArray{"ui"}}});
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    QVERIFY(!m_dialogTexts.isEmpty());
+    stopRightsPlugin();
+
+    for (int i = 0; i < 2; ++i) { // also in a new session
+        QVERIFY(startRightsPlugin(Answer::Cancel));
+        QCOMPARE(m_dialogTexts, QStringList{});
+        stopRightsPlugin();
+        m_host = std::make_unique<PluginHost>(&m_services);
+        m_host->discoverPlugins();
+    }
+}
+
+void TstPluginHost::otherFolderAsksAgain()
+{
+    writeRightsPlugin({{"permissions", QJsonArray{"ui"}}});
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    stopRightsPlugin();
+
+    // The same files under the same id, found elsewhere.
+    const QString other = otherFolder() + QLatin1Char('/') + kRightsPlugin;
+    QVERIFY(QDir().mkpath(other));
+    QVERIFY(QFile::copy(rightsFolder() + QStringLiteral("/plugin.json"),
+                        other + QStringLiteral("/plugin.json")));
+    QVERIFY(QDir(rightsFolder()).removeRecursively());
+    qputenv("AIDITOR_PLUGIN_PATH", QFile::encodeName(otherFolder()));
+    m_host->discoverPlugins();
+    QCOMPARE(QFileInfo(m_host->manifestById(kRightsPlugin)->directory).canonicalFilePath(),
+             QFileInfo(other).canonicalFilePath());
+
+    const QString reason = QStringLiteral("The plugin was found in another folder: ") +
+                           QFileInfo(other).canonicalFilePath();
+    QVERIFY(!startRightsPlugin(Answer::Cancel));
+    QVERIFY2(m_dialogTexts.contains(reason), qPrintable(m_dialogTexts.join(QLatin1Char('|'))));
+    QVERIFY(!m_host->runningPlugin(kRightsPlugin));
+
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    QVERIFY(m_dialogTexts.contains(reason));
+    stopRightsPlugin();
+    QVERIFY(startRightsPlugin(Answer::Cancel));
+    QCOMPARE(m_dialogTexts, QStringList{}); // the new folder counts now
+}
+
+void TstPluginHost::changedCodeAsksAgain_data()
+{
+    QTest::addColumn<QString>("change");
+    QTest::newRow("command") << QStringLiteral("command");
+    QTest::newRow("changed file") << QStringLiteral("content");
+    QTest::newRow("new file") << QStringLiteral("add");
+    QTest::newRow("renamed file") << QStringLiteral("rename");
+}
+
+void TstPluginHost::changedCodeAsksAgain()
+{
+    QFETCH(QString, change);
+    const QJsonObject rights{{"permissions", QJsonArray{"ui"}}};
+    writeRightsPlugin(rights);
+    const QString helper = rightsFolder() + QStringLiteral("/helper.py");
+    QFile file(helper);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QVERIFY(file.write("X = 1\n") > 0);
+    file.close();
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    stopRightsPlugin();
+
+    if (change == QLatin1String("command")) {
+        QJsonObject other = rights;
+        other.insert(QStringLiteral("command"),
+                     QJsonArray{QStringLiteral("python3"), QStringLiteral("-B"),
+                                QStringLiteral(AIDITOR_FIXTURES "/hostapi/main.py")});
+        writeRightsPlugin(other);
+    } else if (change == QLatin1String("content")) {
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.write("X = 2\n") > 0); // same size
+        file.close();
+    } else if (change == QLatin1String("add")) {
+        QFile added(rightsFolder() + QStringLiteral("/added.py"));
+        QVERIFY(added.open(QIODevice::WriteOnly));
+    } else {
+        QVERIFY(QFile::rename(helper, rightsFolder() + QStringLiteral("/other.py")));
+    }
+
+    QVERIFY(!startRightsPlugin(Answer::Cancel));
+    QVERIFY(m_dialogTexts.contains(QStringLiteral("The code of this plugin has changed.")));
+    QVERIFY(m_dialogTexts.contains(QStringLiteral("Enable Rights?")));
+    QCOMPARE(m_dialogTexts.filter(QStringLiteral("(new)")), QStringList{});
+    QVERIFY(!m_host->runningPlugin(kRightsPlugin));
+    QVERIFY(!startRightsPlugin(Answer::Cancel)); // a refusal is no answer
+    QVERIFY(!m_dialogTexts.isEmpty());
+
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    stopRightsPlugin();
+    QVERIFY(startRightsPlugin(Answer::Cancel));
+    QCOMPARE(m_dialogTexts, QStringList{});
+}
+
+void TstPluginHost::codeThatCannotBeCheckedAsksEveryTime()
+{
+    writeRightsPlugin({{"permissions", QJsonArray{"ui"}}});
+    QVERIFY(QFile::link(m_environment.path(), rightsFolder() + QStringLiteral("/out")));
+    const QString reason =
+        QStringLiteral("The code of this plugin cannot be checked, for example because a link "
+                       "leads out of its folder. AIditor asks at every start.");
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    QVERIFY(!m_dialogTexts.contains(reason)); // a first start needs no reason
+    stopRightsPlugin();
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    QVERIFY(m_dialogTexts.contains(reason));
+}
+
+void TstPluginHost::oldApprovalAsksOnce()
+{
+    writeRightsPlugin({{"permissions", QJsonArray{"ui"}}});
+    // As a version stored it that knew neither folder nor code.
+    QSettings().setValue(QStringLiteral("plugins/%1/approvedPermissions").arg(kRightsPlugin),
+                         QStringList{QStringLiteral("ui")});
+    QSettings().setValue(QStringLiteral("plugins/%1/approvedWithoutSandbox").arg(kRightsPlugin),
+                         true);
+
+    const QString reason = QStringLiteral("This approval is from an older version of AIditor, "
+                                          "which did not record the code of the plugin.");
+    QVERIFY(!startRightsPlugin(Answer::Cancel));
+    QVERIFY(m_dialogTexts.contains(reason));
+    QCOMPARE(m_dialogTexts.filter(QStringLiteral("(new)")), QStringList{});
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    QVERIFY(m_dialogTexts.contains(reason));
+    stopRightsPlugin();
+
+    QVERIFY(startRightsPlugin(Answer::Cancel));
+    QCOMPARE(m_dialogTexts, QStringList{});
+}
+
+void TstPluginHost::generatedFilesDoNotAsk_data()
+{
+    QTest::addColumn<QString>("path");
+    QTest::newRow("__pycache__") << QStringLiteral("__pycache__/helper.cpython-312.pyc");
+    QTest::newRow("*.pyc") << QStringLiteral("lib/helper.pyc");
+    QTest::newRow(".pytest_cache") << QStringLiteral(".pytest_cache/v/cache/lastfailed");
+}
+
+void TstPluginHost::generatedFilesDoNotAsk()
+{
+    QFETCH(QString, path);
+    writeRightsPlugin({{"permissions", QJsonArray{"ui"}}});
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    stopRightsPlugin();
+
+    const QString generated = rightsFolder() + QLatin1Char('/') + path;
+    QVERIFY(QDir().mkpath(QFileInfo(generated).path()));
+    QFile file(generated);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QVERIFY(file.write("generated") > 0);
+    file.close();
+    QVERIFY(startRightsPlugin(Answer::Cancel));
+    QCOMPARE(m_dialogTexts, QStringList{});
+}
+
+void TstPluginHost::currentFolderIsNotSearched()
+{
+    // A project opened from a terminal must not bring its own plugins.
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    const QString plugin = folder.filePath(QStringLiteral("plugins/local"));
+    QVERIFY(QDir().mkpath(plugin));
+    QFile manifest(plugin + QStringLiteral("/plugin.json"));
+    QVERIFY(manifest.open(QIODevice::WriteOnly));
+    QVERIFY(manifest.write(R"({"id": "local", "name": "Local", "command": ["true"]})") > 0);
+    manifest.close();
+
+    const QString before = QDir::currentPath();
+    QVERIFY(QDir::setCurrent(folder.path()));
+    const auto restore = qScopeGuard([&before] { QDir::setCurrent(before); });
+    m_host->discoverPlugins();
+    QVERIFY(!m_host->manifestById(QStringLiteral("local")));
+    QVERIFY(m_host->manifestById(kPlugin)); // AIDITOR_PLUGIN_PATH still counts
 }
 
 QTEST_MAIN(TstPluginHost)
