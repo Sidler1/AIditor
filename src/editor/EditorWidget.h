@@ -70,6 +70,13 @@ public:
     // the cursor stays on its line. Large-file mode and text that is not valid
     // UTF-8, before or after, load the text anew without undo.
     void reloadFromDisk();
+    // The file was deleted on disk and has not come back. The tab counts as
+    // modified meanwhile, so closing asks to save; whether the text itself was
+    // edited is kept apart and decides what happens when the file comes back.
+    bool isMissingOnDisk() const
+    {
+        return m_missingOnDisk;
+    }
 
     // Line endings are detected on load and preserved on save (UTF-8 only).
     bool crlfLineEndings() const
@@ -249,6 +256,7 @@ private:
     void applyTabStopDistance();
     void watchCurrentFile();
     void handleExternalChange();
+    void clearMissingOnDisk();
 
     QString m_filePath;
     QWidget *m_lineNumberArea;
@@ -300,4 +308,9 @@ private:
     bool m_utf8Bom = false;
     bool m_decodeError = false;
     bool m_degraded = false;
+    // While the file is missing: whether the text was edited before it went,
+    // and else the text then, to tell edits made meanwhile.
+    bool m_missingOnDisk = false;
+    bool m_editedBeforeMissing = false;
+    QString m_textWhenMissing;
 };
