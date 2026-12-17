@@ -1,9 +1,11 @@
 // Go back and Go forward in the real window: jumps across files through a
-// search hit and a reference, the Edit menu entries and their state, closed,
-// deleted and renamed files, and places that move with edits.
+// search hit, a reference and a definition, a jump to the next problem and Go
+// to line, the Edit menu entries and their state, closed, deleted and renamed
+// files, and places that move with edits.
 #include <QtTest>
 
 #include <QFormLayout>
+#include <QInputDialog>
 #include <QKeySequenceEdit>
 #include <QLabel>
 #include <QListWidget>
@@ -19,6 +21,8 @@
 #include "app/MainWindow.h"
 #include "app/SettingsDialog.h"
 #include "editor/EditorWidget.h"
+#include "editor/LanguageFeatures.h"
+#include "lsp/LspClient.h"
 #include "lsp/LspTypes.h"
 #include "ui/LocationsPanel.h"
 
@@ -182,6 +186,94 @@ private slots:
         QCOMPARE(cursorOf(currentEditor()), qMakePair(2, 1));
     }
 
+    // Go to definition with a language server, from main.py to lib.py.
+    void definitionAcrossFiles()
+    {
+        startWindowWithServer();
+        if (QTest::currentTestFailed() || QTest::currentTestResolved())
+            return;
+        const QString lib = m_files->filePath("lib.py");
+        const QString main = m_files->filePath("main.py");
+        writeFile(lib, "\n\ndef target():\n    pass\n");
+        writeFile(main, "import lib\n" + numberedLines(9) + "lib.target()\n");
+        QVERIFY(openWithServer(lib)); // the server finds the first occurrence in lib.py
+        EditorWidget *mainEditor = openWithServer(main);
+        QVERIFY(mainEditor);
+        placeCursor(mainEditor, 10, 6); // in "target"
+
+        QAction *definition = command("Go to &definition");
+        QVERIFY(definition);
+        QVERIFY(definition->isEnabled());
+        definition->trigger();
+        QTRY_COMPARE(currentEditor()->filePath(), lib);
+        QCOMPARE(cursorOf(currentEditor()), qMakePair(2, 4));
+
+        command("Go bac&k")->trigger();
+        QCOMPARE(currentEditor(), mainEditor);
+        QCOMPARE(cursorOf(mainEditor), qMakePair(10, 6));
+        command("Go for&ward")->trigger();
+        QCOMPARE(currentEditor()->filePath(), lib);
+        QCOMPARE(cursorOf(currentEditor()), qMakePair(2, 4));
+    }
+
+    // Go to next problem far down the same file, with a language server.
+    void nextProblemAndBack()
+    {
+        startWindowWithServer();
+        if (QTest::currentTestFailed() || QTest::currentTestResolved())
+            return;
+        const QString main = m_files->filePath("main.py");
+        // The server sends both problems at once; only the visible one is underlined.
+        writeFile(main, "error at top\n" + numberedLines(29) + "an error here\n");
+        EditorWidget *editor = openWithServer(main);
+        QVERIFY(editor);
+        QTRY_VERIFY(hasUnderline(editor)); // the problems have arrived
+        placeCursor(editor, 1, 2);
+
+        QAction *problem = command("Go to next pro&blem");
+        QVERIFY(problem);
+        problem->trigger();
+        QCOMPARE(cursorOf(editor), qMakePair(30, 3));
+        QVERIFY(command("Go bac&k")->isEnabled());
+
+        command("Go bac&k")->trigger();
+        QCOMPARE(cursorOf(editor), qMakePair(1, 2));
+        command("Go for&ward")->trigger();
+        QCOMPARE(cursorOf(editor), qMakePair(30, 3));
+    }
+
+    // Go to line through its dialog.
+    void gotoLineAndBack()
+    {
+        startWindow();
+        m_window->openFile(m_a);
+        EditorWidget *editor = currentEditor();
+        placeCursor(editor, 3, 1);
+
+        bool asked = false;
+        auto *poll = new QTimer(m_window.get());
+        connect(poll, &QTimer::timeout, m_window.get(), [&asked, poll] {
+            auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            poll->stop();
+            asked = true;
+            dialog->setIntValue(25);
+            dialog->accept();
+        });
+        poll->start(5);
+        QAction *gotoLine = command("&Go to line…");
+        QVERIFY(gotoLine);
+        gotoLine->trigger(); // returns when the dialog is closed
+        QVERIFY(asked);
+        QCOMPARE(cursorOf(editor), qMakePair(24, 0));
+
+        command("Go bac&k")->trigger();
+        QCOMPARE(cursorOf(editor), qMakePair(3, 1));
+        command("Go for&ward")->trigger();
+        QCOMPARE(cursorOf(editor), qMakePair(24, 0));
+    }
+
     void closedFileIsOpenedAgain()
     {
         startWindow();
@@ -289,6 +381,54 @@ private:
         m_window->resize(1000, 700);
         m_window->show();
         QVERIFY(QTest::qWaitForWindowExposed(m_window.get()));
+    }
+
+    // The window with tests/fixtures/fake_lsp_server.py for Python files.
+    void startWindowWithServer()
+    {
+#ifdef PYTHON3_EXECUTABLE
+        m_window = std::make_unique<MainWindow>();
+        auto *features = m_window->findChild<LanguageFeatures *>();
+        QVERIFY(features);
+        const QString root = m_files->path();
+        features->setServerConfig(
+            [root](const QString &languageId, const QString &) -> std::optional<LspServerConfig> {
+                if (languageId != QLatin1String("python"))
+                    return std::nullopt;
+                LspServerConfig config;
+                config.command = {QStringLiteral(PYTHON3_EXECUTABLE),
+                                  QStringLiteral(FIXTURES_DIR "/fake_lsp_server.py")};
+                config.projectRoot = root;
+                config.sandboxed = false; // it cannot start where user namespaces are off
+                return config;
+            });
+        m_window->resize(1000, 700);
+        m_window->showAllPanels(root);
+        m_window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(m_window.get()));
+#else
+        QSKIP("Python 3 was not found at configure time: no fake language server");
+#endif
+    }
+
+    // Opens the file and waits until its language server is ready.
+    EditorWidget *openWithServer(const QString &path)
+    {
+        m_window->openFile(path);
+        EditorWidget *editor = currentEditor();
+        if (!editor || editor->filePath() != path)
+            return nullptr;
+        auto *features = m_window->findChild<LanguageFeatures *>();
+        return QTest::qWaitFor([&] { return features->isAvailable(editor); }) ? editor : nullptr;
+    }
+
+    static bool hasUnderline(const EditorWidget *editor)
+    {
+        for (const QTextEdit::ExtraSelection &selection : editor->extraSelections()) {
+            if (selection.format.underlineStyle() == QTextCharFormat::WaveUnderline)
+                return true;
+        }
+        return false;
     }
 
     FindInFilesDock *findInFiles() const

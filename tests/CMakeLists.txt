@@ -83,7 +83,10 @@ if(Python3_Interpreter_FOUND)
             FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
     endforeach()
 
-    # The other cases of this test need no interpreter.
+    # The other cases of these tests need no interpreter.
+    target_compile_definitions(tst_gobackforward PRIVATE
+        PYTHON3_EXECUTABLE="${Python3_EXECUTABLE}"
+        FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
     target_compile_definitions(tst_contextbuilder PRIVATE
         PYTHON3_EXECUTABLE="${Python3_EXECUTABLE}"
         FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
