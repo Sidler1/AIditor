@@ -12,6 +12,7 @@ class QCheckBox;
 class QFontComboBox;
 class QLineEdit;
 class QKeySequenceEdit;
+class QLabel;
 class QListWidget;
 class QPlainTextEdit;
 class QSpinBox;
@@ -80,10 +81,14 @@ private:
     void addPath();
     void removeSelectedPaths();
     // Persists everything and then closes the dialog, if asked to. Does nothing
-    // while an AI action or a note is not valid. Shared by Apply and OK.
+    // while an AI action, a note or the JSON is not valid. Shared by Apply and OK.
     void applySettings(bool close);
     void saveShortcuts();
-    void saveAdvancedJson();
+    // Fills the JSON pane and remembers its content, so that saving writes only edits.
+    void showStoredJson();
+    // Shows what is wrong with the JSON below its field, or removes the error.
+    bool checkAdvancedJson();
+    void saveAdvancedJson(); // the JSON must be valid
     void saveLanguageServers();
 
     QListWidget *m_categories;
@@ -110,6 +115,7 @@ private:
     QLineEdit *m_serverPaths = nullptr;
     QWidget *m_keyboardPage = nullptr;
     QPlainTextEdit *m_jsonEdit = nullptr;
+    QLabel *m_jsonProblem = nullptr;
     QJsonObject m_jsonOriginal; // editor/* snapshot shown in the JSON pane
 
     PluginHost *m_pluginHost = nullptr;

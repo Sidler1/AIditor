@@ -671,7 +671,7 @@ user decided.
 - An unknown value counts as `off`.
 - **A plugin cannot change a mode:** there is no host method for it, the file is hidden in its sandbox (§3.2), the manifest
   cannot name a mode, and the package does not tell which mode applies. The Advanced JSON pane shows only `editor/*` today
-  (`SettingsDialog.cpp:307-313`) and must stay that way. `--run-plugin` approves permissions without asking
+  (`SettingsJson::stored()`) and must stay that way. `--run-plugin` approves permissions without asking
   (`src/main.cpp:127-133`), but must never touch a mode. No command-line option or environment variable may set Auto.
 
 **Fingerprint:** SHA-256 over the sorted list of relative path, file size and SHA-256 of every regular file in the plugin

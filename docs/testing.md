@@ -47,6 +47,7 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 | `tst_search` | `tests/tst_search.cpp` | Find and replace in the editor |
 | `tst_findinfiles` | `tests/tst_findinfiles.cpp` | Search across project files |
 | `tst_settings` | `tests/tst_settings.cpp` | Saved keyboard shortcut overrides |
+| `tst_settingsjson` | `tests/tst_settingsjson.cpp` | The [JSON of the settings](features/dialogs.md#settings-as-json): what is refused and at which line and column, and that the dialog stays open and saves nothing until the text is valid |
 | `tst_gitstatus` | `tests/tst_gitstatus.cpp` | Git status: parsing of fixed `git status` output (names, renames, branch), and with a real git the colors and the branch of the Explorer, also for a subfolder or a link |
 | `tst_pathconfinement` | `tests/tst_pathconfinement.cpp` | Keeping plugin paths inside the project |
 | `tst_networkproxy` | `tests/tst_networkproxy.cpp` | The [proxy for host lists](features/plugin-permissions.md#network-proxy): listed and unlisted hosts, names that lead to local addresses, malformed requests, and the tunnel |
