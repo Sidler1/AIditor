@@ -83,11 +83,32 @@ refusal is a line in the log.
 ### Limits
 
 - **Without `bwrap` the list is not enforced,** and the dialog says so.
-- A granted path that contains a Unix socket, for example in `/run`, can lead around the proxy.
-  Such paths are not refused. The dialog shows the paths a manifest asks for.
+- A Unix socket in a granted path leads around the proxy. AIditor refuses the
+  [usual folders](#refused-paths) for sockets. It does not look for sockets elsewhere, for example
+  in `/tmp` or in the home folder. The project folder and the folder of the plugin are not checked.
 - The proxy sees names, not content: a listed host can still receive whatever the plugin can read.
 
 CI [enforces the check in a real sandbox](../testing.md#sandbox-in-ci).
+
+## Refused paths
+
+No plugin gets `/run`, `/var/run` or the folder in `XDG_RUNTIME_DIR`, because sockets there lead
+around the proxy. This also covers everything in them, every folder around them (`/var`, `/`) and
+links to any of these. A path must be absolute or start with `~/`.
+
+| Where the path comes from | What happens |
+|---|---|
+| `paths` in `plugin.json` | The manifest is [invalid](#invalid-manifests) |
+| `paths`, but it became a link only after the manifest was read | The plugin does not start |
+| **Settings > Plugins > Additional allowed paths** | No plugin starts until the path is removed there |
+
+The log and the message name the path and the reason. The last two checks need `bwrap`: without it
+nothing is mounted, and a plugin sees all files of the user. Building the sandbox checks each path
+once more and leaves out a refused one, with a line in the log.
+
+The socket of the plugin's own proxy also lies in `XDG_RUNTIME_DIR`. AIditor mounts it itself, so
+the check does not apply to it. The check also does not apply to the folders that
+[language servers](lsp.md#sandbox) may read.
 
 ## Confirmation
 
@@ -106,6 +127,6 @@ CI [enforces the check in a real sandbox](../testing.md#sandbox-in-ci).
 ## Invalid manifests
 
 A manifest with an unknown permission, an invalid host, an unknown key in
-`network`, an invalid value in `assistant` or a list of the wrong type is refused as a
-whole. The log names the
-reason.
+`network`, an invalid value in `assistant`, a [refused path](#refused-paths) or a list of the wrong
+type is refused as a whole. The log names the reason, and so does the message when the user
+installs the plugin.

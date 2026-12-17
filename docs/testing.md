@@ -60,7 +60,7 @@ The variable does not change skips for another reason, such as no Python 3 or no
 
 | Test | Source | Covers |
 |---|---|---|
-| `tst_manifest` | `tests/tst_manifest.cpp` | Which plugin ids are safe to install, which rights a manifest may ask for, and that no right shares the network of the host |
+| `tst_manifest` | `tests/tst_manifest.cpp` | Which plugin ids are safe to install, which rights and [paths](features/plugin-permissions.md#refused-paths) a manifest may ask for, and that no right shares the network of the host |
 | `tst_encoding` | `tests/tst_encoding.cpp` | Encodings, line endings and large files in the editor |
 | `tst_search` | `tests/tst_search.cpp` | Find and replace in the editor |
 | `tst_findinfiles` | `tests/tst_findinfiles.cpp` | Search across project files |
@@ -69,7 +69,7 @@ The variable does not change skips for another reason, such as no Python 3 or no
 | `tst_gitstatus` | `tests/tst_gitstatus.cpp` | Git status: parsing of fixed `git status` output (names, renames, branch), and with a real git the colors and the branch of the Explorer, also for a subfolder or a link |
 | `tst_pathconfinement` | `tests/tst_pathconfinement.cpp` | Keeping plugin paths inside the project |
 | `tst_networkproxy` | `tests/tst_networkproxy.cpp` | The [proxy for host lists](features/plugin-permissions.md#network-proxy): listed and unlisted hosts, names that lead to local addresses, malformed requests, and the tunnel |
-| `tst_pluginsandbox` | `tests/tst_pluginsandbox.cpp` | The [way of a plugin to the network](features/plugin-permissions.md#from-the-plugin-to-the-proxy): arguments for `bwrap`, the relay `aiditor-netbridge`, and the proxy that starts and ends with a plugin |
+| `tst_pluginsandbox` | `tests/tst_pluginsandbox.cpp` | The [way of a plugin to the network](features/plugin-permissions.md#from-the-plugin-to-the-proxy): arguments for `bwrap`, the relay `aiditor-netbridge`, and the proxy that starts and ends with a plugin. Also that [refused paths](features/plugin-permissions.md#refused-paths) from the manifest or the settings keep a plugin from starting |
 | `tst_pluginhost` | `tests/tst_pluginhost.cpp` | The assistant API of the plugin host (`assistant.toolCall`) and the rights the user confirms |
 | `tst_editapproval` | `tests/tst_editapproval.cpp` | Holding, accepting and rejecting suggested changes, conflicts, and the line diff |
 | `tst_diffpreview` | `tests/tst_diffpreview.cpp` | The panel for suggested changes and the way of an accepted change into the editor |
@@ -83,7 +83,7 @@ The variable does not change skips for another reason, such as no Python 3 or no
 | `tst_structuredcontext` | `tests/tst_structuredcontext.cpp` | The [structured context](features/structured-context.md): all parts together, and what is left without a server or a grammar |
 | `tst_actions` | `tests/tst_actions.cpp` | [AI actions](features/ai-actions.md): layers, reset, checks, preview, export and import |
 | `tst_actionsui` | `tests/tst_actionsui.cpp` | [AI actions](features/ai-actions.md) in the window: entries of the context menu and the command palette, settings page, import dialog |
-| `tst_dialogbuttons` | `tests/tst_dialogbuttons.cpp` | [Dialogs](features/dialogs.md): English standard buttons on a simulated German desktop, and the questions for unsaved changes, files changed on disk, deleting a file and replacing a plugin |
+| `tst_dialogbuttons` | `tests/tst_dialogbuttons.cpp` | [Dialogs](features/dialogs.md): English standard buttons on a simulated German desktop, and the questions for unsaved changes, files changed on disk, deleting a file and replacing a plugin. Also the reason when a plugin is not installed |
 | `tst_hinttext` | `tests/tst_hinttext.cpp` | [Hint text](../DESIGN.md#33-text-tiers) with the real stylesheet: one gray, its contrast on dialog and panel, and no label in the color of code comments |
 | `tst_contextbuilder` | `tests/tst_contextbuilder.cpp` | The [context of a run](features/ai-actions.md#context-within-a-budget): budget, what is left out first, local checks, and what is left without a server or a grammar |
 | `tst_aipackage` | `tests/tst_aipackage.cpp` | The [package](features/ai-actions.md#package) for assistant plugins: contents, limits, rights, and its way through two transports |
@@ -149,7 +149,11 @@ skipped if the C++ or the Python grammar is missing.
   a name resolves to, and "public" addresses end at a server on loopback. Only `localhost` is
   looked up for real.
 - `tst_pluginsandbox` runs the relay without a sandbox. A script in place of `bwrap` asks the
-  proxy of a plugin for a host. Only `realSandboxReachesOnlyListedHosts` uses the real `bwrap`.
+  proxy of a plugin for a host. For refused paths, such a script shows whether the plugin was
+  started and with which arguments. Only `realSandboxReachesOnlyListedHosts` uses the real `bwrap`.
+- `tst_manifest`, `tst_pluginsandbox` and `tst_memorymodes` need a folder that is not refused. If the
+  folder for temporary files lies in `/run`, they create one next to the test program. The build
+  folder must then not lie in `/run` as well.
 - `tst_pluginhost` starts the plugins in `tests/fixtures/hostapi*`, which relay
   tool calls to the host. It checks reading and listing, refused escapes, that
   edits are only proposed, that memory suggestions reach the core, and the

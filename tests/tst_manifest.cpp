@@ -3,6 +3,7 @@
 // rights a manifest may ask for (docs/features/plugin-permissions.md).
 #include <QtTest>
 
+#include "GrantedFolder.h"
 #include "plugins/PluginManifest.h"
 #include "plugins/PluginSandbox.h"
 
@@ -43,6 +44,9 @@ private slots:
     void acceptsRights();
     void refusesRights_data();
     void refusesRights();
+    void refusesPathsToSockets_data();
+    void refusesPathsToSockets();
+    void refusesLinksToSockets();
     void refusesUnreadableFile();
     void noRightSharesTheNetwork_data();
     void noRightSharesTheNetwork();
@@ -208,6 +212,69 @@ void TstManifest::refusesRights()
     QCOMPARE(manifest.id, QStringLiteral("p")); // the file itself was read
     QVERIFY(!manifest.isValid());
     QVERIFY(!manifest.error.isEmpty());
+}
+
+void TstManifest::refusesPathsToSockets_data()
+{
+    QTest::addColumn<QString>("path");
+    QTest::addColumn<QString>("reason"); // what the error names besides the path
+
+    QTest::newRow("/run") << "/run" << "reaches /run,";
+    QTest::newRow("/run read-only") << "/run:ro" << "reaches /run,";
+    QTest::newRow("/run in other words") << "/opt/..//run/" << "reaches /run,";
+    QTest::newRow("inside /run") << "/run/docker.sock" << "reaches /run,";
+    QTest::newRow("/var/run") << "/var/run" << "reaches /";
+    QTest::newRow("inside /var/run") << "/var/run/dbus" << "reaches /";
+    QTest::newRow("parent of /var/run") << "/var" << "reaches /var/run,";
+    QTest::newRow("root") << "/" << "reaches /run,";
+    QTest::newRow("XDG_RUNTIME_DIR") << "/srv/runtime/1000" << "reaches /srv/runtime/1000,";
+    QTest::newRow("inside XDG_RUNTIME_DIR")
+        << "/srv/runtime/1000/bus" << "reaches /srv/runtime/1000,";
+    QTest::newRow("parent of XDG_RUNTIME_DIR") << "/srv:ro" << "reaches /srv/runtime/1000,";
+    // bwrap would look for these in the root folder.
+    QTest::newRow("relative") << "run" << "must be absolute";
+    QTest::newRow("home of another user") << "~x/y" << "must be absolute";
+    QTest::newRow("only a suffix") << ":ro" << "must be absolute";
+}
+
+void TstManifest::refusesPathsToSockets()
+{
+    QFETCH(QString, path);
+    QFETCH(QString, reason);
+    const QByteArray before = qgetenv("XDG_RUNTIME_DIR");
+    const auto restore = qScopeGuard([&before] { qputenv("XDG_RUNTIME_DIR", before); });
+    qputenv("XDG_RUNTIME_DIR", "/srv/runtime/1000");
+
+    const PluginManifest manifest =
+        parse(QStringLiteral(R"("paths": ["/opt/harmless", "%1"])").arg(path));
+    QVERIFY(!manifest.isValid());
+    QVERIFY2(manifest.error.contains(QLatin1Char('\'') + path + QLatin1Char('\'')),
+             qPrintable(manifest.error));
+    QVERIFY2(manifest.error.contains(reason), qPrintable(manifest.error));
+
+    // Only the names are alike.
+    const PluginManifest harmless = parse(
+        R"("paths": ["/runner", "/var/runner", "/var/lib", "/srv/runtime/10000", "/opt/run"])");
+    QCOMPARE(harmless.error, QString());
+}
+
+void TstManifest::refusesLinksToSockets()
+{
+    const QTemporaryDir dir(grantedFolderTemplate());
+    QVERIFY(dir.isValid());
+    const auto link = [&dir](const QString &target, const QString &name) {
+        return QFile::link(target, dir.filePath(name));
+    };
+    QVERIFY(link(QStringLiteral("/run"), QStringLiteral("run")));
+    QVERIFY(link(QStringLiteral("/"), QStringLiteral("root")));
+    QVERIFY(link(QStringLiteral("/usr"), QStringLiteral("harmless")));
+    const auto error = [&dir](const QString &name) {
+        return parse(QStringLiteral(R"("paths": ["%1"])").arg(dir.filePath(name))).error;
+    };
+    QVERIFY(error(QStringLiteral("run")).contains(QStringLiteral("reaches /run,")));
+    QVERIFY(error(QStringLiteral("root")).contains(QStringLiteral("reaches /run,")));
+    QVERIFY(error(QStringLiteral("root/run")).contains(QStringLiteral("reaches /run,")));
+    QCOMPARE(error(QStringLiteral("harmless")), QString());
 }
 
 void TstManifest::refusesUnreadableFile()

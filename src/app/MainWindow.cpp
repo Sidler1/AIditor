@@ -1020,8 +1020,10 @@ void MainWindow::installPlugin()
     const PluginManifest manifest =
         PluginManifest::fromFile(source + QStringLiteral("/plugin.json"));
     if (!manifest.isValid()) {
-        QMessageBox::warning(this, tr("AIditor"),
-                             tr("\"%1\" does not contain a valid plugin.json.").arg(source));
+        QString text = tr("\"%1\" does not contain a valid plugin.json.").arg(source);
+        if (!manifest.error.isEmpty())
+            text += QLatin1Char('\n') + manifest.error;
+        QMessageBox::warning(this, tr("AIditor"), text);
         return;
     }
 

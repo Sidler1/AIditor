@@ -22,6 +22,7 @@
 #include <functional>
 #include <memory>
 
+#include "GrantedFolder.h"
 #include "RealSandbox.h"
 #include "UnixSockets.h"
 #include "ai/MemoryService.h"
@@ -203,7 +204,8 @@ private:
     }
     void show(const QString &filter) const;
 
-    QTemporaryDir m_environment;
+    QTemporaryDir m_environment{grantedFolderTemplate()};
+    QTemporaryDir m_runtime; // not in a granted folder, which would be refused
     std::unique_ptr<QTemporaryDir> m_dir;
     QString m_root;
     FakeServices m_services;
@@ -224,7 +226,8 @@ void TstMemoryModes::initTestCase()
                        m_environment.filePath("config"));
     QCoreApplication::setOrganizationName("AIditorTest");
     QCoreApplication::setApplicationName("tst_memorymodes");
-    qputenv("XDG_RUNTIME_DIR", QFile::encodeName(m_environment.path())); // socket of the proxy
+    QVERIFY(m_runtime.isValid());
+    qputenv("XDG_RUNTIME_DIR", QFile::encodeName(m_runtime.path())); // socket of the proxy
 
     m_realPath = qgetenv("PATH");
     const QString python = QStandardPaths::findExecutable("python3");
