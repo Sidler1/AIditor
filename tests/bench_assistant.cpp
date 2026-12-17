@@ -194,8 +194,6 @@ template <typename F>
 bool runEventsUntil(F &&condition)
 {
     const QDeadlineTimer deadline(kTimeoutMs);
-    QTimer wake;
-    wake.start(kKeyIntervalMs);
     while (!condition() && !deadline.hasExpired())
         QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents);
     return condition();
