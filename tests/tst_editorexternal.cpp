@@ -1,5 +1,6 @@
 // A file deleted on disk and created again: the tab notices it, reloads when
 // the text was not edited, asks when it was, and watches the file again.
+// Save does not write over a file that changed on disk unnoticed.
 #include <QtTest>
 
 #include <QFileSystemWatcher>
@@ -19,6 +20,12 @@ void writeFile(const QString &path, const QByteArray &content)
     QVERIFY(file.open(QIODevice::WriteOnly));
     QCOMPARE(file.write(content), content.size());
     QVERIFY(file.commit());
+}
+
+QByteArray readFile(const QString &path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
 }
 
 // The watcher of the editor: what it watches is what the tab notices.
@@ -244,6 +251,62 @@ private slots:
         writeFile(m_path, "three\n");
         QTRY_COMPARE(reloaded.size(), 1);
         QCOMPARE(editor.exactText(), "three\n");
+    }
+
+    // Another program wrote the file right before Save, so the tab has not
+    // noticed it yet: Save refuses until told to overwrite.
+    void saveRefusesChangeNobodyNoticed()
+    {
+        EditorWidget editor;
+        QVERIFY(editor.loadFile(m_path));
+        QVERIFY(!editor.diskChangedSinceSync());
+        typeAtEnd(editor, "mine\n");
+        writeFile(m_path, "theirs\n");
+
+        QVERIFY(editor.diskChangedSinceSync());
+        QVERIFY(!editor.saveFile());
+        QCOMPARE(readFile(m_path), "theirs\n");
+        QCOMPARE(editor.exactText(), "one\ntwo\nmine\n");
+        QVERIFY(editor.document()->isModified());
+
+        QVERIFY(editor.saveFile({}, EditorWidget::DiskChange::Overwrite));
+        QCOMPARE(readFile(m_path), "one\ntwo\nmine\n");
+        QVERIFY(!editor.document()->isModified());
+        QVERIFY(!editor.diskChangedSinceSync());
+        QVERIFY(editor.saveFile());
+    }
+
+    // The file is back after it was deleted, even with the same bytes: Save
+    // refuses until told to overwrite.
+    void saveRefusesFileBackAfterDeletion()
+    {
+        EditorWidget editor;
+        QVERIFY(editor.loadFile(m_path));
+        QVERIFY(QFile::remove(m_path));
+        QTRY_VERIFY(editor.isMissingOnDisk());
+        QVERIFY(!editor.diskChangedSinceSync());
+        writeFile(m_path, "one\ntwo\n");
+
+        QVERIFY(editor.diskChangedSinceSync());
+        QVERIFY(!editor.saveFile());
+        QVERIFY(editor.saveFile({}, EditorWidget::DiskChange::Overwrite));
+        QVERIFY(!editor.isMissingOnDisk());
+        QVERIFY(!editor.diskChangedSinceSync());
+    }
+
+    // Save to the same path through Save As is checked too; another path is not.
+    void saveAsChecksOnlyTheOwnPath()
+    {
+        EditorWidget editor;
+        QVERIFY(editor.loadFile(m_path));
+        writeFile(m_path, "theirs\n");
+        QVERIFY(!editor.saveFile(m_path));
+        QCOMPARE(readFile(m_path), "theirs\n");
+
+        const QString copy = m_files->filePath("copy.txt");
+        QVERIFY(editor.saveFile(copy));
+        QCOMPARE(readFile(copy), "one\ntwo\n");
+        QCOMPARE(readFile(m_path), "theirs\n");
     }
 
 private:
