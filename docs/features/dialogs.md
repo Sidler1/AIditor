@@ -14,5 +14,5 @@ ignores the default button, so that Enter could delete a file.
 Settings → Advanced shows the editor settings as JSON. OK and Apply check the whole text before any page is
 saved. If it is not valid JSON, or a known setting has the wrong type or is out of range, the dialog stays
 open on this page and names the line and column below the field; the typed text stays. Known settings are
-`fontFamily` (text), `fontSize` (8 to 32), `tabWidth` (2 to 8), `trimTrailingWhitespace` and `wordWrap`
-(true or false). Other names are stored unchecked. The rules are in `src/app/SettingsJson.cpp`.
+`fontFamily` (text), `fontSize` (8 to 32), `tabWidth` (2 to 8), `indentWithSpaces`,
+`trimTrailingWhitespace` and `wordWrap` (true or false; see [Indentation](editor.md#indentation)). Other names are stored unchecked. The rules are in `src/app/SettingsJson.cpp`.

@@ -99,6 +99,26 @@ public:
     // and kept in step with the font (zoom, settings changes).
     void setTabWidth(int columns);
 
+    // Indent style, used by Tab, Enter after an opener and indenting a selection.
+    // In this order: the override of the file, tabs for a Makefile, the style the
+    // first indented lines clearly use on load, and the "Indent with spaces" setting.
+    void setIndentWithSpaces(bool spaces);
+    void setIndentSpaces(int width); // override: spaces, width columns per level
+    void setIndentTabs();            // override: tabs
+    void clearIndentOverride();
+    bool indentsWithSpaces() const
+    {
+        return m_indentSpaces;
+    }
+    // Columns of one indent level.
+    int indentWidth() const
+    {
+        return m_indentWidth;
+    }
+    // The text that indents from column to the next level: one tab, or spaces up
+    // to the next multiple of indentWidth().
+    QString indentText(int column = 0) const;
+
     // Zoom is a window-wide point-size delta over the configured base font;
     // the window owns the level and applies it to every editor.
     void setBaseFont(const QFont &font);
@@ -145,6 +165,8 @@ signals:
     // File/folder drops are an app concern (open them), not a text insert.
     void urlsDropped(const QList<QUrl> &urls);
     void lineEndingChanged(bool crlf);
+    // indentsWithSpaces() or indentWidth() changed.
+    void indentStyleChanged();
     // BOM presence or decode-error state changed (load, reload).
     void encodingChanged();
     // Ctrl+wheel over this editor; the window applies the delta to all tabs.
@@ -200,10 +222,10 @@ private:
     bool handleIndent(QKeyEvent *event);
     void indentSelection(bool outdent);
     void updateBracketMatch();
-    int indentWidth() const
-    {
-        return m_tabWidth;
-    }
+    enum class IndentChoice { None, Spaces, Tabs };
+    void detectIndentStyle();
+    void updateIndentStyle();
+    int columnAfter(const QString &text) const;
     void applyTabStopDistance();
     void watchCurrentFile();
     void handleExternalChange();
@@ -247,6 +269,12 @@ private:
     int m_untitledNumber = 0;
     bool m_crlf = false;
     int m_tabWidth = 4;
+    bool m_spacesSetting = true;
+    IndentChoice m_detectedIndent = IndentChoice::None;
+    IndentChoice m_indentOverride = IndentChoice::None;
+    int m_overrideWidth = 4;
+    bool m_indentSpaces = true; // in effect
+    int m_indentWidth = 4;      // in effect
     bool m_utf8Bom = false;
     bool m_decodeError = false;
     bool m_degraded = false;

@@ -80,6 +80,11 @@ int SettingsDialog::editorTabWidth()
     return QSettings().value(QStringLiteral("editor/tabWidth"), 4).toInt();
 }
 
+bool SettingsDialog::editorIndentWithSpaces()
+{
+    return QSettings().value(QStringLiteral("editor/indentWithSpaces"), true).toBool();
+}
+
 bool SettingsDialog::trimTrailingWhitespaceOnSave()
 {
     return QSettings().value(QStringLiteral("editor/trimTrailingWhitespace"), false).toBool();
@@ -94,6 +99,7 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     , m_fontBox(new QFontComboBox(this))
     , m_fontSize(new QSpinBox(this))
     , m_tabWidth(new QSpinBox(this))
+    , m_indentWithSpaces(new QCheckBox(tr("Indent with spaces"), this))
     , m_trimTrailingWs(new QCheckBox(tr("Trim trailing whitespace on save"), this))
     , m_paths(new QListWidget(this))
 {
@@ -202,6 +208,8 @@ QWidget *SettingsDialog::createAppearancePage()
     m_fontBox->setCurrentFont(QFont(current.family()));
     m_fontSize->setValue(current.pointSize());
     m_tabWidth->setValue(editorTabWidth());
+    m_indentWithSpaces->setObjectName(QStringLiteral("indentWithSpaces"));
+    m_indentWithSpaces->setChecked(editorIndentWithSpaces());
     m_trimTrailingWs->setChecked(trimTrailingWhitespaceOnSave());
 
     // One QFormLayout for the whole page — section headers span both columns,
@@ -219,6 +227,10 @@ QWidget *SettingsDialog::createAppearancePage()
     form->addRow(tr("Font:"), m_fontBox);
     form->addRow(tr("Font size:"), m_fontSize);
     form->addRow(tr("Tab width:"), m_tabWidth);
+    form->addRow(QString(), m_indentWithSpaces);
+    form->addRow(QString(), mutedCaption(tr("A file that already indents in one way keeps "
+                                            "it. Makefiles always use tabs."),
+                                         page));
     form->addRow(QString(), m_trimTrailingWs);
     form->addRow(sectionHeader(tr("Search"), page));
     m_excludeFolders =
@@ -679,6 +691,7 @@ void SettingsDialog::applySettings(bool close)
     settings.setValue(QStringLiteral("editor/fontFamily"), m_fontBox->currentFont().family());
     settings.setValue(QStringLiteral("editor/fontSize"), m_fontSize->value());
     settings.setValue(QStringLiteral("editor/tabWidth"), m_tabWidth->value());
+    settings.setValue(QStringLiteral("editor/indentWithSpaces"), m_indentWithSpaces->isChecked());
     settings.setValue(QStringLiteral("editor/trimTrailingWhitespace"),
                       m_trimTrailingWs->isChecked());
     FindInFilesDock::setExcludedFolders({m_excludeFolders->text()});
