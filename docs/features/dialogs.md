@@ -16,3 +16,19 @@ saved. If it is not valid JSON, or a known setting has the wrong type or is out 
 open on this page and names the line and column below the field; the typed text stays. Known settings are
 `fontFamily` (text), `fontSize` (8 to 32), `tabWidth` (2 to 8), `indentWithSpaces`,
 `trimTrailingWhitespace` and `wordWrap` (true or false; see [Indentation](editor.md#indentation)). Other names are stored unchecked. The rules are in `src/app/SettingsJson.cpp`.
+
+## Keyboard shortcuts
+
+Settings → Keyboard lists every menu command with a field for its key. While you type, the field is
+checked against the keys of all other commands, also the second key of a command such as Close tab
+(Ctrl+F4 and Ctrl+W) and the start of a chord (Ctrl+K collides with Ctrl+K, Ctrl+C). A collision is
+named below the field ("Already used by New file"); "Take over" removes the colliding key from the
+other command, which keeps its other keys, and leaves it with this one. OK and Apply refuse while a
+command changed in the dialog still collides: the dialog stays open on the Keyboard page and saves
+nothing. Clashes the keys already had before the dialog opened do not block saving.
+
+"Reset" next to each field brings back all keys the command has by default. A command whose keys
+equal its defaults has no entry in the settings: Apply removes `shortcuts/<command>` instead of
+storing the default keys. Other values are stored with all keys, as `Ctrl+F4; Ctrl+W`. The
+defaults are the keys the window gives the actions in `src/app/MainWindow.cpp`;
+`SettingsDialog::applyShortcutOverrides` remembers them before it applies a stored value.

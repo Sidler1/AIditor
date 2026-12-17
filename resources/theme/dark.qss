@@ -1517,6 +1517,7 @@ QPushButton#actionOrigin:disabled {
 
 QLabel#memoryProblem,
 QLabel#advancedProblem,
+QLabel#shortcutConflict,
 QLabel#actionProblem {
     color: #ff5555;
     font-size: 12px;

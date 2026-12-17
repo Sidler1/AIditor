@@ -289,9 +289,10 @@ private slots:
         for (int row = 0; row < form->rowCount(); ++row) {
             auto *label =
                 qobject_cast<QLabel *>(form->itemAt(row, QFormLayout::LabelRole)->widget());
-            if (label && label->text() == "Toggle line comment")
-                field = qobject_cast<QKeySequenceEdit *>(
-                    form->itemAt(row, QFormLayout::FieldRole)->widget());
+            // The field column holds the key field and its Reset button.
+            QWidget *column = form->itemAt(row, QFormLayout::FieldRole)->widget();
+            if (label && label->text() == "Toggle line comment" && column)
+                field = column->findChild<QKeySequenceEdit *>();
         }
         QVERIFY(field);
         QCOMPARE(field->keySequence(), QKeySequence(QStringLiteral("Ctrl+/")));

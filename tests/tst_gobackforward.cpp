@@ -380,8 +380,9 @@ private slots:
         for (int row = 0; row < form->rowCount(); ++row) {
             auto *label =
                 qobject_cast<QLabel *>(form->itemAt(row, QFormLayout::LabelRole)->widget());
-            auto *field = qobject_cast<QKeySequenceEdit *>(
-                form->itemAt(row, QFormLayout::FieldRole)->widget());
+            // The field column holds the key field and its Reset button.
+            QWidget *column = form->itemAt(row, QFormLayout::FieldRole)->widget();
+            auto *field = column ? column->findChild<QKeySequenceEdit *>() : nullptr;
             if (label && field)
                 keys.insert(label->text(), field->keySequence());
         }
