@@ -51,8 +51,8 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 | `tst_gitstatus` | `tests/tst_gitstatus.cpp` | Git status: parsing of fixed `git status` output (names, renames, branch), and with a real git the colors and the branch of the Explorer, also for a subfolder or a link |
 | `tst_pathconfinement` | `tests/tst_pathconfinement.cpp` | Keeping plugin paths inside the project |
 | `tst_networkproxy` | `tests/tst_networkproxy.cpp` | The [proxy for host lists](features/plugin-permissions.md#network-proxy): listed and unlisted hosts, names that lead to local addresses, malformed requests, and the tunnel |
-| `tst_pluginsandbox` | `tests/tst_pluginsandbox.cpp` | The [way of a plugin to the network](features/plugin-permissions.md#from-the-plugin-to-the-proxy): arguments for `bwrap`, the relay `aiditor-netbridge`, and the proxy that starts and ends with a plugin. Also that [refused paths](features/plugin-permissions.md#refused-paths) from the manifest or the settings keep a plugin from starting |
-| `tst_pluginhost` | `tests/tst_pluginhost.cpp` | The assistant API of the plugin host (`assistant.toolCall`) and the rights the user confirms |
+| `tst_pluginsandbox` | `tests/tst_pluginsandbox.cpp` | The [way of a plugin to the network](features/plugin-permissions.md#from-the-plugin-to-the-proxy): arguments for `bwrap`, the relay `aiditor-netbridge`, and the proxy that starts and ends with a plugin. Also that [refused paths](features/plugin-permissions.md#refused-paths) from the manifest or the settings keep a plugin from starting, and which [project folder](features/plugins.md#starting-and-project-changes) a plugin gets at launch and after a change |
+| `tst_pluginhost` | `tests/tst_pluginhost.cpp` | The assistant API of the plugin host (`assistant.toolCall`), [stopping](features/plugins.md#stopping-a-plugin) a plugin and starting it again, also when the project changes, and the rights the user confirms |
 | `tst_editapproval` | `tests/tst_editapproval.cpp` | Holding, accepting and rejecting suggested changes, conflicts, and the line diff |
 | `tst_diffpreview` | `tests/tst_diffpreview.cpp` | The panel for suggested changes and the way of an accepted change into the editor |
 | `tst_assistantstream` | `tests/tst_assistantstream.cpp` | [Streamed answers](features/ai-actions.md#streamed-answers): pieces of any size look like the whole text, finished blocks stay, updates at most every 50 ms, and all text is shown when a turn ends, fails or is stopped |
@@ -60,7 +60,7 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 | `bench_assistant` | `tests/bench_assistant.cpp` | Time limits for typing in a 200,000-line file while a plugin streams an answer of 64 KiB ([limits](features/ai-actions.md#guardrails)) |
 | `tst_treesitter` | `tests/tst_treesitter.cpp` | The [syntax layer](features/syntax.md): highlighting, functions and classes, parsing after a change and on a worker thread |
 | `tst_editorsyntax` | `tests/tst_editorsyntax.cpp` | [Colors in the editor](features/syntax.md#colors-in-the-editor): before and after a parse, after changes, only in visible lines, and without a grammar |
-| `tst_pluginprocess` | `tests/tst_pluginprocess.cpp` | JSON-RPC between the host and a plugin process, the limit for a line, and many lines at once, also when the plugin ends |
+| `tst_pluginprocess` | `tests/tst_pluginprocess.cpp` | JSON-RPC between the host and a plugin process, the limit for a line, many lines at once, also when the plugin ends, and [stopping](features/plugins.md#stopping-a-plugin) without blocking |
 | `tst_lspclient` | `tests/tst_lspclient.cpp` | The [client for language servers](features/lsp.md): message framing, requests, diagnostics, sandbox arguments and servers that fail |
 | `tst_codemarks` | `tests/tst_codemarks.cpp` | [Language features](features/lsp.md) without a server: UTF-16 positions, problems that move with the text, tooltips, and the choice of a server |
 | `tst_languagefeatures` | `tests/tst_languagefeatures.cpp` | [Language features](features/lsp.md) in the main window: problems, hover, definition, references, late answers, and the editor without a server or with a failed one |
@@ -70,7 +70,7 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 | `tst_dialogbuttons` | `tests/tst_dialogbuttons.cpp` | [Dialogs](features/dialogs.md): English standard buttons on a simulated German desktop, and the questions for unsaved changes, files changed on disk, deleting a file and replacing a plugin. Also the reason when a plugin is not installed |
 | `tst_hinttext` | `tests/tst_hinttext.cpp` | [Hint text](../DESIGN.md#33-text-tiers) with the real stylesheet: one gray, its contrast on dialog and panel, and no label in the color of code comments |
 | `tst_contextbuilder` | `tests/tst_contextbuilder.cpp` | The [context of a run](features/ai-actions.md#context-within-a-budget): budget, what is left out first, local checks, and what is left without a server or a grammar |
-| `tst_aipackage` | `tests/tst_aipackage.cpp` | The [package](features/ai-actions.md#package) for assistant plugins: contents, limits, rights, and its way through two transports |
+| `tst_aipackage` | `tests/tst_aipackage.cpp` | The [package](features/ai-actions.md#package) for assistant plugins: contents, limits, rights, and its way through two transports. Also that the panel stays as it is when the [project changes](features/plugins.md#starting-and-project-changes) |
 | `tst_refactorflow` | `tests/tst_refactorflow.cpp` | ["Refactor with AI"](features/ai-actions.md#refactor-with-ai) from end to end in the main window: accept, reject, stop, errors, notes, and the editor without an assistant |
 | `tst_aieval` | `tests/eval/tst_aieval.cpp` | The [offline eval](features/ai-eval.md): whole file against the context within a budget, with stored answers instead of a model |
 | `tst_memory` | `tests/tst_memory.cpp` | The [AI memory](features/ai-memory.md): format, decisions, locks, versions, limits, log, and files used by two windows |
@@ -123,7 +123,8 @@ skipped if the C++ or the Python grammar is missing.
   arrive, that open requests fail when the plugin exits, and that incomplete
   lines are buffered, also when one line comes in many pieces. With a lowered limit
   it checks that oversized lines are dropped without filling the buffer, and that
-  three in a row stop the plugin.
+  three in a row stop the plugin. With a shorter time limit it checks that `stop()` returns at
+  once and that a plugin that ignores SIGTERM is killed.
 - `tst_gitstatus` creates its repositories in a temporary folder and ignores the git settings of
   the user.
 - `tst_lspclient` starts `tests/fixtures/fake_lsp_server.py`, a small language
@@ -137,7 +138,8 @@ skipped if the C++ or the Python grammar is missing.
   looked up for real.
 - `tst_pluginsandbox` runs the relay without a sandbox. A script in place of `bwrap` asks the
   proxy of a plugin for a host. For refused paths, such a script shows whether the plugin was
-  started and with which arguments. Only `realSandboxReachesOnlyListedHosts` uses the real `bwrap`.
+  started and with which arguments. The same shows the project folder of each start, with the real
+  main window. Only `realSandboxReachesOnlyListedHosts` uses the real `bwrap`.
 - `tst_manifest`, `tst_pluginsandbox` and `tst_memorymodes` need a folder that is not refused. If the
   folder for temporary files lies in `/run`, they create one next to the test program. The build
   folder must then not lie in `/run` as well.

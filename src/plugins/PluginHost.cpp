@@ -12,6 +12,7 @@
 #include <QJsonObject>
 #include <QMetaMethod>
 #include <QSet>
+#include <QTimer>
 
 #include <utility>
 #include <QSettings>
@@ -52,14 +53,15 @@ PluginHost::~PluginHost()
         endRun(runId);
     m_toolPool.waitForDone(); // the worker posts its results to this object
 
-    // stop() waits on the process, which delivers QProcess::finished
-    // synchronously and would run the stopped-lambda that removes the entry
-    // from m_running mid-iteration; detach the plugins first.
+    // Deleted here and not as children: that waits for the processes and fails
+    // open requests, whose handlers use this object. All are stopped first, so
+    // that they end at the same time.
     const QHash<QString, PluginProcess *> running = std::exchange(m_running, {});
     for (PluginProcess *plugin : running) {
         plugin->disconnect(this);
         plugin->stop();
     }
+    qDeleteAll(running);
 }
 
 QString PluginHost::installRoot()
@@ -120,8 +122,11 @@ void PluginHost::discoverPlugins()
 
 bool PluginHost::startPlugin(const QString &id, QWidget *dialogParent)
 {
-    if (m_running.contains(id))
+    if (const PluginProcess *plugin = m_running.value(id)) {
+        if (plugin->isStopping())
+            m_startAfterStop.insert(id, dialogParent);
         return true;
+    }
     const PluginManifest *found = manifestById(id);
     if (!found)
         return false;
@@ -141,8 +146,7 @@ bool PluginHost::startPlugin(const QString &id, QWidget *dialogParent)
         return false;
 
     auto *plugin = new PluginProcess(manifest, this);
-    const QString projectRoot = m_services ? m_services->projectRootPath() : QString();
-    plugin->setProjectRoot(projectRoot);
+    plugin->setProjectRoot(projectRoot());
     if (PluginSandbox::available()) {
         PluginSandbox::createAppFolders();
         const QString error = plugin->useSandbox(PluginSandbox::userExtraPaths());
@@ -176,6 +180,11 @@ bool PluginHost::startPlugin(const QString &id, QWidget *dialogParent)
         endRunsOf(plugin->manifest().id);
         emit pluginStopped(plugin);
         plugin->deleteLater();
+        // Later, since it may open a dialog, and the old process is still emitting.
+        QTimer::singleShot(0, this, [this, id = plugin->manifest().id] {
+            if (m_startAfterStop.contains(id))
+                startPlugin(id, m_startAfterStop.take(id));
+        });
     });
 
     m_running.insert(id, plugin);
@@ -188,8 +197,11 @@ bool PluginHost::startPlugin(const QString &id, QWidget *dialogParent)
 void PluginHost::stopPlugin(const QString &id)
 {
     QSettings().setValue(QStringLiteral("plugins/%1/enabled").arg(id), false);
-    if (PluginProcess *plugin = m_running.value(id))
+    m_startAfterStop.remove(id);
+    if (PluginProcess *plugin = m_running.value(id)) {
+        endRunsOf(id); // now, since the process may take a moment to end
         plugin->stop(); // cleanup happens in the stopped() handler
+    }
 }
 
 void PluginHost::startEnabledPlugins(QWidget *dialogParent)
@@ -201,15 +213,22 @@ void PluginHost::startEnabledPlugins(QWidget *dialogParent)
     }
 }
 
-void PluginHost::notifyProjectChanged(const QString &projectRoot)
+void PluginHost::restartForProject(QWidget *dialogParent)
 {
     for (PluginProcess *plugin : std::as_const(m_running)) {
-        endRunsOf(plugin->manifest().id); // a run belongs to the project it began in
-        plugin->setProjectRoot(projectRoot);
-        plugin->sendNotification(
-            QStringLiteral("host.projectChanged"),
-            QJsonObject{{QStringLiteral("projectRoot"), projectRoot}});
+        const QString id = plugin->manifest().id;
+        endRunsOf(id); // a run belongs to the project it began in
+        // One that is stopping reads the folder when it starts again, if it does.
+        if (plugin->isStopping() || plugin->projectRoot() == projectRoot())
+            continue;
+        m_startAfterStop.insert(id, dialogParent);
+        plugin->stop();
     }
+}
+
+QString PluginHost::projectRoot() const
+{
+    return m_services ? m_services->projectRootPath() : QString();
 }
 
 std::optional<QStringList> PluginHost::confirmedRights(const PluginManifest &manifest,

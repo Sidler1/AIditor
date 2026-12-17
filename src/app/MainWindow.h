@@ -146,7 +146,7 @@ private:
     void insertEditorTab(EditorWidget *editor); // wires it up and selects it
     bool maybeSave(EditorWidget *editor);
     void rebuildPluginsMenu();
-    // Hands the project folder to every part that works on it.
+    // Hands the project folder to every part that works on it. Restarts the plugins.
     void setProjectRoot(const QString &root);
     // Shows a place a language server has named, in its tab or a new one.
     void openLocation(const LspLocation &location);
@@ -247,4 +247,5 @@ private:
     bool m_restoringSession = false;
     // Default dock sizes requested before the window was shown (see showEvent).
     bool m_applyDockSizesOnShow = false;
+    bool m_pluginsStarted = false; // the enabled ones, when the window was first shown
 };

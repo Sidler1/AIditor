@@ -59,7 +59,7 @@ READ_TOOLS = "Read,Grep,Glob"
 # notification handlers run on the stdin thread while a prompt thread is
 # live — guard everything shared.
 _state_lock = threading.Lock()
-project_root = ""      # from host.initialize / host.projectChanged
+project_root = ""      # from host.initialize
 current_model = None   # alias from assistant.setModel; None/"default" = no flag
 session_id = None      # from the CLI's init event; enables --resume
 total_cost_usd = 0.0   # accumulated across the conversation
@@ -389,9 +389,8 @@ def run_claude_with(tools, request_id, package, epoch):
     if resume:
         cmd += ["--resume", resume]
     # Run claude inside the open project so it can read project files (the
-    # sandbox mounts them read-only). The notifications
-    # (host.initialize / host.projectChanged) are authoritative; the env var
-    # only covers plugins started before either arrived.
+    # sandbox mounts them read-only). host.initialize is authoritative; the env
+    # var only covers a prompt that comes before it.
     cwd = root or os.environ.get("AIDITOR_PROJECT_ROOT") or None
     # Notes belong to the host, where the user can see and switch them off.
     env = dict(os.environ, CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
@@ -518,7 +517,7 @@ def handle_run(request_id, params):
 
 def handle_notification(method, params):
     global project_root, current_model, session_id, total_cost_usd, session_generation
-    if method in ("host.initialize", "host.projectChanged"):
+    if method == "host.initialize":
         root = params.get("projectRoot")
         if isinstance(root, str):
             with _state_lock:
