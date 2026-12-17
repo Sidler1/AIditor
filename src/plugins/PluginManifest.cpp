@@ -1,5 +1,7 @@
 #include "PluginManifest.h"
 
+#include "PluginSandbox.h"
+
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -166,6 +168,11 @@ QString readAllRights(const QJsonObject &obj, PluginManifest *manifest)
     }
     if (!readRights(obj.value(QStringLiteral("paths")), &manifest->sandboxPaths))
         return QStringLiteral("paths must be a list of paths");
+    for (const QString &path : std::as_const(manifest->sandboxPaths)) {
+        const QString problem = PluginSandbox::pathProblem(path);
+        if (!problem.isEmpty())
+            return problem;
+    }
     const QString networkError = readNetwork(obj.value(QStringLiteral("network")), manifest);
     if (!networkError.isEmpty())
         return networkError;
