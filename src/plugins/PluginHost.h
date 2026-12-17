@@ -51,7 +51,8 @@ public:
     }
 
     // Asks the user to confirm the manifest's rights on the first start, whenever
-    // it asks for more, and if the sandbox is missing but was there when they
+    // it asks for more, if the sandbox is missing but was there when they
+    // confirmed, and if the plugin's folder or the code in it is not the one they
     // confirmed (PermissionDialog). False if they decline.
     // A successful start marks the plugin enabled (persisted); stopPlugin
     // marks it disabled. startEnabledPlugins restores the set on launch.
@@ -60,7 +61,8 @@ public:
     bool startPlugin(const QString &id, QWidget *dialogParent);
     void stopPlugin(const QString &id);
     void startEnabledPlugins(QWidget *dialogParent);
-    // Stores that the user allowed all rights of the manifest, with or without a sandbox.
+    // Stores that the user allowed all rights of the manifest, with or without a
+    // sandbox, for the plugin's folder and the code now in it. Reads all its files.
     static void storeApproval(const PluginManifest &manifest, bool sandboxed);
 
     // To be called when HostServices::projectRootPath() has changed. Ends all runs.
@@ -172,6 +174,11 @@ private:
     // place that decides whether an earlier approval counts.
     static std::optional<QStringList> confirmedRights(const PluginManifest &manifest,
                                                       bool sandboxed, QWidget *dialogParent);
+    // Why an earlier approval does not count for this folder and fingerprint; empty
+    // if it does.
+    static QString changeSinceApproval(const QString &approvedFolder,
+                                       const QString &approvedFingerprint, const QString &folder,
+                                       const QString &fingerprint);
     // Answers the request with an error unless the user confirmed the right.
     bool checkRight(PluginProcess *plugin, const QJsonValue &id, const QString &permission) const;
 

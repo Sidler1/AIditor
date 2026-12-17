@@ -264,7 +264,6 @@ private slots:
         QVERIFY(QDir().mkpath(bin));
         QVERIFY(QFile::link(python, bin + QStringLiteral("/python3")));
         qputenv("PATH", QFile::encodeName(bin));
-        QSettings().setValue(QStringLiteral("plugins/stream/approvedWithoutSandbox"), true);
 
         const QString plugins = m_environment.filePath(QStringLiteral("plugins"));
         const QString folder = plugins + QLatin1Char('/') + kPlugin;
@@ -274,6 +273,8 @@ private slots:
                       "command": ["python3", "main.py"], "capabilities": ["assistant"]})");
         writeFile(folder + QStringLiteral("/main.py"), kScript);
         writeFile(folder + QStringLiteral("/answer.md"), longAnswer().toUtf8());
+        PluginHost::storeApproval(PluginManifest::fromFile(folder + QStringLiteral("/plugin.json")),
+                                  false);
         qputenv("AIDITOR_PLUGIN_PATH", QFile::encodeName(plugins));
 
         // New labels and code blocks also cost the time to style them.

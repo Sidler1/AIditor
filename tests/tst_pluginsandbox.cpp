@@ -193,7 +193,7 @@ void TstPluginSandbox::enablePlugin()
     replaceBwrap("#!/bin/sh\nprintf '%s\\n' \"$@\" end >> '" +
                  QFile::encodeName(m_dir->filePath("starts")) + "'\nexec cat > /dev/null\n");
     const PluginManifest manifest = writePlugin(false, {"true"}, {"/opt/a:ro"});
-    QSettings().setValue("plugins/demo/approvedPermissions", manifest.grants());
+    PluginHost::storeApproval(manifest, true);
     QSettings().setValue("plugins/demo/enabled", true);
 }
 
@@ -353,7 +353,7 @@ void TstPluginSandbox::pathToSocketsKeepsThePluginFromStarting()
     const PluginManifest manifest =
         writePlugin(false, {"true"}, declared.isEmpty() ? QJsonArray{} : QJsonArray{declared});
     QCOMPARE(manifest.error, QString());
-    QSettings().setValue("plugins/demo/approvedPermissions", manifest.grants());
+    PluginHost::storeApproval(manifest, true);
     if (!added.isEmpty())
         PluginSandbox::setUserExtraPaths({"/opt/harmless", added});
 
@@ -380,7 +380,7 @@ void TstPluginSandbox::harmlessPathsReachTheSandbox()
     const QString file = m_dir->filePath("arguments");
     replaceBwrap("#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + QFile::encodeName(file) + "'\n");
     const PluginManifest manifest = writePlugin(false, {"true"}, {"/opt/a:ro"});
-    QSettings().setValue("plugins/demo/approvedPermissions", manifest.grants());
+    PluginHost::storeApproval(manifest, true);
     PluginSandbox::setUserExtraPaths({"/opt/b"});
 
     FakeServices services;
@@ -575,7 +575,7 @@ sys.stdin.read()
 )");
     const PluginManifest manifest =
         writePlugin(QJsonObject{{"hosts", QJsonArray{"a.example.org"}}}, {"true"});
-    QSettings().setValue("plugins/demo/approvedPermissions", manifest.grants());
+    PluginHost::storeApproval(manifest, true);
     PluginHost host(nullptr);
     host.discoverPlugins();
     QTest::ignoreMessage(QtWarningMsg, "[plugin demo] network: refused, b.example.org:443 is not "
@@ -605,7 +605,7 @@ void TstPluginSandbox::failedProxyKeepsThePluginFromStarting()
     qputenv("XDG_RUNTIME_DIR", QFile::encodeName(runtime));
     const PluginManifest manifest =
         writePlugin(QJsonObject{{"hosts", QJsonArray{"a.example.org"}}}, {"true"});
-    QSettings().setValue("plugins/demo/approvedPermissions", manifest.grants());
+    PluginHost::storeApproval(manifest, true);
 
     PluginHost host(nullptr);
     host.discoverPlugins();

@@ -5,6 +5,7 @@
 #include "PermissionDialog.h"
 #include "PluginProcess.h"
 #include "PluginSandbox.h"
+#include "core/Fingerprint.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -37,14 +38,59 @@ void respondToolResult(PluginProcess *plugin, const QJsonValue &id, const ToolRe
                                     {QStringLiteral("text"), result.text}});
 }
 
-QString approvedRightsKey(const QString &pluginId)
+// What the user allowed for a plugin. Each field is a settings key of its own, so a
+// new field can be added and older records stay readable.
+struct Approval {
+    bool stored = false; // any entry exists
+    QStringList rights;
+    bool withoutSandbox = false; // given while bwrap was missing
+    QString folder;              // canonical; empty in records from before it was stored
+    QString fingerprint;         // of the folder; empty if it could not be made
+};
+
+QString approvalKey(const QString &pluginId, QLatin1StringView name)
 {
-    return QStringLiteral("plugins/%1/approvedPermissions").arg(pluginId);
+    return QStringLiteral("plugins/%1/").arg(pluginId) + name;
 }
 
-QString withoutSandboxKey(const QString &pluginId)
+constexpr QLatin1StringView kRightsKey("approvedPermissions");
+constexpr QLatin1StringView kWithoutSandboxKey("approvedWithoutSandbox");
+constexpr QLatin1StringView kFolderKey("approvedFolder");
+constexpr QLatin1StringView kFingerprintKey("approvedFingerprint");
+
+Approval readApproval(const QString &pluginId)
 {
-    return QStringLiteral("plugins/%1/approvedWithoutSandbox").arg(pluginId);
+    const QSettings settings;
+    Approval approval;
+    for (const QLatin1StringView key : {kRightsKey, kWithoutSandboxKey, kFolderKey})
+        approval.stored = approval.stored || settings.contains(approvalKey(pluginId, key));
+    approval.rights = settings.value(approvalKey(pluginId, kRightsKey)).toStringList();
+    // An older record has no entry and was given with a sandbox.
+    approval.withoutSandbox = settings.value(approvalKey(pluginId, kWithoutSandboxKey)).toBool();
+    approval.folder = settings.value(approvalKey(pluginId, kFolderKey)).toString();
+    approval.fingerprint = settings.value(approvalKey(pluginId, kFingerprintKey)).toString();
+    return approval;
+}
+
+void writeApproval(const QString &pluginId, const Approval &approval)
+{
+    QSettings settings;
+    settings.setValue(approvalKey(pluginId, kRightsKey), approval.rights);
+    settings.setValue(approvalKey(pluginId, kWithoutSandboxKey), approval.withoutSandbox);
+    settings.setValue(approvalKey(pluginId, kFolderKey), approval.folder);
+    settings.setValue(approvalKey(pluginId, kFingerprintKey), approval.fingerprint);
+}
+
+QString folderOf(const PluginManifest &manifest)
+{
+    return QFileInfo(manifest.directory).canonicalFilePath();
+}
+
+// Files that Python writes next to the code when it runs do not count.
+QString fingerprintOf(const QString &folder)
+{
+    return folder.isEmpty() ? QString()
+                            : Fingerprint::ofFolder(folder, Fingerprint::generatedNames());
 }
 
 } // namespace
@@ -95,7 +141,6 @@ QStringList PluginHost::searchPaths()
     dirs << appDir + QStringLiteral("/plugins");
     // Covers running from a build directory inside the source tree.
     dirs << QDir::cleanPath(appDir + QStringLiteral("/../plugins"));
-    dirs << QDir::currentPath() + QStringLiteral("/plugins");
     const QStringList extra =
         qEnvironmentVariable("AIDITOR_PLUGIN_PATH").split(QLatin1Char(':'), Qt::SkipEmptyParts);
     dirs << extra;
@@ -245,32 +290,68 @@ QString PluginHost::projectRoot() const
 
 void PluginHost::storeApproval(const PluginManifest &manifest, bool sandboxed)
 {
-    QSettings settings;
-    settings.setValue(approvedRightsKey(manifest.id), manifest.grants());
-    settings.setValue(withoutSandboxKey(manifest.id), !sandboxed);
+    const QString folder = folderOf(manifest);
+    writeApproval(manifest.id, {.stored = true,
+                                .rights = manifest.grants(),
+                                .withoutSandbox = !sandboxed,
+                                .folder = folder,
+                                .fingerprint = fingerprintOf(folder)});
+}
+
+QString PluginHost::changeSinceApproval(const QString &approvedFolder,
+                                        const QString &approvedFingerprint, const QString &folder,
+                                        const QString &fingerprint)
+{
+    if (approvedFolder.isEmpty())
+        return tr("This approval is from an older version of AIditor, which did not record the "
+                  "code of the plugin.");
+    if (approvedFolder != folder)
+        return tr("The plugin was found in another folder: %1").arg(folder);
+    if (fingerprint.isEmpty())
+        return tr("The code of this plugin cannot be checked, for example because a link leads "
+                  "out of its folder. AIditor asks at every start.");
+    if (fingerprint != approvedFingerprint)
+        return tr("The code of this plugin has changed.");
+    return {};
 }
 
 std::optional<QStringList> PluginHost::confirmedRights(const PluginManifest &manifest,
                                                        bool sandboxed, QWidget *dialogParent)
 {
     const QStringList grants = manifest.grants();
-    const QSettings settings;
-    const QStringList approved = settings.value(approvedRightsKey(manifest.id)).toStringList();
-    const bool allApproved =
-        std::all_of(grants.cbegin(), grants.cend(),
-                    [&approved](const QString &grant) { return approved.contains(grant); });
-    // Without a sandbox the plugin can reach everything, so only an approval given with
-    // that warning counts. An older one has no entry and was given with a sandbox.
-    const bool warned = settings.value(withoutSandboxKey(manifest.id), false).toBool();
-    if (allApproved && (sandboxed || warned))
+    // In a sandbox a plugin without rights gains nothing from an approval.
+    if (grants.isEmpty() && sandboxed)
         return grants;
 
-    // If only the sandbox is missing, no right is new: ask as on a first start.
-    PermissionDialog dialog(manifest, allApproved ? QStringList() : approved, sandboxed,
-                            dialogParent);
+    const Approval approval = readApproval(manifest.id);
+    const bool allApproved =
+        std::all_of(grants.cbegin(), grants.cend(),
+                    [&approval](const QString &grant) { return approval.rights.contains(grant); });
+    // Without a sandbox the plugin can reach everything, so only an approval given with
+    // that warning counts.
+    const bool warned = approval.withoutSandbox;
+    // An approval counts only for the code it was given for. Read at each start, so
+    // that a change made while AIditor runs counts too, and before the dialog, so
+    // that a change during it asks next time.
+    const QString folder = folderOf(manifest);
+    const QString fingerprint = fingerprintOf(folder);
+    const QString change =
+        approval.stored
+            ? changeSinceApproval(approval.folder, approval.fingerprint, folder, fingerprint)
+            : QString();
+    if (allApproved && (sandboxed || warned) && change.isEmpty())
+        return grants;
+
+    // If only the sandbox or the code is new, no right is: ask as on a first start.
+    PermissionDialog dialog(manifest, allApproved ? QStringList() : approval.rights, sandboxed,
+                            change, dialogParent);
     if (dialog.exec() != QDialog::Accepted)
         return std::nullopt;
-    storeApproval(manifest, sandboxed);
+    writeApproval(manifest.id, {.stored = true,
+                                .rights = grants,
+                                .withoutSandbox = !sandboxed,
+                                .folder = folder,
+                                .fingerprint = fingerprint});
     return grants;
 }
 

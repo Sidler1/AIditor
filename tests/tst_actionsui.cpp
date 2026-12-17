@@ -127,9 +127,8 @@ private slots:
         QSettings settings;
         settings.clear();
         settings.setValue(QStringLiteral("lsp/cpp/enabled"), false); // start no real server
-        settings.setValue(QStringLiteral("plugins/hostapi/approvedPermissions"),
-                          QStringList{"assistant.context", "assistant.edit", "assistant.memory"});
-        settings.setValue(QStringLiteral("plugins/hostapi/approvedWithoutSandbox"), true);
+        PluginHost::storeApproval(PluginManifest::fromFile(AIDITOR_FIXTURES "/hostapi/plugin.json"),
+                                  false);
         m_dir = std::make_unique<QTemporaryDir>();
         QVERIFY(m_dir->isValid());
         m_root = QFileInfo(m_dir->path()).canonicalFilePath() + QStringLiteral("/proj");
