@@ -2,6 +2,7 @@
 
 #include <QDockWidget>
 #include <QList>
+#include <QSet>
 
 #include <functional>
 #include <optional>
@@ -94,6 +95,7 @@ private:
     void connectSignals();
 
     void onPluginStarted(PluginProcess *plugin);
+    void onPluginStopped(PluginProcess *plugin);
     void refreshPlugins();
     void sendPrompt();
     // Sends this as a run. If that is not possible, the user is told why and the
@@ -147,6 +149,10 @@ private:
     QWidget *m_scrollBody;
     QVBoxLayout *m_messages; // message widgets + one trailing stretch item
     AssistantMessageWidget *m_lastMessage = nullptr;
+    // Assistants that were stopped only to start again, and the one of them that was
+    // selected. A restart neither opens the dock nor selects another assistant.
+    QSet<QString> m_restarting;
+    QString m_selectedBefore;
     QPlainTextEdit *m_input;
     QPushButton *m_sendButton;
     QPushButton *m_stopButton; // enabled only while a prompt is running

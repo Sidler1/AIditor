@@ -1,10 +1,11 @@
 // Tests for the way of a plugin to the network: the arguments for bwrap, the relay
 // aiditor-netbridge, and the proxy that a plugin process brings along. Also for the
-// paths that would lead around the proxy. Only realSandboxReachesOnlyListedHosts uses
-// the real bwrap.
+// paths that would lead around the proxy, and for the project folder a plugin gets at
+// launch and after a change. Only realSandboxReachesOnlyListedHosts uses the real bwrap.
 #include "GrantedFolder.h"
 #include "RealSandbox.h"
 #include "UnixSockets.h"
+#include "app/MainWindow.h"
 #include "plugins/HostServices.h"
 #include "plugins/NetworkProxy.h"
 #include "plugins/PermissionDialog.h"
@@ -106,6 +107,12 @@ private slots:
     void pathToSocketsKeepsThePluginFromStarting();
     void harmlessPathsReachTheSandbox();
 
+    void launchMountsTheRestoredProject();
+    void rightsDialogWaitsForTheWindow();
+    void projectChangeMountsOnlyTheNewProject();
+    void quickProjectChangesEndWithTheLast_data();
+    void quickProjectChangesEndWithTheLast();
+
     void bridgeRunsTheCommand();
     void bridgeNeedsItsPort();
     void bridgeConnectsToTheSocket();
@@ -120,6 +127,13 @@ private:
                                const QJsonArray &paths = {});
     // Puts this script in the place of bwrap.
     void replaceBwrap(const QByteArray &script);
+    // Enables the plugin and puts a script in the place of bwrap that notes its
+    // arguments and stays.
+    void enablePlugin();
+    // The arguments of each start so far.
+    QList<QStringList> starts() const;
+    // Creates this project as the one of the last session.
+    QString createProject(const QString &name) const;
 
     const QString m_bridge = QCoreApplication::applicationDirPath() + "/aiditor-netbridge";
     QByteArray m_realPath;
@@ -172,6 +186,36 @@ void TstPluginSandbox::replaceBwrap(const QByteArray &script)
     writeFile(path, script);
     QVERIFY(QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
     qputenv("PATH", QFile::encodeName(m_dir->filePath("bin")) + ':' + m_realPath);
+}
+
+void TstPluginSandbox::enablePlugin()
+{
+    replaceBwrap("#!/bin/sh\nprintf '%s\\n' \"$@\" end >> '" +
+                 QFile::encodeName(m_dir->filePath("starts")) + "'\nexec cat > /dev/null\n");
+    const PluginManifest manifest = writePlugin(false, {"true"}, {"/opt/a:ro"});
+    QSettings().setValue("plugins/demo/approvedPermissions", manifest.grants());
+    QSettings().setValue("plugins/demo/enabled", true);
+}
+
+QList<QStringList> TstPluginSandbox::starts() const
+{
+    QFile file(m_dir->filePath("starts"));
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    QStringList texts = QString::fromUtf8(file.readAll()).split("\nend\n");
+    texts.removeLast(); // empty, or not complete yet
+    QList<QStringList> result;
+    for (const QString &text : std::as_const(texts))
+        result << text.split('\n');
+    return result;
+}
+
+QString TstPluginSandbox::createProject(const QString &name) const
+{
+    const QString path = m_dir->filePath(name);
+    QDir().mkpath(path);
+    QSettings().setValue("session/projectRoot", path);
+    return path;
 }
 
 // Arguments for bwrap ---------------------------------------------------------
@@ -350,6 +394,101 @@ void TstPluginSandbox::harmlessPathsReachTheSandbox()
     const QStringList args = QString::fromUtf8(written.readAll()).split('\n');
     QVERIFY(endOf(args, {"--ro-bind-try", "/opt/a", "/opt/a"}) > 0);
     QVERIFY(endOf(args, {"--bind-try", "/opt/b", "/opt/b"}) > 0);
+}
+
+// The project folder ------------------------------------------------------------
+
+void TstPluginSandbox::launchMountsTheRestoredProject()
+{
+    enablePlugin();
+    const QString project = createProject("project-a");
+    MainWindow window; // as main() does it
+    window.restoreSession();
+    window.show();
+
+    QTRY_COMPARE(starts().size(), 1);
+    QVERIFY(endOf(starts().first(), {"--bind", project, project}) > 0);
+}
+
+void TstPluginSandbox::rightsDialogWaitsForTheWindow()
+{
+    enablePlugin();
+    QSettings().remove("plugins/demo/approvedPermissions");
+    QTimer timer;
+    QList<bool> windowVisible; // for each dialog
+    std::unique_ptr<MainWindow> window;
+    connect(&timer, &QTimer::timeout, this, [&] {
+        if (auto *dialog = qobject_cast<PermissionDialog *>(QApplication::activeModalWidget())) {
+            windowVisible << (window && window->isVisible());
+            dialog->reject();
+        }
+    });
+    timer.start(5);
+
+    window = std::make_unique<MainWindow>();
+    window->restoreSession();
+    window->show();
+    QTRY_VERIFY(!windowVisible.isEmpty());
+    QCOMPARE(windowVisible, QList<bool>{true});
+    QCOMPARE(starts().size(), 0);
+}
+
+void TstPluginSandbox::projectChangeMountsOnlyTheNewProject()
+{
+    enablePlugin();
+    const QString before = createProject("project-a");
+    MainWindow window;
+    window.restoreSession();
+    window.show();
+    QTRY_COMPARE(starts().size(), 1);
+
+    const QString after = createProject("project-b");
+    window.showAllPanels(after);
+    const QString enabled = "plugins/demo/enabled";
+    QVERIFY(QSettings().value(enabled).toBool()); // also if the app ended now
+    QTRY_COMPARE(starts().size(), 2);
+    const QStringList args = starts().last();
+    QVERIFY(endOf(args, {"--bind", after, after}) > 0);
+    QVERIFY(!args.contains(before));
+    QCOMPARE(window.pluginHost()->runningPlugin(kPlugin)->projectRoot(), after);
+    QVERIFY(QSettings().value(enabled).toBool());
+}
+
+void TstPluginSandbox::quickProjectChangesEndWithTheLast_data()
+{
+    QTest::addColumn<bool>("startedBetween"); // the second change comes after the new start
+    QTest::newRow("while the old process stops") << false;
+    QTest::newRow("while the new process starts") << true;
+}
+
+void TstPluginSandbox::quickProjectChangesEndWithTheLast()
+{
+    QFETCH(bool, startedBetween);
+    enablePlugin();
+    const QString first = createProject("project-a");
+    MainWindow window;
+    window.restoreSession();
+    window.show();
+    QTRY_COMPARE(starts().size(), 1);
+    const PluginHost *host = window.pluginHost();
+    QSignalSpy started(host, &PluginHost::pluginStarted);
+    QSignalSpy stopped(host, &PluginHost::pluginStopped);
+
+    const QString second = createProject("project-b");
+    const QString last = createProject("project-c");
+    window.showAllPanels(second);
+    if (startedBetween)
+        QTRY_COMPARE(started.size(), 1);
+    window.showAllPanels(last);
+
+    QTRY_VERIFY(endOf(starts().last(), {"--bind", last, last}) > 0);
+    QVERIFY(!starts().last().contains(first) && !starts().last().contains(second));
+    const int changes = startedBetween ? 2 : 1; // the first one is skipped if it came too late
+    QCoreApplication::processEvents();          // one start too many would come now
+    QCOMPARE(stopped.size(), changes);
+    QCOMPARE(started.size(), changes);
+    QCOMPARE(host->runningPlugins().size(), 1);
+    QCOMPARE(host->runningPlugin(kPlugin)->projectRoot(), last);
 }
 
 // The relay -------------------------------------------------------------------

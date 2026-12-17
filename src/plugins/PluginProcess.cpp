@@ -13,12 +13,16 @@
 namespace {
 constexpr int kMaxOversizedLines = 3; // in a row
 constexpr int kSliceMs = 5;           // of handling lines, then the event loop runs
+constexpr int kKillAfterMs = 2000;    // if the process ignores stop()
 } // namespace
 
 PluginProcess::PluginProcess(const PluginManifest &manifest, QObject *parent)
     : QObject(parent)
     , m_manifest(manifest)
 {
+    m_killTimer.setSingleShot(true);
+    m_killTimer.setInterval(kKillAfterMs);
+    connect(&m_killTimer, &QTimer::timeout, &m_process, &QProcess::kill);
     m_nextSlice.setSingleShot(true);
     connect(&m_nextSlice, &QTimer::timeout, this,
             [this] { handleLines(QDeadlineTimer(kSliceMs)); });
@@ -43,7 +47,11 @@ PluginProcess::PluginProcess(const PluginManifest &manifest, QObject *parent)
 
 PluginProcess::~PluginProcess()
 {
-    if (m_process.state() != QProcess::NotRunning) {
+    stop();
+    if (m_process.state() == QProcess::NotRunning)
+        return;
+    // Without an event loop the timer cannot fire. It has no time left if it did before.
+    if (!m_process.waitForFinished(qMax(0, m_killTimer.remainingTime()))) {
         m_process.kill();
         m_process.waitForFinished(500);
     }
@@ -103,13 +111,11 @@ void PluginProcess::start()
 
 void PluginProcess::stop()
 {
-    if (m_process.state() == QProcess::NotRunning)
+    if (m_process.state() == QProcess::NotRunning || m_stopping)
         return;
+    m_stopping = true;
+    m_killTimer.start();
     m_process.terminate();
-    if (!m_process.waitForFinished(1500)) {
-        m_process.kill();
-        m_process.waitForFinished(500);
-    }
 }
 
 qint64 PluginProcess::sendRequest(const QString &method, const QJsonObject &params,
@@ -186,7 +192,7 @@ void PluginProcess::dropOversizedLine()
         return;
     qWarning("[plugin %s] stopped after %d oversized lines in a row", qPrintable(m_manifest.id),
              m_oversizedLines);
-    // Not stop(): it waits, and the plugin could go on writing meanwhile.
+    // Not stop(): the plugin could go on writing until it ends.
     m_process.closeReadChannel(QProcess::StandardOutput);
     m_process.kill();
 }
@@ -234,6 +240,8 @@ void PluginProcess::notifyStopped()
     if (m_stopNotified)
         return;
     m_stopNotified = true;
+    m_stopping = false;
+    m_killTimer.stop();
     handleLines(QDeadlineTimer::Forever); // the rest, which may answer a request
     failPendingRequests(tr("plugin stopped"));
     emit stopped();

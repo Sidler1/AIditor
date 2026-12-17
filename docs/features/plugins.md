@@ -30,13 +30,28 @@ Notifications from the host to the plugin:
 | Method | When | Parameters |
 |---|---|---|
 | `host.initialize` | The process has started | `hostVersion`, `projectRoot`, `permissions` |
-| `host.projectChanged` | The user opens another folder | `projectRoot` |
 | `assistant.setModel` | The user picks a model | `model` |
 | `assistant.newSession` | The user starts a new conversation | none |
 | `assistant.cancel` | The user presses Stop | `run`; none for `assistant.prompt` |
 
-The sandbox keeps the folder it was started with, so the plugin needs a restart
-to reach the files of a new project itself.
+### Starting and project changes
+
+AIditor starts the enabled plugins when its window is on screen and the last session or the files from
+the command line are open. So the sandbox gets the right project folder, and the dialog for rights comes
+after the window. A plugin keeps its folder until it ends. When the user opens another folder,
+AIditor therefore stops each running plugin and starts it again with the new one. It stays enabled,
+and the conversation with the assistant begins anew. If the folder changes again before that, the
+plugin starts only once, with the last folder.
+
+### Stopping a plugin
+
+AIditor sends SIGTERM and does not wait, so the window stays usable. A plugin that still runs after
+2 seconds is killed.
+
+- Its runs end at once, and it gets no new ones. Open requests to it fail when the process has ended.
+- If the user starts the plugin again before that, the new process starts after the old one has
+  ended. The same happens when an installed plugin is replaced.
+- Only closing AIditor waits: all plugins get SIGTERM together and share the 2 seconds.
 
 ### Assistant plugins
 
@@ -218,8 +233,8 @@ itself (`PathConfinement`, `AssistantTools`):
 - A plugin with `"workspace": "read"` can read every file of the project itself,
   also `.env`, but change none. With `none` it has no access at all. Granted paths
   do not open more of the project.
-- The sandbox keeps the folder it was started with. After another project was
-  opened, restart the plugin.
+- The sandbox shows only the folder that is open. After a change the plugin
+  [starts again](#starting-and-project-changes) with the new one.
 - Folders the user adds under **Settings > Plugins > Additional allowed paths** are
   open to all plugins. Some folders are [refused](plugin-permissions.md#refused-paths).
 - Without `bwrap` there is no sandbox at all, and the dialog warns about it.
@@ -243,13 +258,13 @@ cmake --build build && ctest --test-dir build
 | Test | Covers here |
 |---|---|
 | `tst_manifest` | Valid and invalid rights, refused paths, and that no right shares the network of the host |
-| `tst_pluginsandbox` | The way of a plugin to the network: arguments for `bwrap`, relay and proxy. That a refused path keeps a plugin from starting |
+| `tst_pluginsandbox` | The way of a plugin to the network: arguments for `bwrap`, relay and proxy. That a refused path keeps a plugin from starting. The project folder at launch and after a change |
 | `tst_networkproxy` | Which hosts the proxy lets through |
 | `tst_pathconfinement` | Links, `..`, absolute paths and other ways out of the project |
-| `tst_pluginhost` | Tools, errors, limits, runs and the dialog for rights |
+| `tst_pluginhost` | Tools, errors, limits, runs, stopping and starting again, and the dialog for rights |
 | `tst_editapproval`, `tst_diffpreview` | Approval of suggested changes |
-| `tst_pluginprocess` | The JSON-RPC connection, the limit for a line, and many lines at once |
-| `tst_aipackage` | `assistant.run` from the panel to two transports and back |
+| `tst_pluginprocess` | The JSON-RPC connection, the limit for a line, many lines at once, and stopping a plugin that ignores SIGTERM |
+| `tst_aipackage` | `assistant.run` from the panel to two transports and back. That the panel stays as it is when the project changes |
 | `tst_memorymodes` | Memory tools in each mode, and what the sandbox hides |
 
 No test covers the errors `-32601` and `-32002`. `tst_manifest` only looks at the arguments for

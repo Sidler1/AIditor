@@ -3,6 +3,7 @@
 #include <QHash>
 #include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <QThreadPool>
 
@@ -53,15 +54,21 @@ public:
     // whenever it asks for more (PermissionDialog). False if they decline.
     // A successful start marks the plugin enabled (persisted); stopPlugin
     // marks it disabled. startEnabledPlugins restores the set on launch.
+    // stopPlugin does not wait: the plugin counts as running until pluginStopped.
+    // If it is started before that, it starts after it.
     bool startPlugin(const QString &id, QWidget *dialogParent);
     void stopPlugin(const QString &id);
     void startEnabledPlugins(QWidget *dialogParent);
 
-    // Tells every running plugin the project folder changed (a
-    // "host.projectChanged" notification) and records the new root on each
-    // PluginProcess. Sandbox mounts are fixed at start, so a plugin may still
-    // need a restart to *access* the new folder — but it must at least know.
-    void notifyProjectChanged(const QString &projectRoot);
+    // To be called when HostServices::projectRootPath() has changed. Ends all runs.
+    // A sandbox keeps the folder it was started with, so the running plugins are
+    // stopped and start again with the new one. They stay enabled.
+    void restartForProject(QWidget *dialogParent);
+    // During pluginStopped: whether the plugin was stopped only to start again.
+    bool startsAgain(const QString &id) const
+    {
+        return m_startAfterStop.contains(id);
+    }
 
     // What a running plugin can do in a run: its manifest, limited to what the
     // user confirmed.
@@ -157,6 +164,7 @@ private:
                                           EditProposal proposal);
     void deliverMemory(const QString &runId, const QString &callId, MemoryProposal proposal);
     void endRunsOf(const QString &pluginId);
+    QString projectRoot() const;
     // The manifest's rights if the user confirmed all of them, now or earlier.
     static std::optional<QStringList> confirmedRights(const PluginManifest &manifest,
                                                       QWidget *dialogParent);
@@ -166,6 +174,8 @@ private:
     HostServices *m_services;
     QList<PluginManifest> m_manifests;
     QHash<QString, PluginProcess *> m_running;
+    // Started again while still stopping, each with the parent for a dialog.
+    QHash<QString, QPointer<QWidget>> m_startAfterStop;
     // What the user confirmed when the plugin started. Requests are checked
     // against this and never against the manifest.
     QHash<const PluginProcess *, QStringList> m_confirmed;

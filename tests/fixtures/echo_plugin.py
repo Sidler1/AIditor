@@ -12,6 +12,9 @@ Requests:
           then answers with "ok"
   chunked answered with {"text": params.text}, written in params.chunks pieces
           cut at arbitrary bytes
+  ignoreTerm     ignores SIGTERM from now on, then answers with "ok"
+  cleanUpOnTerm  on SIGTERM, creates the file params.path and exits; answers
+                 with "ok" once that is set up
   other   answered with the JSON-RPC error "unknown method"
 
 Notifications:
@@ -76,6 +79,15 @@ def write_in_pieces(line, count):
         write(line[start:start + size])
 
 
+def clean_up_on_term(path):
+    def clean_up(_signal, _frame):
+        with open(path, "w", encoding="utf-8"):
+            pass
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, clean_up)
+
+
 def handle(message):
     method = message.get("method")
     params = message.get("params")
@@ -99,6 +111,12 @@ def handle(message):
     elif method == "chunked":
         write_in_pieces(encode({"id": request_id, "result": {"text": params["text"]}}),
                         params["chunks"])
+    elif method == "ignoreTerm":
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        write(encode({"id": request_id, "result": "ok"}))
+    elif method == "cleanUpOnTerm":
+        clean_up_on_term(params["path"])
+        write(encode({"id": request_id, "result": "ok"}))
     elif method == "flush":
         while deferred:
             deferred_id, deferred_params = deferred.pop()
