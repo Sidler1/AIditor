@@ -94,6 +94,23 @@ on disk; "Keep my edits", also Enter and Escape, keeps the editor's text.
 
 In code: `EditorWidget::reloadFromDisk()`, which uses `replaceText()`.
 
+### A deleted file that comes back
+
+A file deleted by another program keeps its text in the tab. The tab counts as modified, so closing it
+asks to save. Save writes the file again.
+
+While the file is missing, the editor watches the nearest folder that still exists. When the file is
+created again, it counts as changed on disk:
+
+- If the text was not edited, the file is reloaded as above. If the same bytes came back, the tab is
+  simply unmodified again.
+- If the text was edited, before or after the file was deleted, the editor asks as above. If the same
+  bytes came back, it does not ask and the edits stay unsaved.
+- Edits that were undone back to the text of the deleted file do not count as edits.
+
+After that the file is watched again. If its folder was deleted too, the watch moves down as the
+folders come back.
+
 ## Path in the status bar
 
 The left of the status bar shows the path of the current file, relative to the open folder if it lies
