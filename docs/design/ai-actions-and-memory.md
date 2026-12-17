@@ -1200,7 +1200,7 @@ Where this table and the sections above differ, the table describes the code.
 | §3.6 | No `projectDefault`. The page has one row with a choice of the plugin. |
 | §3.8 | One settings page instead of a dialog and a window, without "Later", "Start a new conversation" and the sizes against the limits. No "Remember this…", no `/remember`. |
 | §3.10, point 4 | The panel does not say how many notes were left out |
-| §4.2 | Plugins are not restarted when the project changes. `codeclaude` can still write to `~/.claude`, so R3 is open. |
+| §4.2 | When the project changes, all plugins are restarted, not only those of protocol 1. The messages of the old conversation stay visible. `codeclaude` can still write to `~/.claude`, so R3 is open. |
 | §4.4 | `by` is `user` if the user wrote the current text, also after the note was unlocked. Every package is complete: `unchanged` is always `false`, and `conversations` has no effect. |
 | §4.5 | No `search_text`. Files ignored by git are not left out. `read_file` reads the saved file, without unsaved or suggested changes. |
 | §4.6 | The core reads only `text` and `outsideContent.seen` from the answer. Usage and cost come with `assistant.status`. |

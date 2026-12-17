@@ -60,11 +60,15 @@ public:
     void stopPlugin(const QString &id);
     void startEnabledPlugins(QWidget *dialogParent);
 
-    // Tells every running plugin the project folder changed (a
-    // "host.projectChanged" notification) and records the new root on each
-    // PluginProcess. Sandbox mounts are fixed at start, so a plugin may still
-    // need a restart to *access* the new folder — but it must at least know.
-    void notifyProjectChanged(const QString &projectRoot);
+    // To be called when HostServices::projectRootPath() has changed. Ends all runs.
+    // A sandbox keeps the folder it was started with, so the running plugins are
+    // stopped and start again with the new one. They stay enabled.
+    void restartForProject(QWidget *dialogParent);
+    // During pluginStopped: whether the plugin was stopped only to start again.
+    bool startsAgain(const QString &id) const
+    {
+        return m_startAfterStop.contains(id);
+    }
 
     // What a running plugin can do in a run: its manifest, limited to what the
     // user confirmed.
@@ -160,6 +164,7 @@ private:
                                           EditProposal proposal);
     void deliverMemory(const QString &runId, const QString &callId, MemoryProposal proposal);
     void endRunsOf(const QString &pluginId);
+    QString projectRoot() const;
     // The manifest's rights if the user confirmed all of them, now or earlier.
     static std::optional<QStringList> confirmedRights(const PluginManifest &manifest,
                                                       QWidget *dialogParent);

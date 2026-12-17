@@ -316,9 +316,11 @@ void TstMemoryModes::openProject(const QString &root)
 {
     QSignalSpy read(&store(), &MemoryStore::updated);
     m_services.root = root;
-    m_host->notifyProjectChanged(root);
+    m_host->restartForProject(nullptr);
     m_service->setProjectRoot(root);
     QTRY_VERIFY(!read.isEmpty());
+    QTRY_VERIFY(m_host->runningPlugin(kPlugin) &&
+                m_host->runningPlugin(kPlugin)->projectRoot() == root);
 }
 
 void TstMemoryModes::setMode(MemoryScope scope, MemoryMode mode)

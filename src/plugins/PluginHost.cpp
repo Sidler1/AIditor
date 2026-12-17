@@ -146,8 +146,7 @@ bool PluginHost::startPlugin(const QString &id, QWidget *dialogParent)
         return false;
 
     auto *plugin = new PluginProcess(manifest, this);
-    const QString projectRoot = m_services ? m_services->projectRootPath() : QString();
-    plugin->setProjectRoot(projectRoot);
+    plugin->setProjectRoot(projectRoot());
     if (PluginSandbox::available()) {
         PluginSandbox::createAppFolders();
         const QString error = plugin->useSandbox(PluginSandbox::userExtraPaths());
@@ -214,15 +213,22 @@ void PluginHost::startEnabledPlugins(QWidget *dialogParent)
     }
 }
 
-void PluginHost::notifyProjectChanged(const QString &projectRoot)
+void PluginHost::restartForProject(QWidget *dialogParent)
 {
     for (PluginProcess *plugin : std::as_const(m_running)) {
-        endRunsOf(plugin->manifest().id); // a run belongs to the project it began in
-        plugin->setProjectRoot(projectRoot);
-        plugin->sendNotification(
-            QStringLiteral("host.projectChanged"),
-            QJsonObject{{QStringLiteral("projectRoot"), projectRoot}});
+        const QString id = plugin->manifest().id;
+        endRunsOf(id); // a run belongs to the project it began in
+        // One that is stopping reads the folder when it starts again, if it does.
+        if (plugin->isStopping() || plugin->projectRoot() == projectRoot())
+            continue;
+        m_startAfterStop.insert(id, dialogParent);
+        plugin->stop();
     }
+}
+
+QString PluginHost::projectRoot() const
+{
+    return m_services ? m_services->projectRootPath() : QString();
 }
 
 std::optional<QStringList> PluginHost::confirmedRights(const PluginManifest &manifest,
