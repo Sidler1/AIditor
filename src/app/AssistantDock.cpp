@@ -1,21 +1,15 @@
 #include "AssistantDock.h"
 
+#include "AssistantMessageWidget.h"
 #include "DockTitleBar.h"
-#include "SettingsDialog.h"
 #include "ai/MemoryService.h"
-#include "editor/Language.h"
-#include "editor/MarkdownHtml.h"
-#include "editor/SyntaxHighlighter.h"
 #include "plugins/AssistantTools.h"
 #include "plugins/LineDiff.h"
 #include "plugins/PluginHost.h"
 #include "plugins/PluginProcess.h"
 
-#include <QClipboard>
 #include <QComboBox>
 #include <QEvent>
-#include <QFrame>
-#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QJsonArray>
@@ -30,7 +24,6 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QStackedWidget>
-#include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTimer>
@@ -40,61 +33,6 @@
 #include <utility>
 
 namespace {
-
-// One fenced-code-aware slice of a message: fences become CodeBlock widgets,
-// everything between them renders as markdown.
-struct MessageSegment {
-    bool code = false;
-    QString lang; // info string after the opening fence ("cpp", "python", …)
-    QString text;
-};
-
-// Finds "```" at the start of a line, from `from`.
-qsizetype findFence(const QString &text, qsizetype from)
-{
-    for (qsizetype pos = from;;) {
-        pos = text.indexOf(QLatin1String("```"), pos);
-        if (pos <= 0 || text.at(pos - 1) == QLatin1Char('\n'))
-            return pos;
-        pos += 3;
-    }
-}
-
-QList<MessageSegment> splitFenced(const QString &text)
-{
-    QList<MessageSegment> out;
-    const auto addText = [&out](const QString &part) {
-        if (!part.trimmed().isEmpty()) // pure-whitespace gaps render as nothing
-            out.append({false, {}, part});
-    };
-    qsizetype pos = 0;
-    while (pos < text.size()) {
-        const qsizetype fence = findFence(text, pos);
-        if (fence < 0) {
-            addText(text.mid(pos));
-            return out;
-        }
-        addText(text.mid(pos, fence - pos));
-        const qsizetype infoEnd = text.indexOf(QLatin1Char('\n'), fence);
-        if (infoEnd < 0) { // streaming: fence just opened, no content yet
-            out.append({true, text.mid(fence + 3).trimmed(), QString()});
-            return out;
-        }
-        const QString lang = text.mid(fence + 3, infoEnd - fence - 3).trimmed();
-        const qsizetype close = findFence(text, infoEnd + 1);
-        if (close < 0) { // streaming: code still arriving
-            out.append({true, lang, text.mid(infoEnd + 1)});
-            return out;
-        }
-        QString code = text.mid(infoEnd + 1, close - infoEnd - 1);
-        if (code.endsWith(QLatin1Char('\n')))
-            code.chop(1);
-        out.append({true, lang, code});
-        const qsizetype lineEnd = text.indexOf(QLatin1Char('\n'), close + 3);
-        pos = lineEnd < 0 ? text.size() : lineEnd + 1;
-    }
-    return out;
-}
 
 // "45213 → 45.2k", "1000000 → 1M": compact token counts for the status strip
 // (k below 1M, M above; one decimal while the scaled value is under 100).
@@ -114,271 +52,7 @@ QString formatTokens(qint64 tokens)
     return QString::number(tokens);
 }
 
-// Maps a fence info string to a registered language ("cpp" by id, "py" via
-// the extension table). Unknown/empty tags fall back to plain text.
-const Language *languageForTag(const QString &tag)
-{
-    const QString id = tag.toLower();
-    if (id.isEmpty())
-        return LanguageRegistry::instance().plainText();
-    if (const Language *language = LanguageRegistry::instance().byId(id))
-        return language;
-    return LanguageRegistry::instance().forFile(QStringLiteral("snippet.") + id);
-}
-
-QString proseToHtml(const QString &markdown)
-{
-    return markdownToHtml(markdown, SettingsDialog::editorFont().family(), 13,
-                          QTextDocument::MarkdownDialectGitHub);
-}
-
-// The code view inside a CodeBlock: never taller than its content, so a
-// vertical wheel belongs to the transcript; horizontal input pans the code.
-class CodeBlockEdit : public QPlainTextEdit {
-public:
-    using QPlainTextEdit::QPlainTextEdit;
-
-protected:
-    void wheelEvent(QWheelEvent *event) override
-    {
-        if (qAbs(event->angleDelta().x()) > qAbs(event->angleDelta().y()) ||
-            (event->modifiers() & Qt::ShiftModifier))
-            QPlainTextEdit::wheelEvent(event);
-        else
-            event->ignore(); // bubbles up to the transcript scroll area
-    }
-};
-
-// A fenced code block: recessed rounded surface (styled by dark.qss), the
-// editor's mono font, syntax highlighting from the shared SyntaxHighlighter,
-// horizontal scrolling instead of wrapping, and a hover-revealed copy button.
-class CodeBlock : public QFrame {
-public:
-    explicit CodeBlock(QWidget *parent)
-        : QFrame(parent)
-        , m_edit(new CodeBlockEdit(this))
-        , m_copy(new QToolButton(this))
-        , m_highlighter(new SyntaxHighlighter(m_edit->document()))
-    {
-        setObjectName(QStringLiteral("assistantCodeBlock"));
-        setAttribute(Qt::WA_StyledBackground, true);
-
-        m_edit->setReadOnly(true);
-        m_edit->setFrameShape(QFrame::NoFrame);
-        m_edit->setLineWrapMode(QPlainTextEdit::NoWrap);
-        m_edit->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        m_edit->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-        m_edit->setFont(SettingsDialog::editorFont());
-        m_edit->document()->setDocumentMargin(0);
-        m_edit->setFocusPolicy(Qt::ClickFocus); // selectable, but no tab stop
-
-        auto *layout = new QVBoxLayout(this);
-        layout->setContentsMargins(8, 8, 8, 8);
-        layout->addWidget(m_edit);
-
-        // Same quiet hover treatment as the find-bar toggles.
-        m_copy->setObjectName(QStringLiteral("findToggle"));
-        m_copy->setIcon(QIcon(QStringLiteral(":/theme/icons/copy.svg")));
-        m_copy->setIconSize(QSize(16, 16));
-        m_copy->setFixedSize(20, 20);
-        m_copy->setCursor(Qt::PointingHandCursor);
-        m_copy->setFocusPolicy(Qt::NoFocus);
-        m_copy->setToolTip(QObject::tr("Copy code"));
-        m_copy->hide();
-        QObject::connect(m_copy, &QToolButton::clicked, m_copy, [this] {
-            QGuiApplication::clipboard()->setText(m_edit->toPlainText());
-            m_copy->setIcon(QIcon(QStringLiteral(":/theme/icons/copy-done.svg")));
-            QTimer::singleShot(1200, m_copy, [this] {
-                m_copy->setIcon(QIcon(QStringLiteral(":/theme/icons/copy.svg")));
-            });
-        });
-
-        // The horizontal bar appears only when a line overflows; its height
-        // must join the fixed height or it eats the last code line.
-        QObject::connect(m_edit->horizontalScrollBar(), &QScrollBar::rangeChanged,
-                         m_edit, [this] { updateHeight(); });
-    }
-
-    void setCode(const QString &code, const QString &lang)
-    {
-        if (lang != m_lang) {
-            m_lang = lang;
-            m_highlighter->setLanguage(languageForTag(lang));
-        }
-        if (code == m_code)
-            return;
-        if (code.startsWith(m_code) && !m_code.isEmpty()) {
-            // Streaming: append only the new tail instead of re-setting (and
-            // re-highlighting) the whole block on every delta.
-            QTextCursor cursor(m_edit->document());
-            cursor.movePosition(QTextCursor::End);
-            cursor.insertText(code.mid(m_code.size()));
-        } else {
-            m_edit->setPlainText(code);
-        }
-        m_code = code;
-        updateHeight();
-    }
-
-protected:
-    void resizeEvent(QResizeEvent *event) override
-    {
-        QFrame::resizeEvent(event);
-        m_copy->move(width() - m_copy->width() - 6, 6);
-        m_copy->raise();
-    }
-
-    void enterEvent(QEnterEvent *event) override
-    {
-        QFrame::enterEvent(event);
-        m_copy->show();
-    }
-
-    void leaveEvent(QEvent *event) override
-    {
-        QFrame::leaveEvent(event);
-        m_copy->hide();
-    }
-
-private:
-    void updateHeight()
-    {
-        const QFontMetrics metrics(m_edit->font());
-        int height = m_edit->document()->blockCount() * metrics.lineSpacing() + 2;
-        if (m_edit->horizontalScrollBar()->maximum() > 0)
-            height += m_edit->horizontalScrollBar()->sizeHint().height();
-        m_edit->setFixedHeight(height);
-    }
-
-    CodeBlockEdit *m_edit;
-    QToolButton *m_copy;
-    SyntaxHighlighter *m_highlighter;
-    QString m_code;
-    QString m_lang;
-};
-
 } // namespace
-
-// One transcript turn: a small role caption, then the message body as a stack
-// of markdown labels and code blocks. Streaming appends re-render only the
-// segments that actually changed (normally just the growing last one).
-class AssistantMessageWidget : public QWidget {
-public:
-    AssistantMessageWidget(const QString &role, bool accent, QWidget *parent)
-        : QWidget(parent)
-        , m_role(new QLabel(role, this))
-        , m_busyLabel(new QLabel(QStringLiteral("·"), this))
-        , m_body(new QVBoxLayout)
-    {
-        m_role->setObjectName(QStringLiteral("assistantMessageRole"));
-        // The assistant's caption carries the accent; "You" stays muted.
-        m_role->setProperty("accent", accent);
-        m_busyLabel->setObjectName(QStringLiteral("assistantBusyLabel"));
-        m_busyLabel->hide();
-        m_body->setContentsMargins(0, 0, 0, 0);
-        m_body->setSpacing(8);
-        auto *layout = new QVBoxLayout(this);
-        layout->setContentsMargins(0, 0, 0, 0);
-        layout->setSpacing(4); // caption sits 4px above the body
-        layout->addWidget(m_role);
-        layout->addLayout(m_body);
-        layout->addWidget(m_busyLabel);
-    }
-
-    QString text() const
-    {
-        return m_text;
-    }
-
-    void setText(const QString &text)
-    {
-        if (text == m_text)
-            return;
-        m_text = text;
-        rebuildSegments();
-    }
-
-    void appendText(const QString &delta)
-    {
-        if (!delta.isEmpty())
-            setText(m_text + delta);
-    }
-
-    void setBusyDots(int count) // -1 hides the placeholder
-    {
-        m_busyLabel->setVisible(count > 0);
-        if (count > 0)
-            m_busyLabel->setText(QString(count, QChar(0x00B7)));
-    }
-
-private:
-    void rebuildSegments()
-    {
-        const QList<MessageSegment> segments = splitFenced(m_text);
-        for (qsizetype i = 0; i < segments.size(); ++i) {
-            const MessageSegment &segment = segments.at(i);
-            // A slot whose kind flipped (text became an opened fence, …):
-            // everything from here on is stale.
-            if (i < m_shown.size() && m_shown.at(i).code != segment.code)
-                dropSegmentsFrom(i);
-            if (i < m_shown.size()) {
-                Shown &shown = m_shown[i];
-                if (shown.text == segment.text && shown.lang == segment.lang)
-                    continue; // untouched earlier segment: no re-render
-                if (segment.code) {
-                    static_cast<CodeBlock *>(shown.widget)->setCode(segment.text,
-                                                                    segment.lang);
-                } else {
-                    static_cast<QLabel *>(shown.widget)->setText(proseToHtml(segment.text));
-                }
-                shown.text = segment.text;
-                shown.lang = segment.lang;
-            } else {
-                QWidget *widget = nullptr;
-                if (segment.code) {
-                    auto *block = new CodeBlock(this);
-                    block->setCode(segment.text, segment.lang);
-                    widget = block;
-                } else {
-                    auto *label = new QLabel(this);
-                    label->setObjectName(QStringLiteral("assistantMessageBody"));
-                    label->setTextFormat(Qt::RichText);
-                    label->setWordWrap(true);
-                    label->setTextInteractionFlags(Qt::TextSelectableByMouse |
-                                                   Qt::LinksAccessibleByMouse);
-                    label->setText(proseToHtml(segment.text));
-                    widget = label;
-                }
-                m_body->addWidget(widget);
-                m_shown.append({segment.code, segment.text, segment.lang, widget});
-            }
-        }
-        if (m_shown.size() > segments.size())
-            dropSegmentsFrom(segments.size());
-    }
-
-    void dropSegmentsFrom(qsizetype index)
-    {
-        while (m_shown.size() > index) {
-            QWidget *widget = m_shown.takeLast().widget;
-            m_body->removeWidget(widget);
-            delete widget;
-        }
-    }
-
-    struct Shown {
-        bool code;
-        QString text;
-        QString lang;
-        QWidget *widget;
-    };
-
-    QLabel *m_role;
-    QLabel *m_busyLabel;
-    QVBoxLayout *m_body;
-    QString m_text;
-    QList<Shown> m_shown;
-};
 
 AssistantDock::AssistantDock(PluginHost *host, QWidget *parent)
     : QDockWidget(tr("Assistant"), parent)
@@ -924,7 +598,7 @@ void AssistantDock::beginTurn(PluginProcess *plugin, const QString &text)
     // Another action may have filled the input since this was sent.
     if (m_input->toPlainText().trimmed() == text)
         m_input->clear();
-    addMessage(tr("You"), false)->setText(text);
+    addMessage(tr("You"), false)->appendText(text);
     addMessage(plugin->manifest().name, true);
     m_streamed = false;
     m_activePlugin = plugin;
@@ -966,8 +640,9 @@ void AssistantDock::handleAnswer(const QJsonValue &result, const QJsonObject &er
         m_lastMessage->appendText(
             tr("[error] %1").arg(error.value(QStringLiteral("message")).toString()));
     } else if (!m_streamed) {
-        m_lastMessage->setText(result.toObject().value(QStringLiteral("text")).toString());
+        m_lastMessage->appendText(result.toObject().value(QStringLiteral("text")).toString());
     }
+    m_lastMessage->showPending(); // the turn ends with all of its text
     finishTurn();
 }
 
@@ -1249,10 +924,10 @@ void AssistantDock::startNewConversation()
 void AssistantDock::populateFakeTranscript()
 {
     addMessage(tr("You"), false)
-        ->setText(QStringLiteral(
+        ->appendText(QStringLiteral(
             "How does the **gutter** paint the current line number in `EditorWidget`?"));
     addMessage(QStringLiteral("CodeClaude"), true)
-        ->setText(QStringLiteral(
+        ->appendText(QStringLiteral(
             "The gutter is a custom-painted strip owned by the editor. Key points:\n\n"
             "- `lineNumberAreaPaintEvent` walks only the *visible* blocks\n"
             "- the current line uses the `WindowText` palette role\n"

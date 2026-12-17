@@ -5,6 +5,7 @@
 #include <QJsonValue>
 #include <QObject>
 #include <QProcess>
+#include <QTimer>
 
 #include <functional>
 #include <memory>
@@ -12,6 +13,7 @@
 #include "PluginManifest.h"
 
 class NetworkProxy;
+class QDeadlineTimer;
 class QTemporaryDir;
 
 // One running plugin: a child process speaking newline-delimited JSON-RPC 2.0
@@ -69,7 +71,7 @@ signals:
     void notificationReceived(const QString &method, const QJsonObject &params);
 
 private:
-    void onReadyRead();
+    void handleLines(QDeadlineTimer deadline);
     void dropOversizedLine();
     void handleLine(const QByteArray &line);
     void writeMessage(QJsonObject message);
@@ -82,6 +84,7 @@ private:
     std::unique_ptr<QTemporaryDir> m_proxyFolder; // has only the socket
     std::unique_ptr<NetworkProxy> m_proxy;
     QProcess m_process;
+    QTimer m_nextSlice; // active while lines wait for the event loop
     QByteArray m_buffer;
     qsizetype m_maxLineLength = kMaxLineLength;
     bool m_discarding = false; // until the end of an oversized line

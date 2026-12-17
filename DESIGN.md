@@ -397,8 +397,9 @@ caption (assistant name in accent), 4px gap, 13px body with markdown (inline cod
 `EditorTheme::kRecessedSurface`), 16px between messages, 12px side padding. Fenced code →
 `#assistantCodeBlock` frames: `#1a1b23`, 1px `#2f3142`, radius 6px, 8px padding, NoWrap +
 h-scroll (never reflow code), hover-revealed Copy button, syntax highlighting via the
-existing `SyntaxHighlighter` keyed on the fence tag. Streaming appends incrementally (only
-the last segment re-renders); autoscroll only when already pinned at bottom; 200-message cap;
+existing `SyntaxHighlighter` keyed on the fence tag. One label per markdown block, 8px between
+blocks. Streaming appends incrementally (only the last block re-renders, at most every 50 ms);
+autoscroll only when already pinned at bottom; 200-message cap;
 busy state = animated `·/··/···` in the pending message. Input: auto-growing `QPlainTextEdit`
 (1→6 lines), Enter sends / Shift+Enter newline, bottom-aligned icon send button (accent).
 Why a prompt was not sent stands above the input (`#assistantNotice`, 12px `#ffb86c`, gone

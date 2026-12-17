@@ -25,6 +25,8 @@ Notifications:
   splitEnd       send the rest of that response
   longLines      send params.count "long" notifications, each a line of exactly
                  params.bytes bytes, and a "marker" in a single write
+  numbers        send params.count "number" notifications, whose params.value
+                 counts up from 0, in a single write
   exit           exit normally with the deferred requests unanswered; sent as
                  a request, it stays unanswered too
   crash          die from SIGKILL with the deferred requests unanswered
@@ -114,6 +116,9 @@ def handle(message):
     elif method == "longLines":
         write(long_line(params["bytes"]) * params["count"]
               + encode({"method": "marker", "params": {}}))
+    elif method == "numbers":
+        write(b"".join(encode({"method": "number", "params": {"value": value}})
+                       for value in range(params["count"])))
     elif method == "exit":
         sys.exit(0)
     elif method == "crash":
