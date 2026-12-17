@@ -1774,7 +1774,7 @@ void MainWindow::insertEditorTab(EditorWidget *editor)
         m_tabs->setCurrentWidget(editor);
         QMessageBox box(QMessageBox::Warning, tr("File changed on disk"),
                         tr("\"%1\" changed on disk but has unsaved changes in the editor.\n\n"
-                           "Reload from disk and lose your edits?")
+                           "Reload from disk? Undo brings your edits back.")
                             .arg(editor->displayName()),
                         QMessageBox::NoButton, this);
         const QPushButton *reload = box.addButton(tr("Reload"), QMessageBox::DestructiveRole);

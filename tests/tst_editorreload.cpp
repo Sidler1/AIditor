@@ -173,12 +173,18 @@ private slots:
         QVERIFY(editor->document()->isModified());
 
         bool asked = false;
+        QString question;
         withMessageBox(&window, [&](QMessageBox *box) {
             asked = true;
+            question = box->text();
             clickButton(box, "Reload");
         });
         writeFile(path, "line 1\nline 2 changed\n");
         QTRY_VERIFY(asked);
+        // The question promises what undo below shows: the edits come back.
+        QVERIFY2(question.endsWith("Reload from disk? Undo brings your edits back."),
+                 qPrintable(question));
+        QVERIFY2(!question.contains("lose"), qPrintable(question));
         QTRY_COMPARE(editor->exactText(), "line 1\nline 2 changed\n");
         QVERIFY(!editor->document()->isModified());
 
