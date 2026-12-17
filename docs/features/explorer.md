@@ -4,6 +4,22 @@ The Explorer shows the open folder as a tree. A click opens a file. The context 
 creates files and folders, and renames or deletes the entry under the mouse. The colors
 and the branch come from [git status](git-status.md).
 
+## Hidden files
+
+The tree lists hidden files and folders too, such as `.gitignore`, `.github` or `.env`.
+They get git colors, and can be renamed, deleted and found with **Reveal active file** like
+any other entry. A hidden file made with **New file…** shows up in the tree at once.
+
+`.git` is never listed, at any depth: neither the folder of a repository nor the `.git`
+file of a worktree or submodule. A file inside `.git` is not revealed. Only a folder opened
+inside `.git` itself shows its files. There is no setting for this; [search](search.md)
+skips `.git` the same way.
+
+Measured once on a project of about 31,000 entries (offscreen, warm disk cache), listing the top folder and all of its folders takes
+about 470 ms; leaving out `.git` adds about 25 ms of that.
+
+`tst_explorerhidden` tests this, see [testing](../testing.md).
+
 ## Renaming
 
 **Rename…** asks for the new name and renames the file or folder on disk. The new name
