@@ -1,5 +1,8 @@
 #include "GitStatus.h"
 
+#include "plugins/PluginManifest.h"
+#include "plugins/PluginSandbox.h"
+
 #include <QDir>
 #include <QFileInfo>
 #include <QProcess>
@@ -37,6 +40,12 @@ GitStatus::GitStatus(QObject *parent)
 {
     connect(m_process, &QProcess::finished, this,
             [this](int code, QProcess::ExitStatus) { handleFinished(code); });
+    connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return; // finished() follows
+        reportNoSandbox(m_process->errorString());
+        finish({});
+    });
 }
 
 void GitStatus::refresh(const QString &folder)
@@ -56,37 +65,65 @@ void GitStatus::start()
         return;
     m_queried = m_folder;
     m_repoRoot.clear();
+    m_mounted = QFileInfo(m_queried).canonicalFilePath();
+    // git sees nothing outside of the folder, so it would not find a repository around it.
+    if (m_mounted.isEmpty() || !QFileInfo::exists(m_mounted + QStringLiteral("/.git"))) {
+        finish({});
+        return;
+    }
+    if (!PluginSandbox::available()) {
+        reportNoSandbox(QStringLiteral("Bubblewrap (bwrap) is not installed"));
+        finish({});
+        return;
+    }
     runGit({QStringLiteral("rev-parse"), QStringLiteral("--show-toplevel")});
 }
 
 void GitStatus::runGit(const QStringList &command)
 {
-    m_process->setProgram(QStringLiteral("git"));
-    // Neutralize repo-controlled config that lets `git status` execute arbitrary
-    // commands from an untrusted .git/config: core.fsmonitor and any hooks. The
-    // -c flags override repo-local config, so a hostile project opened in the
-    // editor cannot achieve code execution via the host git invocation.
-    m_process->setArguments(QStringList{QStringLiteral("-c"), QStringLiteral("core.fsmonitor="),
-                                        QStringLiteral("-c"),
-                                        QStringLiteral("core.hooksPath=/dev/null"),
-                                        QStringLiteral("--no-optional-locks"),
-                                        QStringLiteral("-C"), m_queried}
-                            + command);
-    m_process->start();
+    // A hostile project can make git run commands. The -c flags switch off the file
+    // system monitor and hooks, but nothing does that for the clean filters in
+    // .git/config. So git only runs in a sandbox, which shows it just this folder,
+    // read-only, like a language server.
+    PluginManifest git;
+    git.directory = m_mounted;
+    git.command = QStringList{QStringLiteral("git"), QStringLiteral("-c"),
+                              QStringLiteral("core.fsmonitor="), QStringLiteral("-c"),
+                              QStringLiteral("core.hooksPath=/dev/null"),
+                              QStringLiteral("--no-optional-locks"), QStringLiteral("-C"), m_mounted}
+                  + command;
+    QStringList arguments = PluginSandbox::wrap(git, QString(), {});
+    const QString program = arguments.takeFirst();
+    // Else a filter could type into the terminal AIditor was started from.
+    arguments.prepend(QStringLiteral("--new-session"));
+    m_process->setProcessEnvironment(PluginSandbox::environment());
+    m_process->start(program, arguments);
+}
+
+void GitStatus::reportNoSandbox(const QString &reason)
+{
+    if (!m_reported)
+        qWarning("Git status is off: it only runs in a sandbox. %s", qPrintable(reason));
+    m_reported = true;
 }
 
 void GitStatus::handleFinished(int exitCode)
 {
     const QByteArray output = m_process->readAllStandardOutput();
+    const QByteArray errors = m_process->readAllStandardError();
     if (exitCode == 0 && m_repoRoot.isEmpty() && !output.isEmpty()) {
         m_repoRoot = QString::fromUtf8(output.chopped(1)); // without the line break
         runGit({QStringLiteral("status"), QStringLiteral("--porcelain=v1"), QStringLiteral("-z"),
-                QStringLiteral("--branch")});
+                QStringLiteral("--branch"), QStringLiteral("--ignore-submodules=all")});
         return;
     }
-    Result result;
-    if (exitCode == 0)
-        result = parse(output, m_repoRoot);
+    if (m_repoRoot.isEmpty() && errors.startsWith("bwrap: "))
+        reportNoSandbox(QString::fromLocal8Bit(errors.trimmed()));
+    finish(exitCode == 0 ? parse(output, m_repoRoot) : Result{});
+}
+
+void GitStatus::finish(const Result &result)
+{
     emit updated(result.branch, asOpened(result.states, m_queried));
     if (m_pending)
         start(); // a refresh arrived while we were running

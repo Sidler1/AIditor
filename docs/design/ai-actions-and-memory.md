@@ -1204,7 +1204,7 @@ Where this table and the sections above differ, the table describes the code.
 | §4.4 | `by` is `user` if the user wrote the current text, also after the note was unlocked. Every package is complete: `unchanged` is always `false`, and `conversations` has no effect. |
 | §4.5 | No `search_text`. Files ignored by git are not left out. `read_file` reads the saved file, without unsaved or suggested changes. |
 | §4.6 | The core reads only `text` and `outsideContent.seen` from the answer. Usage and cost come with `assistant.status`. |
-| §5, R1 | Git still runs outside of a sandbox, with file system monitor and hooks switched off |
+| §5, R1 | Built: git only runs in a [sandbox of its own](../features/git-status.md#sandbox) |
 | §6.1 | `PackageBuilder`, `AssistantDock` and `PluginHost` do the work of `RunController`. `AssistantTools` and `EditApproval` stand for `ProjectTools` and `ChangeSet`. |
 
 ---
