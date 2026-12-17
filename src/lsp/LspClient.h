@@ -82,8 +82,25 @@ public:
     // The latest diagnostics for the current text of an open document. nullopt
     // until the server has reported on that text, and after the server has ended.
     std::optional<QList<LspDiagnostic>> diagnostics(const QString &path) const;
+    // Counts the texts of an open document from 1; 0 if it is not open.
+    int documentVersion(const QString &path) const;
+
+    // Whether the ready server completes, and the characters after which it
+    // offers to. Both empty until it is ready.
+    bool supportsCompletion() const
+    {
+        return m_completes;
+    }
+    QStringList completionTriggerCharacters() const
+    {
+        return m_triggerCharacters;
+    }
 
     void hover(const QString &path, LspPosition position, Handler<LspHover> handler);
+    // At most kMaxCompletionItems items. An empty list if the server does not
+    // complete.
+    void completion(const QString &path, LspPosition position, Handler<LspCompletion> handler);
+    static constexpr int kMaxCompletionItems = 200;
     void definition(const QString &path, LspPosition position, Handler<QList<LspLocation>> handler);
     // Includes the declaration.
     void references(const QString &path, LspPosition position, Handler<QList<LspLocation>> handler);
@@ -144,4 +161,6 @@ private:
     QHash<QString, Document> m_documents; // by clean path
     bool m_sendsOpenClose = false;
     bool m_sendsChanges = false;
+    bool m_completes = false;
+    QStringList m_triggerCharacters;
 };

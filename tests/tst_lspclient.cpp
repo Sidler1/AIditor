@@ -88,6 +88,13 @@ private slots:
     void serverRequestGetsAnswer();
     void diagnosticsOfCurrentText();
     void keepsDiagnosticsOfCurrentText();
+    void completionCapabilityAndTriggers();
+    void completionItems();
+    void completionIsCapped();
+    void completionLists_data();
+    void completionLists();
+    void lateCompletionNamesItsVersion();
+    void completionWithoutProvider();
 
     void requestWithoutServerFails();
     void serverEndFailsPendingRequests_data();
@@ -474,6 +481,182 @@ void TstLspClient::keepsDiagnosticsOfCurrentText()
     client.stop();
     QTRY_COMPARE(client.state(), State::Stopped);
     QVERIFY(!client.diagnostics(m_file));
+}
+
+// --- Completion --------------------------------------------------------------
+
+void TstLspClient::completionCapabilityAndTriggers()
+{
+    LspClient client(config());
+    QVERIFY(!client.supportsCompletion());
+    start(client);
+    QVERIFY(client.supportsCompletion());
+    // Empty strings and other values are left out.
+    QCOMPARE(client.completionTriggerCharacters(),
+             QStringList({QStringLiteral("."), QStringLiteral("->")}));
+
+    const QJsonObject capabilities = received()
+                                         .at(0)
+                                         .value(QStringLiteral("params"))
+                                         .toObject()
+                                         .value(QStringLiteral("capabilities"))
+                                         .toObject();
+    const QJsonObject completion = capabilities.value(QStringLiteral("textDocument"))
+                                       .toObject()
+                                       .value(QStringLiteral("completion"))
+                                       .toObject();
+    QCOMPARE(completion,
+             QJsonObject({{QStringLiteral("completionItem"),
+                           QJsonObject{{QStringLiteral("snippetSupport"), false},
+                                       {QStringLiteral("insertReplaceSupport"), false}}}}));
+
+    client.stop();
+    QTRY_COMPARE(client.state(), State::Stopped);
+    QVERIFY(!client.supportsCompletion());
+    QVERIFY(client.completionTriggerCharacters().isEmpty());
+}
+
+void TstLspClient::completionItems()
+{
+    using ItemKind = LspCompletionItem::Kind;
+    LspClient client(config());
+    start(client);
+    client.openDocument(m_file, QStringLiteral("cpp"), QStringLiteral("!items"));
+    Results<LspCompletion> completions;
+    client.completion(m_file, {0, 6}, completions.handler());
+    QCOMPARE(completions.list.size(), 0);
+    QTRY_COMPARE(completions.list.size(), 1);
+    QVERIFY(completions.list.at(0).has_value());
+
+    // Sorted by sortText. Left out: the snippet and the item without a label.
+    // Of "both" only the text and the insert range count, not the other edit
+    // or the command.
+    const QList<LspCompletionItem> expected{
+        {QStringLiteral("grün"), QStringLiteral("gr"), QStringLiteral("b"),
+         QStringLiteral("grün()"), range(0, 1, 6), ItemKind::Variable},
+        {QStringLiteral("both"), QStringLiteral("both"), QStringLiteral("both"),
+         QStringLiteral("replaced"), range(0, 1, 3), ItemKind::Function},
+        {QStringLiteral("ins"), QStringLiteral("ins"), QStringLiteral("ins"),
+         QStringLiteral("inserted"), std::nullopt, ItemKind::None},
+        {QStringLiteral("plain"), QStringLiteral("plain"), QStringLiteral("plain"),
+         QStringLiteral("plain"), std::nullopt, ItemKind::None},
+    };
+    QCOMPARE(completions.list.at(0)->items, expected);
+    QVERIFY(!completions.list.at(0)->incomplete);
+    QCOMPARE(completions.list.at(0)->documentVersion, 1);
+
+    const QJsonObject request = received().last();
+    QCOMPARE(request.value(QStringLiteral("method")).toString(),
+             QStringLiteral("textDocument/completion"));
+    QCOMPARE(request.value(QStringLiteral("params"))
+                 .toObject()
+                 .value(QStringLiteral("position"))
+                 .toObject(),
+             QJsonObject({{QStringLiteral("line"), 0}, {QStringLiteral("character"), 6}}));
+}
+
+void TstLspClient::completionIsCapped()
+{
+    LspClient client(config());
+    start(client);
+    client.openDocument(m_file, QStringLiteral("cpp"), QStringLiteral("!many"));
+    Results<LspCompletion> completions;
+    client.completion(m_file, {0, 0}, completions.handler());
+    QTRY_COMPARE(completions.list.size(), 1);
+    QVERIFY(completions.list.at(0).has_value());
+
+    // 250 items, item249 has sortText "000" and item000 "249": the 200 with the
+    // lowest sortText are item249 down to item050.
+    const LspCompletion &completion = *completions.list.at(0);
+    QCOMPARE(LspClient::kMaxCompletionItems, 200);
+    QCOMPARE(completion.items.size(), 200);
+    QCOMPARE(completion.items.first().label, QStringLiteral("item249"));
+    QCOMPARE(completion.items.last().label, QStringLiteral("item050"));
+    QVERIFY(completion.incomplete); // the server said complete, but items are missing
+}
+
+void TstLspClient::completionLists_data()
+{
+    QTest::addColumn<QString>("line");
+    QTest::addColumn<QStringList>("labels");
+    QTest::addColumn<bool>("incomplete");
+
+    QTest::newRow("null") << QStringLiteral("nothing") << QStringList() << false;
+    QTest::newRow("incomplete list")
+        << QStringLiteral("!partial") << QStringList(QStringLiteral("a")) << true;
+}
+
+void TstLspClient::completionLists()
+{
+    QFETCH(QString, line);
+    QFETCH(QStringList, labels);
+    QFETCH(bool, incomplete);
+    LspClient client(config());
+    start(client);
+    client.openDocument(m_file, QStringLiteral("cpp"), line);
+    Results<LspCompletion> completions;
+    client.completion(m_file, {0, 0}, completions.handler());
+    QTRY_COMPARE(completions.list.size(), 1);
+    QVERIFY(completions.list.at(0).has_value());
+    QStringList got;
+    for (const LspCompletionItem &item : completions.list.at(0)->items)
+        got.append(item.label);
+    QCOMPARE(got, labels);
+    QCOMPARE(completions.list.at(0)->incomplete, incomplete);
+}
+
+void TstLspClient::lateCompletionNamesItsVersion()
+{
+    LspClient client(config());
+    start(client);
+    client.openDocument(m_file, QStringLiteral("cpp"), QStringLiteral("!defer\n!flush"));
+    QCOMPARE(client.documentVersion(m_file), 1);
+    Results<LspCompletion> completions;
+    client.completion(m_file, {0, 0}, completions.handler());
+    client.changeDocument(m_file, QStringLiteral("!defer\n!flush"));
+    QCOMPARE(client.documentVersion(m_file), 2);
+
+    // The hover lets the server send the deferred answer after its own.
+    Results<LspHover> hovers;
+    client.hover(m_file, {1, 0}, hovers.handler());
+    QTRY_COMPARE(completions.list.size(), 1);
+    QCOMPARE(hovers.list.size(), 1);
+    QVERIFY(completions.list.at(0).has_value());
+    QCOMPARE(completions.list.at(0)->items.size(), 1);
+    QCOMPARE(completions.list.at(0)->items.at(0).label, QStringLiteral("late"));
+    QCOMPARE(completions.list.at(0)->documentVersion, 1); // for the text before the change
+    QCOMPARE(client.documentVersion(QStringLiteral("/not/open")), 0);
+}
+
+void TstLspClient::completionWithoutProvider()
+{
+    // Without a server: as for every request.
+    LspClient client(config({QStringLiteral("--completion"), QStringLiteral("null")}));
+    Results<LspCompletion> completions;
+    client.completion(m_file, {0, 0}, completions.handler());
+    QCOMPARE(completions.list.size(), 0);
+    QTRY_COMPARE(completions.list.size(), 1);
+    QCOMPARE(completions.list.at(0).error().kind, Kind::NotReady);
+
+    // A server that does not complete is not asked.
+    start(client);
+    QVERIFY(!client.supportsCompletion());
+    QVERIFY(client.completionTriggerCharacters().isEmpty());
+    client.openDocument(m_file, QStringLiteral("cpp"), QStringLiteral("!items"));
+    client.completion(m_file, {0, 0}, completions.handler());
+    QCOMPARE(completions.list.size(), 1);
+    QTRY_COMPARE(completions.list.size(), 2);
+    QVERIFY(completions.list.at(1).has_value());
+    QVERIFY(completions.list.at(1)->items.isEmpty());
+    QCOMPARE(completions.list.at(1)->documentVersion, 1);
+
+    // A request after it shows that the server has read everything before.
+    Results<LspHover> hovers;
+    client.hover(m_file, {0, 0}, hovers.handler());
+    QTRY_COMPARE(hovers.list.size(), 1);
+    for (const QJsonObject &message : received())
+        QVERIFY(message.value(QStringLiteral("method")).toString() !=
+                QLatin1String("textDocument/completion"));
 }
 
 // --- Failures ----------------------------------------------------------------

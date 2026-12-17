@@ -103,6 +103,8 @@ void LanguageFeatures::addEditor(EditorWidget *editor)
             [this, editor](int offset) { requestHover(editor, offset); });
     connect(editor, &EditorWidget::definitionRequested, this,
             [this, editor](int offset) { search(Search::Definition, editor, offset); });
+    connect(editor, &EditorWidget::completionRequested, this,
+            [this, editor](int offset) { requestCompletion(editor, offset); });
     connect(editor, &QObject::destroyed, this, [this, editor] {
         const Document document = m_documents.take(editor);
         if (document.client)
@@ -125,7 +127,7 @@ void LanguageFeatures::refresh(EditorWidget *editor)
     editor->setDiagnostics({});
     if (document.client)
         document.client->openDocument(document.path, document.languageId, editor->exactText());
-    editor->setCodeNavigation(isServing(document.client));
+    updateNavigation(editor, document.client);
     emit availabilityChanged();
 }
 
@@ -193,7 +195,7 @@ void LanguageFeatures::onStateChanged(LspClient *client, const QString &name,
     for (EditorWidget *editor : editors) {
         if (m_documents[editor].client != client)
             continue;
-        editor->setCodeNavigation(isServing(client));
+        updateNavigation(editor, client);
         if (state == LspClient::State::Failed)
             editor->setDiagnostics({}); // nobody keeps them up to date
     }
@@ -228,6 +230,34 @@ void LanguageFeatures::requestHover(EditorWidget *editor, int offset)
                                    m_documents.value(target).lastChange == change)
                                    target->showHover(offset, *result);
                            });
+}
+
+void LanguageFeatures::requestCompletion(EditorWidget *editor, int offset)
+{
+    if (!isAvailable(editor))
+        return;
+    sendChanges();
+    const Document document = m_documents.value(editor);
+    if (!document.client)
+        return;
+    document.client->completion(
+        document.path, TextPositions::fromOffset(editor->document(), offset),
+        [this, target = QPointer(editor), offset,
+         change = document.lastChange](const LspResult<LspCompletion> &result) {
+            if (!target)
+                return;
+            if (m_documents.value(target).lastChange != change)
+                target->retryCompletion(offset); // the positions are those of an older text
+            else
+                target->showCompletion(offset, result.value_or(LspCompletion{}));
+        });
+}
+
+void LanguageFeatures::updateNavigation(EditorWidget *editor, const LspClient *client)
+{
+    const bool serving = isServing(client);
+    editor->setCodeNavigation(serving);
+    editor->setCompletionTriggers(serving ? client->completionTriggerCharacters() : QStringList());
 }
 
 bool LanguageFeatures::isAvailable(const EditorWidget *editor) const

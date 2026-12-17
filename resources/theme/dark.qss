@@ -1713,3 +1713,31 @@ QListWidget#commandPaletteList::item:selected {
     background: #44475a;
     color: #f8f8f2;
 }
+
+/* ---------- Code completion ---------- */
+
+/* The list at the caret: popup chrome like a menu. A child of the editor that
+ * never takes the focus; the labels keep the editor font. CompletionPopup.cpp
+ * aligns the labels with the word by the 8px left padding of a row. */
+QListWidget#completionPopup {
+    background: #21222c;
+    border: 1px solid #44475a;
+    border-radius: 6px;
+    outline: 0;
+    padding: 4px;
+}
+
+QListWidget#completionPopup::item {
+    color: #f8f8f2;
+    padding: 2px 8px;
+    border-radius: 4px;
+}
+
+QListWidget#completionPopup::item:hover {
+    background: #2b2d3a;
+}
+
+QListWidget#completionPopup::item:selected {
+    background: #44475a;
+    color: #f8f8f2;
+}

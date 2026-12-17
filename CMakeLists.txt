@@ -70,6 +70,8 @@ qt_add_library(aiditor_lib STATIC
     src/context/StructuredContext.h
     src/editor/CodeTooltip.cpp
     src/editor/CodeTooltip.h
+    src/editor/CompletionPopup.cpp
+    src/editor/CompletionPopup.h
     src/editor/DiagnosticMarks.cpp
     src/editor/DiagnosticMarks.h
     src/editor/EditorWidget.cpp

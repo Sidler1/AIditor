@@ -82,7 +82,7 @@ Step 4 shows `SKIP` if `git` or Unix sockets are missing.
 | `tst_editapproval` | `tests/tst_editapproval.cpp` | Holding, accepting and rejecting suggested changes, conflicts, and the line diff |
 | `tst_diffpreview` | `tests/tst_diffpreview.cpp` | The panel for suggested changes and the way of an accepted change into the editor |
 | `tst_assistantstream` | `tests/tst_assistantstream.cpp` | [Streamed answers](features/ai-actions.md#streamed-answers): pieces of any size look like the whole text, finished blocks stay, updates at most every 50 ms, and all text is shown when a turn ends, fails or is stopped |
-| `bench_editor` | `tests/bench_editor.cpp` | Time limits for search, typing, bracket matching, syntax colors and diagnostics in a 200,000-line file, without an assistant ([limits](features/ai-actions.md#guardrails)) |
+| `bench_editor` | `tests/bench_editor.cpp` | Time limits for search, typing, bracket matching, syntax colors, diagnostics and typing with an open completion list of 200 items in a 200,000-line file, without an assistant ([limits](features/ai-actions.md#guardrails)) |
 | `bench_assistant` | `tests/bench_assistant.cpp` | Time limits for typing in a 200,000-line file while a plugin streams an answer of 64 KiB ([limits](features/ai-actions.md#guardrails)) |
 | `tst_treesitter` | `tests/tst_treesitter.cpp` | The [syntax layer](features/syntax.md): highlighting, functions and classes, parsing after a change and on a worker thread |
 | `tst_editorsyntax` | `tests/tst_editorsyntax.cpp` | [Colors in the editor](features/syntax.md#colors-in-the-editor): before and after a parse, after changes, only in visible lines, and without a grammar |
@@ -93,9 +93,10 @@ Step 4 shows `SKIP` if `git` or Unix sockets are missing.
 | `tst_statusindent` | `tests/tst_statusindent.cpp` | [Indent in the status bar](features/editor.md#indent-in-the-status-bar) of the main window: hidden without a file; `Spaces: 4` for a Python file and `Tabs` for a Makefile, following tab changes; a click opens the menu (Tabs, Spaces 2/4/8), whose choices change Tab in that file only; the setting and tab width reach it through `indentStyleChanged()`, and a width of 3 checks no menu entry. The [path in the status bar](features/editor.md#path-in-the-status-bar): hidden on the welcome page and while a status message (a reload from disk, a later message) shows, also across a tab change; back with the current tab's path when the message ends |
 | `tst_linecomment` | `tests/tst_linecomment.cpp` | [Line comments](features/editor.md#line-comments): `//` and `#` in and out again for C, C++, JavaScript, TypeScript, Python and CMake; the smallest indent, empty lines, a selection that ends at the start of a line, removing one space after the marker, mixed lines, tabs, one undo step, the selection after it; nothing in JSON, plain text and read-only files. In the main window: the Edit menu entry with Ctrl+/, the command palette and the Keyboard page, and that it is disabled without a marker, following tab changes and the language box |
 | `tst_pluginprocess` | `tests/tst_pluginprocess.cpp` | JSON-RPC between the host and a plugin process, the limit for a line, many lines at once, also when the plugin ends, and [stopping](features/plugins.md#stopping-a-plugin) without blocking |
-| `tst_lspclient` | `tests/tst_lspclient.cpp` | The [client for language servers](features/lsp.md): message framing, requests, diagnostics, sandbox arguments and servers that fail |
+| `tst_lspclient` | `tests/tst_lspclient.cpp` | The [client for language servers](features/lsp.md): message framing, requests, completion (items, the cap of 200, trigger characters, late answers), diagnostics, sandbox arguments and servers that fail |
 | `tst_codemarks` | `tests/tst_codemarks.cpp` | [Language features](features/lsp.md) without a server: UTF-16 positions, problems that move with the text, tooltips, and the choice of a server |
 | `tst_languagefeatures` | `tests/tst_languagefeatures.cpp` | [Language features](features/lsp.md) in the main window: problems, hover, definition, references, late answers, the text after a reload from disk, a document renamed by save as or in the [Explorer](features/explorer.md#renaming), and the editor without a server or with a failed one |
+| `tst_completion` | `tests/tst_completion.cpp` | [Completion](features/lsp.md) in the main window: Ctrl+Space and trigger characters, the keys of the list, filtering without asking the server, a late answer dropped, the server's range replaced in one undo step, and the editor without completion |
 | `tst_structuredcontext` | `tests/tst_structuredcontext.cpp` | The [structured context](features/structured-context.md): all parts together, and what is left without a server or a grammar |
 | `tst_actions` | `tests/tst_actions.cpp` | [AI actions](features/ai-actions.md): layers, reset, checks, preview, export and import |
 | `tst_actionsui` | `tests/tst_actionsui.cpp` | [AI actions](features/ai-actions.md) in the window: entries of the context menu and the command palette, settings page, import dialog |
@@ -114,8 +115,8 @@ Step 4 shows `SKIP` if `git` or Unix sockets are missing.
 
 `ctest` shows a test as passed even if cases of it were skipped. Run it with `-V` to see `SKIP`.
 
-`tst_pluginprocess`, `tst_lspclient`, `tst_languagefeatures`, `tst_structuredcontext`,
-`tst_pluginsandbox` and `tst_codeclaude` need Python 3. If CMake finds no
+`tst_pluginprocess`, `tst_lspclient`, `tst_languagefeatures`, `tst_completion`,
+`tst_structuredcontext`, `tst_pluginsandbox` and `tst_codeclaude` need Python 3. If CMake finds no
 interpreter, it prints a warning and does not register them. `tst_pluginsandbox` is also
 registered on Linux only. `tst_pluginhost`,
 `tst_aipackage`, `tst_actionsui`, `tst_memorymodes`, `tst_refactorflow`, `tst_assistantstream` and
@@ -165,8 +166,8 @@ skipped if the C++ or the Python grammar is missing.
 - `tst_lspclient` starts `tests/fixtures/fake_lsp_server.py`, a small language
   server that can also crash, stay silent or stop reading. It runs the server
   without `bwrap`. The sandbox test only checks the arguments for `bwrap`.
-- `tst_languagefeatures` uses the same server with the real main window. It never
-  starts an installed server such as clangd.
+- `tst_languagefeatures` and `tst_completion` use the same server with the real main
+  window. They never start an installed server such as clangd.
 - `tst_structuredcontext` and `tst_contextbuilder` use the same server without any window.
 - `tst_networkproxy` uses real sockets, but no name leaves the machine: the test says what
   a name resolves to, and "public" addresses end at a server on loopback. Only `localhost` is

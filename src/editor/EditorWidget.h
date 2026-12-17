@@ -10,6 +10,7 @@
 
 #include "DiagnosticMarks.h"
 
+class CompletionPopup;
 class QFileSystemWatcher;
 class QMenu;
 class QTimer;
@@ -174,6 +175,17 @@ public:
     void setCodeNavigation(bool available);
     // The answer to hoverRequested(); ignored if the mouse has moved on.
     void showHover(int offset, const LspHover &hover);
+    // The characters after which typing asks for completions.
+    void setCompletionTriggers(const QStringList &triggers);
+    // Asks for completions at the caret with completionRequested(). Nothing
+    // happens without code navigation or in a read-only file.
+    void requestCompletion();
+    // The answer to completionRequested(); ignored if the caret has left the
+    // word since. Typing on filters the list here, without asking again.
+    void showCompletion(int offset, const LspCompletion &completion);
+    // The answer to completionRequested() was for an older text: asks again
+    // if the list is still wanted.
+    void retryCompletion(int offset);
 
     // Free space in pixels above the text and the line numbers, for a bar the
     // window lays over the top of the editor (the find bar). Scrolled text
@@ -213,6 +225,8 @@ signals:
     void hoverRequested(int offset);
     // Ctrl+click on the character at offset.
     void definitionRequested(int offset);
+    // Completions are wanted for the caret at offset.
+    void completionRequested(int offset);
     // The context menu is about to open; receivers may append entries.
     void contextMenuRequested(QMenu *menu);
 
@@ -220,6 +234,7 @@ protected:
     bool viewportEvent(QEvent *event) override;
     void contextMenuEvent(QContextMenuEvent *event) override;
     void changeEvent(QEvent *event) override;
+    void focusOutEvent(QFocusEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
     void keyReleaseEvent(QKeyEvent *event) override;
@@ -246,6 +261,12 @@ private:
     int offsetUnder(QPoint point) const;
     void showCodeTooltip(const LspHover &hover);
     void updateLinkCursor(QPoint point, Qt::KeyboardModifiers modifiers);
+    bool handleCompletionKey(QKeyEvent *event);
+    void requestCompletionAfter(const QString &typed);
+    void updateCompletion();
+    void placeCompletion();
+    void acceptCompletion();
+    void cancelCompletion();
     void updateSearchHighlights();
     void recountSearchMatches();
     QString plainTextSnapshot();
@@ -287,6 +308,14 @@ private:
     bool m_codeNavigation = false;
     int m_hoverOffset = -1; // the character the tooltip is about; -1: none
     QPoint m_hoverPoint;    // in the viewport
+    CompletionPopup *m_completion = nullptr; // created for the first answer
+    QStringList m_completionTriggers;
+    // Completion runs while the caret stays behind m_completionStart on its line,
+    // with only identifier characters between them.
+    int m_completionStart = -1; // -1: no completion
+    int m_completionAsked = -1; // the caret of the request on its way; -1: none
+    int m_completionLine = 0;   // length of the line when the shown list was asked for
+    int m_completionCaret = 0;  // the caret then
     QFileSystemWatcher *m_watcher;
     QTimer *m_externalChangeTimer;
     QTimer *m_diagnosticTimer; // marks again after the changes of one key

@@ -14,7 +14,7 @@ class EditorWidget;
 
 // Connects the editors of a window to the language servers of the open project.
 // Starts a server with the first file that needs it, reports changes, and
-// passes diagnostics, hover texts, definitions and references on.
+// passes diagnostics, hover texts, completions, definitions and references on.
 //
 // Every question is asynchronous. An answer that arrives after the text has
 // changed is dropped. Without a server an editor stays as it is.
@@ -77,6 +77,8 @@ private:
     LspClient *clientForLanguage(const QString &languageId);
     void sendChanges();
     void requestHover(EditorWidget *editor, int offset);
+    void requestCompletion(EditorWidget *editor, int offset);
+    void updateNavigation(EditorWidget *editor, const LspClient *client);
     void onStateChanged(LspClient *client, const QString &name, LspClient::State state);
     void onDiagnostics(const LspClient *client, const QString &path,
                        const QList<LspDiagnostic> &diagnostics);

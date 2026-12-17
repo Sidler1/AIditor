@@ -11,8 +11,10 @@
 
 #include <limits>
 
+#include "editor/CompletionPopup.h"
 #include "editor/EditorWidget.h"
 #include "editor/Language.h"
+#include "lsp/LspClient.h"
 #include "syntax/SyntaxService.h"
 
 namespace {
@@ -181,6 +183,42 @@ private slots:
         qInfo() << "keystroke and paint:" << without << "us, with 2000 diagnostics:" << with
                 << "us";
         QVERIFY2(with < 50000, qPrintable(QStringLiteral("keystroke took %1us").arg(with)));
+    }
+
+    // Typing with the completion list open filters the list of the answer,
+    // without a server: each key costs no more than the 200 items it holds.
+    void typingWithCompletion()
+    {
+        m_ed.gotoLine(kLines / 2);
+        m_ed.setCodeNavigation(true);
+        QSignalSpy asked(&m_ed, &EditorWidget::completionRequested);
+        m_ed.requestCompletion();
+        QCOMPARE(asked.size(), 1);
+        LspCompletion completion;
+        for (int i = 0; i < LspClient::kMaxCompletionItems; ++i) {
+            const QString label = QString(12, QLatin1Char('v')) + QString::number(i);
+            completion.items.append(
+                {label, label, label, label, std::nullopt, LspCompletionItem::Kind::Variable});
+        }
+        m_ed.showCompletion(asked.constFirst().constFirst().toInt(), completion);
+        const auto *popup = m_ed.findChild<CompletionPopup *>();
+        QVERIFY(popup && popup->isVisible());
+
+        qint64 key = std::numeric_limits<qint64>::max();
+        for (int i = 0; i < 10; ++i) {
+            QElapsedTimer t;
+            t.start();
+            QTest::keyClick(&m_ed, 'v');
+            QCoreApplication::processEvents(); // the list is drawn once, after the key
+            key = qMin(key, t.nsecsElapsed() / 1000);
+        }
+        QVERIFY(popup->isVisible());
+        QCOMPARE(popup->count(), LspClient::kMaxCompletionItems);
+        QTest::keyClick(&m_ed, Qt::Key_Escape);
+        QVERIFY(!popup->isVisible());
+        m_ed.setCodeNavigation(false);
+        qInfo() << "keystroke with completion list (200 items):" << key << "us";
+        QVERIFY2(key < 50000, qPrintable(QStringLiteral("keystroke took %1us").arg(key)));
     }
 };
 
