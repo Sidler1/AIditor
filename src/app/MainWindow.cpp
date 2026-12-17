@@ -334,14 +334,17 @@ void MainWindow::createLeftDocks()
     // Explorer and Search share the left edge as switchable tabs (JetBrains
     // tool-window behavior) instead of stacking and squashing each other.
     tabifyDockWidget(m_fileTree, m_findInFiles);
-    connect(m_findInFiles, &FindInFilesDock::openLocation, this,
-            [this](const QString &path, int line, int) {
-                const std::optional<NavigationPlace> before = currentPlace();
-                openFile(path);
-                if (auto *editor = currentEditor())
-                    editor->gotoLine(line);
-                recordJump(before);
-            });
+    connect(m_findInFiles, &FindInFilesDock::openLocation, this, &MainWindow::openSearchHit);
+    // Modified tabs are searched in their text. Copied when a search starts,
+    // never while typing; untitled tabs are not project files.
+    m_findInFiles->setUnsavedTexts([this] {
+        QHash<QString, QString> texts;
+        for (const EditorWidget *editor : allEditors()) {
+            if (!editor->filePath().isEmpty() && editor->document()->isModified())
+                texts.insert(editor->filePath(), editor->toPlainText());
+        }
+        return texts;
+    });
     createDockSwitcherHide();
     connect(m_fileTree, &FileTreeDock::branchChanged, this, [this](const QString &branch) {
         // Rich text so the themed 12px branch icon precedes the name.
@@ -1566,6 +1569,31 @@ void MainWindow::openLocation(const LspLocation &location)
     setActiveGroup(groupOf(editor));
     m_tabs->setCurrentWidget(editor);
     editor->gotoPosition(location.range.start);
+    recordJump(before);
+}
+
+void MainWindow::openSearchHit(const QString &path, int line, int column, int length)
+{
+    const std::optional<NavigationPlace> before = currentPlace();
+    openFile(path);
+    EditorWidget *editor = currentEditor();
+    if (!editor || editor->filePath() != QFileInfo(path).absoluteFilePath()) {
+        statusBar()->showMessage(tr("Could not open %1").arg(QFileInfo(path).fileName()), 5000);
+        return; // the current tab keeps its cursor
+    }
+    const QTextBlock block = editor->document()->findBlockByNumber(line - 1);
+    if (block.isValid()) {
+        // The file may have changed since the search: stay inside the line.
+        const int end = block.length() - 1;
+        const int start = qBound(0, column - 1, end);
+        QTextCursor cursor(block);
+        cursor.setPosition(block.position() + start);
+        cursor.setPosition(block.position() + qBound(start, start + length, end),
+                           QTextCursor::KeepAnchor);
+        editor->setTextCursor(cursor);
+        editor->centerCursor();
+    }
+    editor->setFocus();
     recordJump(before);
 }
 
