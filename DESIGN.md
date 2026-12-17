@@ -343,11 +343,24 @@ Tab strip forms the rounded top (`QTabWidget` styled, tab bar `setDrawBase(false
 corner offset). Tabs: 16px file-type icon + name, `padding: 7px 16px 5px`, active = editor-
 surface fill + `#f8f8f2` + 2px accent underline; the close button is a custom per-tab widget
 that doubles as the **modified indicator** (dot when dirty, dim ✕ on the active tab, nothing
-on clean unselected tabs, full ✕ on hover) — never a text suffix. Tabs show the whole name up to
-200px, then elide in the middle; they never shrink further — the strip scrolls instead, the
-current tab always in view, tooltip = full path. Scroll arrows: two 24px buttons
-(`chevron-left/right.svg` 12px, `#9a9db2`; hover `#2f3142`, pressed `#4c5066`, `-disabled`
-glyph `#5a5d72` at the strip's end). Top-right corner widget: split-editor button. Editor: 8px right document margin; caret-row highlight from
+on clean unselected tabs, full ✕ on hover) — never a text suffix. Top-right corner widget:
+split-editor button.
+
+**Tab strip rule** (`EditorTabBar`, `MainWindow::configureGroup()`, `tests/tst_tabbar.cpp`):
+- **Whole names** up to a 200px tab (`kMaxTabWidth`); `app.cpp` never becomes `ap…`.
+- **Longer names elide in the middle**, so start and ending, extension included, stay
+  visible.
+- **Tabs never shrink to fit** (minimum size = size hint, no expanding): when they do not
+  fit, the strip scrolls instead.
+- **The current tab is always in view** — after selecting it, opening or re-selecting a file,
+  reopening a closed tab and restoring the session.
+- **Scroll arrows**: two 24px buttons at the strip's right end, 12px `chevron-left/right.svg`
+  in `#9a9db2` on an opaque `#1e1f29` (tabs scroll below them); hover `#2f3142`, pressed
+  `#4c5066`; at the strip's end the arrow is disabled and shows the `-disabled` glyph
+  `#5a5d72`.
+- **Tooltip** = full path (native separators); an untitled tab shows its name.
+
+Editor: 8px right document margin; caret-row highlight from
 `AlternateBase`; selection color swaps to the match-orange only while `searchActive` is set.
 Line numbers use the code font at the current zoom, in the same size, on the baseline of the
 first row of their line. The gutter fits the largest number with 6px on each side.
