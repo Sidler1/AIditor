@@ -53,6 +53,9 @@ qsizetype previous(const QByteArray &json, qsizetype offset)
 
 SettingsJson::Problem problemAt(const QByteArray &json, qsizetype offset, const QString &text)
 {
+    // Back to the first byte of a character such as "ä".
+    while (offset > 0 && offset < json.size() && (json[offset] & 0xC0) == 0x80)
+        --offset;
     const QByteArray before = json.first(offset);
     const qsizetype lineStart = before.lastIndexOf('\n') + 1;
     return {text, int(before.count('\n')) + 1,

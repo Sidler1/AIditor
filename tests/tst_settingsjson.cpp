@@ -93,8 +93,12 @@ private slots:
         QTest::newRow("True instead of true") << R"({ "wordWrap": True })" << 1 << 15
                                               << "Expected a value";
         QTest::newRow("brace missing") << "{\n  \"tabWidth\": 8\n\n" << 2 << 15 << "or }";
+        QTest::newRow("quote missing after umlaut") << "{ \"a\": \"ä" << 1 << 9
+                                                    << "closing double quote";
         QTest::newRow("text after the end") << "{\n}\n\nx" << 4 << 1 << "closing }";
         QTest::newRow("empty") << "" << 1 << 1 << "between { and }";
+        QTest::newRow("blank lines") << " \n\n" << 3 << 1 << "between { and }";
+        QTest::newRow("only a brace") << "{" << 1 << 1 << "or }";
         QTest::newRow("a list") << "\n[1]" << 2 << 1 << "between { and }";
 
         // JSON, but not for these settings
@@ -131,6 +135,21 @@ private slots:
         QVERIFY2(problem->text.contains(says), qPrintable(problem->text));
         QCOMPARE(problem->line, line);
         QCOMPARE(problem->column, column);
+    }
+
+    // Wherever the text stops, the error lies inside it.
+    void everyUnfinishedTextIsRefused()
+    {
+        const QString text =
+            "{\"a\":[1,{\"b\":\"\\\"ä\"}],\"tabWidth\":4,\"wordWrap\":true}";
+        QVERIFY(!SettingsJson::check(text));
+        for (int length = 0; length < text.size(); ++length) {
+            const auto problem = SettingsJson::check(text.first(length));
+            QVERIFY2(problem, qPrintable(text.first(length)));
+            QCOMPARE(problem->line, 1);
+            QVERIFY(problem->column >= 1);
+            QVERIFY(problem->column <= std::max(length, 1));
+        }
     }
 
     void dialogStaysOpenAndSavesNothing_data()
