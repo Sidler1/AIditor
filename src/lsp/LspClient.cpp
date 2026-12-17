@@ -99,6 +99,58 @@ LspHover parseHover(const QJsonValue &result)
     return {};
 }
 
+constexpr int kSnippetFormat = 2; // InsertTextFormat
+
+// nullopt for an item without a label or with a snippet, which a server should
+// not send to a client without snippetSupport.
+std::optional<LspCompletionItem> parseCompletionItem(const QJsonValue &value)
+{
+    LspCompletionItem item;
+    item.label = value[QStringLiteral("label")].toString();
+    if (item.label.isEmpty() || value[QStringLiteral("insertTextFormat")].toInt() == kSnippetFormat)
+        return std::nullopt;
+    const QJsonValue filterText = value[QStringLiteral("filterText")];
+    item.filterText = filterText.isString() ? filterText.toString() : item.label;
+    const QJsonValue sortText = value[QStringLiteral("sortText")];
+    item.sortText = sortText.isString() ? sortText.toString() : item.label;
+
+    const QJsonValue edit = value[QStringLiteral("textEdit")];
+    const QJsonValue insertText = value[QStringLiteral("insertText")];
+    if (edit.isObject()) {
+        item.insertText = edit[QStringLiteral("newText")].toString();
+        // An InsertReplaceEdit has two ranges; inserting is the safer one.
+        const QJsonValue range = edit[QStringLiteral("range")];
+        item.range = parseRange(range.isObject() ? range : edit[QStringLiteral("insert")]);
+    } else {
+        item.insertText = insertText.isString() ? insertText.toString() : item.label;
+    }
+
+    const int kind = value[QStringLiteral("kind")].toInt();
+    if (kind >= 1 && kind <= static_cast<int>(LspCompletionItem::Kind::TypeParameter))
+        item.kind = static_cast<LspCompletionItem::Kind>(kind);
+    return item;
+}
+
+// CompletionItem[], CompletionList or null. The items with the lowest sortText
+// are kept.
+LspCompletion parseCompletion(const QJsonValue &result)
+{
+    LspCompletion completion;
+    const QJsonArray entries = result.isObject() ? result[QStringLiteral("items")].toArray()
+                                                 : result.toArray();
+    completion.incomplete = result[QStringLiteral("isIncomplete")].toBool();
+    for (const QJsonValue &entry : entries) {
+        if (std::optional<LspCompletionItem> item = parseCompletionItem(entry))
+            completion.items.append(std::move(*item));
+    }
+    std::ranges::stable_sort(completion.items, {}, &LspCompletionItem::sortText);
+    if (completion.items.size() > LspClient::kMaxCompletionItems) {
+        completion.items.resize(LspClient::kMaxCompletionItems);
+        completion.incomplete = true;
+    }
+    return completion;
+}
+
 LspDiagnostic parseDiagnostic(const QJsonValue &value)
 {
     LspDiagnostic diagnostic;
@@ -260,6 +312,8 @@ void LspClient::finish(State state)
     releaseProcess();
     for (Document &document : m_documents)
         document.diagnostics.reset();
+    m_completes = false;
+    m_triggerCharacters.clear();
     const QHash<qint64, PendingRequest> requests = std::exchange(m_pending, {});
     setState(state);
     failRequests(requests);
@@ -300,6 +354,12 @@ void LspClient::initialize()
         {QStringLiteral("hover"),
          QJsonObject{{QStringLiteral("contentFormat"),
                       QJsonArray{QStringLiteral("markdown"), QStringLiteral("plaintext")}}}},
+        // Plain text only, and nothing besides the text: no snippets, no other
+        // edits, no commands, no later resolve.
+        {QStringLiteral("completion"),
+         QJsonObject{{QStringLiteral("completionItem"),
+                      QJsonObject{{QStringLiteral("snippetSupport"), false},
+                                  {QStringLiteral("insertReplaceSupport"), false}}}}},
         {QStringLiteral("definition"), QJsonObject{}},
         {QStringLiteral("references"), QJsonObject{}},
         {QStringLiteral("publishDiagnostics"),
@@ -343,6 +403,14 @@ void LspClient::onInitialized(const QJsonObject &capabilities)
     m_sendsChanges = changeKind != 0;
     m_sendsOpenClose =
         sync.isObject() ? sync[QStringLiteral("openClose")].toBool() : m_sendsChanges;
+
+    const QJsonValue completion = capabilities.value(QStringLiteral("completionProvider"));
+    m_completes = completion.isObject();
+    m_triggerCharacters.clear();
+    for (const QJsonValue &trigger : completion[QStringLiteral("triggerCharacters")].toArray()) {
+        if (!trigger.toString().isEmpty())
+            m_triggerCharacters.append(trigger.toString());
+    }
 
     sendNotification(QStringLiteral("initialized"), QJsonObject{});
     for (auto it = m_documents.cbegin(); it != m_documents.cend(); ++it)
@@ -397,6 +465,12 @@ std::optional<QList<LspDiagnostic>> LspClient::diagnostics(const QString &path) 
     return m_documents.value(QDir::cleanPath(path)).diagnostics;
 }
 
+int LspClient::documentVersion(const QString &path) const
+{
+    const auto it = m_documents.constFind(QDir::cleanPath(path));
+    return it == m_documents.cend() ? 0 : it->version;
+}
+
 void LspClient::sendOpen(const QString &path, const Document &document)
 {
     if (!m_sendsOpenClose)
@@ -415,6 +489,26 @@ void LspClient::hover(const QString &path, LspPosition position, Handler<LspHove
 {
     request(QStringLiteral("textDocument/hover"), positionParams(path, position),
             parsed(&parseHover, std::move(handler)));
+}
+
+void LspClient::completion(const QString &path, LspPosition position,
+                           Handler<LspCompletion> handler)
+{
+    const int version = documentVersion(path);
+    if (isServing() && !m_completes) {
+        QMetaObject::invokeMethod(
+            this, [handler = std::move(handler), version] { handler(LspCompletion{{}, false, version}); },
+            Qt::QueuedConnection);
+        return;
+    }
+    request(QStringLiteral("textDocument/completion"), positionParams(path, position),
+            [handler = std::move(handler), version](const LspResult<QJsonValue> &result) {
+                handler(result.transform([version](const QJsonValue &value) {
+                    LspCompletion completion = parseCompletion(value);
+                    completion.documentVersion = version;
+                    return completion;
+                }));
+            });
 }
 
 void LspClient::definition(const QString &path, LspPosition position,

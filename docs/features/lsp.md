@@ -70,7 +70,7 @@ The client itself is in `src/lsp/` and needs only Qt Core:
 |---|---|
 | `LspClient` | One server process, its open documents and the requests |
 | `LspFrameParser` | Internal: splits the output of the server into messages |
-| `LspTypes.h` | Plain structs for results: position, location, hover text, diagnostic, error |
+| `LspTypes.h` | Plain structs for results: position, location, hover text, completion, diagnostic, error |
 
 ## Using the client
 
@@ -79,8 +79,9 @@ The client itself is in `src/lsp/` and needs only Qt Core:
 2. Report documents with `openDocument()`, `changeDocument()` and
    `closeDocument()`. This works in every state: the client keeps the documents
    and sends them when the server is ready, also after a restart.
-3. Ask with `hover()`, `definition()` and `references()`. Each calls its handler
-   exactly once, with a result or an `LspError`, and never before the call returns.
+3. Ask with `hover()`, `completion()`, `definition()` and `references()`. Each calls
+   its handler exactly once, with a result or an `LspError`, and never before the
+   call returns.
 4. Show `diagnosticsPublished()`. Each signal replaces the earlier diagnostics of
    that file. Diagnostics for an older version of the text are dropped.
    `diagnostics()` returns the latest ones of an open document, or nothing while
@@ -93,6 +94,25 @@ Positions count lines and UTF-16 units from 0, like a `QString` index in a line.
 Each change sends the whole text, so the caller should collect fast typing
 before it calls `changeDocument()`.
 
+### Completion
+
+The client asks for plain text only: no snippets, no edits elsewhere in the file,
+no commands. `completion()` returns at most 200 items (`kMaxCompletionItems`),
+sorted by `sortText`. Each has the label as plain text, `filterText` and
+`sortText` (the label if missing), the text to insert, the range it replaces if the
+server named one, and the kind.
+
+- Of a `CompletionList` it takes `isIncomplete`. If items were cut,
+  `incomplete` is set too, so the caller asks again while the user types.
+- An item with a snippet (which the server should not send) or without a label is
+  left out. Of an edit with an insert and a replace range, the insert range counts.
+- `documentVersion` in the result is the version of the text the server was asked
+  about. If it differs from `documentVersion()` of the client, the text has
+  changed since and the answer is late.
+- `supportsCompletion()` and `completionTriggerCharacters()` come from the
+  server's `completionProvider`. They are empty until the server is ready. A server
+  without it is not asked: `completion()` returns an empty list.
+
 ## Supported messages
 
 | Message | Use |
@@ -100,6 +120,7 @@ before it calls `changeDocument()`.
 | `initialize`, `initialized`, `shutdown`, `exit` | Start and end |
 | `textDocument/didOpen`, `didChange`, `didClose` | Documents, as far as the server asks for them. `didChange` has the whole text. |
 | `textDocument/hover` | `hover()`: Markdown or plain text |
+| `textDocument/completion` | `completion()`: plain text, at most 200 items |
 | `textDocument/definition` | `definition()` |
 | `textDocument/references` | `references()`, with the declaration |
 | `$/cancelRequest` | Sent after a timeout |
