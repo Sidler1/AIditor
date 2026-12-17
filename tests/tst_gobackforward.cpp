@@ -349,6 +349,24 @@ private slots:
         QCOMPARE(a->textCursor().block().text(), QString("line 21"));
     }
 
+    // A reload from disk with lines added above a place moves it down too.
+    void placeMovesWithReload()
+    {
+        startWindow();
+        m_window->openFile(m_a);
+        EditorWidget *a = currentEditor();
+        placeCursor(a, 20, 2);
+        emit findInFiles()->openLocation(m_b, 5, 0);
+
+        writeFile(m_a, "new 1\nnew 2\nnew 3\n" + numberedLines(40));
+        QTRY_VERIFY(a->exactText().startsWith("new 1\n"));
+
+        command("Go bac&k")->trigger();
+        QCOMPARE(currentEditor(), a);
+        QCOMPARE(cursorOf(a), qMakePair(23, 2));
+        QCOMPARE(a->textCursor().block().text(), QString("line 21"));
+    }
+
     void keyboardPageListsThem()
     {
         startWindow();

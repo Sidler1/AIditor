@@ -65,7 +65,10 @@ public:
     // True for very large or minified files: syntax highlighting and word wrap
     // are disabled to keep the editor responsive (the file stays editable).
     bool isLargeFileMode() const { return m_degraded; }
-    // Re-reads the file, preserving cursor and scroll position.
+    // Re-reads the file and marks it unmodified. The changed part is replaced in
+    // one undo step, so undo gives the text before back as an unsaved change, and
+    // the cursor stays on its line. Large-file mode and text that is not valid
+    // UTF-8, before or after, load the text anew without undo.
     void reloadFromDisk();
 
     // Line endings are detected on load and preserved on save (UTF-8 only).
