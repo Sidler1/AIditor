@@ -4,6 +4,7 @@
 #include <QMainWindow>
 #include <QPointer>
 
+#include "NavigationHistory.h"
 #include "ai/PackageBuilder.h"
 #include "plugins/EditApproval.h"
 #include "plugins/HostServices.h"
@@ -155,6 +156,17 @@ private:
     // Shows a place a language server has named, in its tab or a new one.
     void openLocation(const LspLocation &location);
     void showCommandPalette();
+    // Back and forward between the places of jumps (definition, references,
+    // problems, search hits, go to line).
+    std::optional<NavigationPlace> currentPlace() const;
+    // Call after a jump: records the place before it if the cursor left it.
+    void recordJump(const std::optional<NavigationPlace> &before);
+    void navigate(bool forward);
+    // Opens the file again if its tab was closed. False if it is gone.
+    bool showPlace(const NavigationPlace &place);
+    void updateNavigationActions();
+    // Places in the editor's file follow lines inserted and removed above them.
+    void trackPlaces(EditorWidget *editor);
     // What the placeholders of an AI action refer to now.
     TemplateContext templateContext() const;
     // What a run of the action with this input gets to see.
@@ -244,6 +256,9 @@ private:
     QMenu *m_recentFilesMenu = nullptr;
     QMenu *m_recentFoldersMenu = nullptr;
     QAction *m_actionToggleComment = nullptr;
+    QAction *m_actionBack = nullptr;
+    QAction *m_actionForward = nullptr;
+    NavigationHistory m_history;
     QAction *m_actionOpenFolder = nullptr;
     QAction *m_actionSettings = nullptr;
     QAction *m_actionInstallPlugin = nullptr;
