@@ -1158,9 +1158,11 @@ void MainWindow::applyEditorSettings()
 {
     const QFont font = SettingsDialog::editorFont();
     const int tabWidth = SettingsDialog::editorTabWidth();
+    const bool indentWithSpaces = SettingsDialog::editorIndentWithSpaces();
     for (EditorWidget *editor : allEditors()) {
         editor->setBaseFont(font); // re-applies the current zoom over the new base
         editor->setTabWidth(tabWidth);
+        editor->setIndentWithSpaces(indentWithSpaces);
     }
     m_languageFeatures->applySettings();
 }

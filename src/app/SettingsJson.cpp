@@ -26,6 +26,7 @@ constexpr Known kKnown[] = {
     {QLatin1String("fontFamily"), Type::Text},
     {QLatin1String("fontSize"), Type::Number, SettingsJson::kFontSize},
     {QLatin1String("tabWidth"), Type::Number, SettingsJson::kTabWidth},
+    {QLatin1String("indentWithSpaces"), Type::Flag},
     {QLatin1String("trimTrailingWhitespace"), Type::Flag},
     {QLatin1String("wordWrap"), Type::Flag},
 };

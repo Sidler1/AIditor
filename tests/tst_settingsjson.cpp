@@ -55,6 +55,7 @@ private slots:
         QTest::newRow("no settings") << "{}";
         QTest::newRow("all known") << R"({ "fontFamily": "Mono", "fontSize": 12, "tabWidth": 8,
                                            "trimTrailingWhitespace": true, "wordWrap": false })";
+        QTest::newRow("indent with tabs") << R"({ "indentWithSpaces": false })";
         QTest::newRow("smallest numbers") << R"({ "fontSize": 8, "tabWidth": 2 })";
         QTest::newRow("largest numbers") << R"({ "fontSize": 32, "tabWidth": 8 })";
         QTest::newRow("unknown name") << R"({ "other": [1, { "tabWidth": "x" }] })";
@@ -114,6 +115,8 @@ private slots:
         QTest::newRow("font") << R"({ "fontFamily": 1 })" << 1 << 17 << "\"fontFamily\" must be a text";
         QTest::newRow("flag") << R"({ "wordWrap": 1 })" << 1 << 15
                               << "\"wordWrap\" must be true or false.";
+        QTest::newRow("indent flag") << R"({ "indentWithSpaces": "no" })" << 1 << 23
+                                     << "\"indentWithSpaces\" must be true or false.";
         QTest::newRow("other flag") << R"({ "trimTrailingWhitespace": "true" })" << 1 << 29
                                     << "\"trimTrailingWhitespace\" must be true or false.";
         QTest::newRow("first of two") << "{\n  \"wordWrap\": 1,\n  \"fontFamily\": 1\n}" << 2 << 15

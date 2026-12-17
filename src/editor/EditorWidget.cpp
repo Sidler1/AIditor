@@ -75,6 +75,15 @@ QColor diagnosticColor(LspDiagnostic::Severity severity)
     return QGuiApplication::palette().color(QPalette::PlaceholderText);
 }
 
+// make needs a tab before each command, so these never indent with spaces.
+bool isMakefile(const QString &path)
+{
+    const QString name = QFileInfo(path).fileName().toLower();
+    return name == QLatin1String("makefile") || name == QLatin1String("gnumakefile") ||
+           name.startsWith(QLatin1String("makefile.")) || name.endsWith(QLatin1String(".mk")) ||
+           name.endsWith(QLatin1String(".mak"));
+}
+
 } // namespace
 
 EditorWidget::EditorWidget(QWidget *parent)
@@ -113,6 +122,7 @@ EditorWidget::EditorWidget(QWidget *parent)
     m_baseFont = editorFont;
     setFont(editorFont);
     setTabWidth(settings.value(QStringLiteral("editor/tabWidth"), 4).toInt());
+    setIndentWithSpaces(settings.value(QStringLiteral("editor/indentWithSpaces"), true).toBool());
     setWordWrap(settings.value(QStringLiteral("editor/wordWrap"), false).toBool());
 
     connect(this, &QPlainTextEdit::blockCountChanged, this,
@@ -567,6 +577,8 @@ void EditorWidget::reloadFromDisk()
     m_degraded = exceedsDegradedThreshold(m_diskContent);
     applyDegradedMode(); // a file that grew past the threshold drops highlighting
     setPlainText(decodeDiskContent());
+    detectIndentStyle();
+    updateIndentStyle();
     QTextCursor cursor = textCursor();
     cursor.setPosition(qMin(cursorPosition, qMax(0, document()->characterCount() - 1)));
     setTextCursor(cursor);
@@ -586,6 +598,7 @@ void EditorWidget::setFilePath(const QString &path)
     // highlighting off regardless of the detected language.
     if (!m_degraded)
         setLanguage(LanguageRegistry::instance().forFile(m_filePath));
+    updateIndentStyle(); // a Makefile indents with tabs
     emit filePathChanged(m_filePath);
 }
 
@@ -656,7 +669,9 @@ void EditorWidget::loadContent(const QString &path, const QByteArray &content)
         setLanguage(LanguageRegistry::instance().forFile(path));
     setPlainText(decodeDiskContent());
     document()->setModified(false);
+    detectIndentStyle();
     setFilePath(QFileInfo(path).absoluteFilePath());
+    updateIndentStyle(); // also when the path stays the same
 }
 
 void EditorWidget::setPathAfterRename(const QString &path)
@@ -1064,18 +1079,114 @@ bool EditorWidget::handleIndent(QKeyEvent *event)
     QTextCursor cursor = textCursor();
     const bool multiLine =
         cursor.hasSelection() && cursor.selectedText().contains(QChar(QChar::ParagraphSeparator));
-    // Plain Tab without a multi-line selection keeps normal insert behavior.
-    if (tab && !backtab && !multiLine)
-        return false;
+    // Tab without a multi-line selection replaces the selection by one indent.
+    if (tab && !backtab && !multiLine) {
+        if (tabChangesFocus() ||
+            (event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)))
+            return false;
+        cursor.beginEditBlock();
+        cursor.removeSelectedText();
+        cursor.insertText(indentText(columnAfter(cursor.block().text().left(cursor.positionInBlock()))));
+        cursor.endEditBlock();
+        setTextCursor(cursor);
+        return true;
+    }
 
     indentSelection(backtab);
     return true;
 }
 
+QString EditorWidget::indentText(int column) const
+{
+    if (!m_indentSpaces)
+        return QStringLiteral("\t");
+    return QString(m_indentWidth - column % m_indentWidth, QLatin1Char(' '));
+}
+
+// The column after text at the start of a line, with tabs as wide as on screen.
+int EditorWidget::columnAfter(const QString &text) const
+{
+    int column = 0;
+    for (const QChar c : text)
+        column = c == QLatin1Char('\t') ? (column / m_tabWidth + 1) * m_tabWidth : column + 1;
+    return column;
+}
+
+void EditorWidget::setIndentWithSpaces(bool spaces)
+{
+    m_spacesSetting = spaces;
+    updateIndentStyle();
+}
+
+void EditorWidget::setIndentSpaces(int width)
+{
+    m_indentOverride = IndentChoice::Spaces;
+    m_overrideWidth = qMax(1, width);
+    updateIndentStyle();
+}
+
+void EditorWidget::setIndentTabs()
+{
+    m_indentOverride = IndentChoice::Tabs;
+    updateIndentStyle();
+}
+
+void EditorWidget::clearIndentOverride()
+{
+    m_indentOverride = IndentChoice::None;
+    updateIndentStyle();
+}
+
+void EditorWidget::detectIndentStyle()
+{
+    // Lines indented by one space are left out: " * " in a block comment
+    // aligns, it does not indent.
+    constexpr int kSample = 20;      // indented lines
+    constexpr int kMaxLines = 2000; // to look at for them
+    int tabs = 0;
+    int spaces = 0;
+    int lines = 0;
+    for (QTextBlock block = document()->begin();
+         block.isValid() && tabs + spaces < kSample && lines < kMaxLines;
+         block = block.next(), ++lines) {
+        const QString text = block.text();
+        if (text.trimmed().isEmpty())
+            continue;
+        if (text.startsWith(QLatin1Char('\t')))
+            ++tabs;
+        else if (text.startsWith(QLatin1String("  ")))
+            ++spaces;
+    }
+    // Clear: at least twice as many lines of one kind as of the other.
+    if (tabs > 2 * spaces)
+        m_detectedIndent = IndentChoice::Tabs;
+    else if (spaces > 2 * tabs)
+        m_detectedIndent = IndentChoice::Spaces;
+    else
+        m_detectedIndent = IndentChoice::None;
+}
+
+void EditorWidget::updateIndentStyle()
+{
+    IndentChoice choice = m_indentOverride;
+    if (choice == IndentChoice::None && isMakefile(m_filePath))
+        choice = IndentChoice::Tabs;
+    if (choice == IndentChoice::None)
+        choice = m_detectedIndent;
+    const bool spaces = choice == IndentChoice::None ? m_spacesSetting
+                                                     : choice == IndentChoice::Spaces;
+    const int width = m_indentOverride == IndentChoice::Spaces ? m_overrideWidth : m_tabWidth;
+    if (spaces == m_indentSpaces && width == m_indentWidth)
+        return;
+    m_indentSpaces = spaces;
+    m_indentWidth = width;
+    emit indentStyleChanged();
+}
+
 void EditorWidget::indentSelection(bool outdent)
 {
     QTextCursor cursor = textCursor();
-    const QString pad(indentWidth(), QLatin1Char(' '));
+    const QString pad = indentText();
 
     cursor.beginEditBlock();
     const int startBlock = document()->findBlock(cursor.selectionStart()).blockNumber();
@@ -1124,6 +1235,7 @@ void EditorWidget::setTabWidth(int columns)
 {
     m_tabWidth = qMax(1, columns);
     applyTabStopDistance();
+    updateIndentStyle();
 }
 
 void EditorWidget::applyTabStopDistance()
@@ -1266,7 +1378,7 @@ bool EditorWidget::handleAutoIndent(QKeyEvent *event)
 
     cursor.insertText(QStringLiteral("\n") + indent);
     if (blockOpener) {
-        cursor.insertText(QString(indentWidth(), QLatin1Char(' ')));
+        cursor.insertText(indentText(columnAfter(indent)));
         // "{|}" + Enter: move the closer to its own line below the cursor.
         const QChar next = pos < line.size() ? line.at(pos) : QChar();
         if (!last.isNull() && closingFor(last) == next && last != QLatin1Char(':')) {
