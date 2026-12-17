@@ -37,6 +37,8 @@
 #include <QStackedWidget>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace {
 
 QString defaultEditorFontFamily()
@@ -256,36 +258,194 @@ QString SettingsDialog::commandKey(const QAction *action)
     return text.trimmed();
 }
 
+namespace {
+
+// The keys the code set, kept on the action before an override replaces them.
+constexpr char kDefaultShortcuts[] = "defaultShortcuts";
+
+void rememberDefaultShortcuts(QAction *action)
+{
+    if (!action->property(kDefaultShortcuts).isValid())
+        action->setProperty(kDefaultShortcuts, QVariant::fromValue(action->shortcuts()));
+}
+
+// One setting holds all keys of a command, as "Ctrl+F4; Ctrl+W". An empty
+// text (the command has no key) and older single-key values read as well.
+QList<QKeySequence> storedShortcuts(const QString &text)
+{
+    QList<QKeySequence> keys;
+    for (const QKeySequence &key : QKeySequence::listFromString(text, QKeySequence::PortableText))
+        if (!key.isEmpty())
+            keys << key;
+    return keys;
+}
+
+} // namespace
+
 void SettingsDialog::applyShortcutOverrides(const QList<QAction *> &commands)
 {
     const QSettings settings;
     for (QAction *action : commands) {
+        rememberDefaultShortcuts(action);
         const QString key = QStringLiteral("shortcuts/") + commandKey(action);
         if (settings.contains(key))
-            action->setShortcut(QKeySequence(settings.value(key).toString()));
+            action->setShortcuts(storedShortcuts(settings.value(key).toString()));
     }
+}
+
+QList<QKeySequence> SettingsDialog::defaultShortcuts(QAction *action)
+{
+    rememberDefaultShortcuts(action);
+    return action->property(kDefaultShortcuts).value<QList<QKeySequence>>();
+}
+
+bool SettingsDialog::shortcutsCollide(const QKeySequence &a, const QKeySequence &b)
+{
+    if (a.isEmpty() || b.isEmpty())
+        return false;
+    const int shared = std::min(a.count(), b.count());
+    for (int i = 0; i < shared; ++i)
+        if (a[i] != b[i])
+            return false;
+    return true;
 }
 
 void SettingsDialog::setCommands(const QList<QAction *> &commands)
 {
     m_commands = commands;
-    auto *form = qobject_cast<QFormLayout *>(
-        m_keyboardPage->findChild<QWidget *>(QStringLiteral("keyboardRows"))->layout());
+    auto *rows = m_keyboardPage->findChild<QWidget *>(QStringLiteral("keyboardRows"));
+    auto *form = qobject_cast<QFormLayout *>(rows->layout());
     if (!form)
         return;
     while (form->rowCount() > 0)
         form->removeRow(0);
-    m_shortcutEdits.clear();
+    m_shortcutRows.clear();
     for (QAction *action : m_commands) {
         // Transient entries (recent paths, "Clear list") are not commands a
         // shortcut could meaningfully bind to.
         if (action->text().isEmpty() || action->property("transientCommand").toBool())
             continue;
-        auto *edit = new QKeySequenceEdit(action->shortcut(), this);
+        const int index = m_shortcutRows.size();
+        const QString name = commandKey(action);
+
+        // The field shows the first key; a command such as Close tab has more.
+        auto *field = new QWidget(rows);
+        auto *edit = new QKeySequenceEdit(action->shortcut(), field);
+        edit->setObjectName(QStringLiteral("shortcutField"));
         edit->setMaximumSequenceLength(1);
-        form->addRow(commandKey(action), edit);
-        m_shortcutEdits.append({action, edit});
+        edit->setAccessibleName(tr("Shortcut for %1").arg(name));
+        auto *reset = button("shortcutReset", tr("Reset"), field);
+        reset->setAccessibleName(tr("Reset the shortcut of %1").arg(name));
+        const QList<QKeySequence> defaults = defaultShortcuts(action);
+        reset->setToolTip(defaults.isEmpty()
+                              ? tr("No key by default")
+                              : tr("Default: %1").arg(QKeySequence::listToString(
+                                    defaults, QKeySequence::NativeText)));
+
+        auto *conflictLine = new QWidget(field);
+        auto *conflict = textLabel("shortcutConflict", QString(), conflictLine);
+        auto *takeOver = button("shortcutTakeOver", tr("Take over"), conflictLine);
+        auto *conflictLayout = new QHBoxLayout(conflictLine);
+        conflictLayout->setContentsMargins(0, 0, 0, 0);
+        conflictLayout->addWidget(conflict, 1);
+        conflictLayout->addWidget(takeOver);
+        conflictLine->hide();
+
+        auto *keyLine = new QHBoxLayout;
+        keyLine->setContentsMargins(0, 0, 0, 0);
+        keyLine->addWidget(edit, 1);
+        keyLine->addWidget(reset);
+        auto *column = new QVBoxLayout(field);
+        column->setContentsMargins(0, 0, 0, 0);
+        column->setSpacing(4);
+        column->addLayout(keyLine);
+        column->addWidget(conflictLine);
+
+        auto *label = new QLabel(name, rows);
+        label->setBuddy(edit);
+        form->addRow(label, field);
+        m_shortcutRows.append({action, edit, defaults, action->shortcuts(), action->shortcuts(),
+                               conflictLine, conflict, takeOver, reset});
+
+        connect(edit, &QKeySequenceEdit::keySequenceChanged, this,
+                [this, index](const QKeySequence &typed) {
+                    const ShortcutRow &row = m_shortcutRows.at(index);
+                    // The field holds one key: it cuts a chord short, which
+                    // must not change the keys setShortcutKeys just set.
+                    if (m_settingShortcut || typed == row.keys.value(0))
+                        return;
+                    // Typing the first key again keeps the others, as Close tab
+                    // has Ctrl+F4 and Ctrl+W.
+                    if (typed == row.initial.value(0))
+                        setShortcutKeys(index, row.initial);
+                    else
+                        setShortcutKeys(index, typed.isEmpty() ? QList<QKeySequence>()
+                                                               : QList<QKeySequence>{typed});
+                });
+        connect(reset, &QPushButton::clicked, this,
+                [this, index] { setShortcutKeys(index, m_shortcutRows.at(index).defaults); });
+        connect(takeOver, &QPushButton::clicked, this, [this, index] {
+            const int other = shortcutConflict(index);
+            if (other < 0)
+                return;
+            // The other command keeps those of its keys that do not collide.
+            QList<QKeySequence> left;
+            for (const QKeySequence &theirs : std::as_const(m_shortcutRows.at(other).keys)) {
+                bool taken = false;
+                for (const QKeySequence &mine : std::as_const(m_shortcutRows.at(index).keys))
+                    taken = taken || shortcutsCollide(mine, theirs);
+                if (!taken)
+                    left << theirs;
+            }
+            setShortcutKeys(other, left);
+            m_shortcutRows.at(index).edit->setFocus(); // the button may have gone
+        });
     }
+    checkShortcuts();
+}
+
+void SettingsDialog::setShortcutKeys(int row, const QList<QKeySequence> &keys)
+{
+    m_shortcutRows[row].keys = keys;
+    m_settingShortcut = true;
+    m_shortcutRows[row].edit->setKeySequence(keys.value(0));
+    m_settingShortcut = false;
+    checkShortcuts();
+}
+
+int SettingsDialog::shortcutConflict(int row) const
+{
+    const ShortcutRow &mine = m_shortcutRows.at(row);
+    for (int other = 0; other < m_shortcutRows.size(); ++other) {
+        const ShortcutRow &theirs = m_shortcutRows.at(other);
+        if (other == row || !theirs.action || theirs.action == mine.action)
+            continue;
+        for (const QKeySequence &a : mine.keys)
+            for (const QKeySequence &b : theirs.keys)
+                if (shortcutsCollide(a, b))
+                    return other;
+    }
+    return -1;
+}
+
+bool SettingsDialog::checkShortcuts()
+{
+    bool clear = true;
+    for (int i = 0; i < m_shortcutRows.size(); ++i) {
+        const ShortcutRow &row = m_shortcutRows.at(i);
+        row.reset->setEnabled(row.keys != row.defaults);
+        // Only what was changed here: a clash the keys already had must not
+        // keep every other setting from being saved.
+        const int other = row.action && row.keys != row.initial ? shortcutConflict(i) : -1;
+        if (other >= 0) {
+            const QString name = commandKey(m_shortcutRows.at(other).action);
+            row.conflict->setText(tr("Already used by %1").arg(name));
+            row.takeOver->setAccessibleName(tr("Take over the key from %1").arg(name));
+            clear = false;
+        }
+        row.conflictLine->setVisible(other >= 0);
+    }
+    return clear;
 }
 
 QWidget *SettingsDialog::createKeyboardPage()
@@ -300,6 +460,7 @@ QWidget *SettingsDialog::createKeyboardPage()
         m_keyboardPage));
 
     auto *scroll = new QScrollArea(m_keyboardPage);
+    m_keyboardScroll = scroll;
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     auto *rows = new QWidget(scroll);
@@ -360,18 +521,21 @@ bool SettingsDialog::checkAdvancedJson()
 void SettingsDialog::saveShortcuts()
 {
     QSettings settings;
-    for (const auto &[action, edit] : std::as_const(m_shortcutEdits)) {
-        if (!action)
+    for (ShortcutRow &row : m_shortcutRows) {
+        if (!row.action)
             continue; // the action was deleted (menu rebuild) while we were open
-        const QKeySequence seq = edit->keySequence();
-        // The field was seeded with action->shortcut() (the primary binding). If
-        // it's unchanged, leave the action alone: overriding here would collapse
-        // a multi-binding action (e.g. Close = Ctrl+W and Ctrl+F4) down to one.
-        if (seq == action->shortcut())
+        // Untouched rows stay as they are: Apply writes no override for them.
+        if (row.keys == row.initial)
             continue;
-        action->setShortcut(seq);
-        settings.setValue(QStringLiteral("shortcuts/") + commandKey(action), seq.toString());
+        row.action->setShortcuts(row.keys);
+        const QString key = QStringLiteral("shortcuts/") + commandKey(row.action);
+        if (row.keys == row.defaults)
+            settings.remove(key); // the defaults of a later version then apply
+        else
+            settings.setValue(key, QKeySequence::listToString(row.keys, QKeySequence::PortableText));
+        row.initial = row.keys;
     }
+    checkShortcuts();
 }
 
 void SettingsDialog::saveAdvancedJson()
@@ -679,6 +843,17 @@ void SettingsDialog::applySettings(bool close)
     }
     if (!checkAdvancedJson()) {
         setCurrentPage(m_pages->indexOf(m_jsonEdit->parentWidget()));
+        return;
+    }
+    if (!checkShortcuts()) {
+        setCurrentPage(m_pages->indexOf(m_keyboardPage));
+        for (const ShortcutRow &row : std::as_const(m_shortcutRows)) {
+            if (row.conflictLine->isHidden())
+                continue;
+            m_keyboardScroll->ensureWidgetVisible(row.conflictLine);
+            row.takeOver->setFocus();
+            break;
+        }
         return;
     }
 
