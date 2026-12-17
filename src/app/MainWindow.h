@@ -155,6 +155,8 @@ private:
     EditorWidget *editorForFile(const QString &absolutePath) const;
 
     QString tabTitle(const EditorWidget *editor) const;
+    // Title and tooltip (the full path, or the name of an untitled file).
+    void setTabLabel(QTabWidget *group, const EditorWidget *editor);
     void refreshTabTitles();
 
     EditorWidget *currentEditor() const;

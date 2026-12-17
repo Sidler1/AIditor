@@ -301,7 +301,7 @@ CMakeLists). Style contract:
   combo arrows), 20px (settings plugin rows), 32px (empty-state hero glyphs, rendered from
   the 16px source).
 - Before adding an icon, check the inventory: arrow-up/down, branch, chat(+empty/on),
-  check(+disabled), chevron-up/down/left/right, close(+dim), copy(+done), dot, file +
+  check(+disabled), chevron-up/down/left/right (left/right +disabled), close(+dim), copy(+done), dot, file +
   file-cpp/cmake/md/json/py/code, files(+on), float-dim, folder(+open), gear, install,
   match-case(+on), menu, new-file, plugin, radio-dot(+disabled), regex(+on), save, search,
   send, split, whole-word(+on).
@@ -343,8 +343,11 @@ Tab strip forms the rounded top (`QTabWidget` styled, tab bar `setDrawBase(false
 corner offset). Tabs: 16px file-type icon + name, `padding: 7px 16px 5px`, active = editor-
 surface fill + `#f8f8f2` + 2px accent underline; the close button is a custom per-tab widget
 that doubles as the **modified indicator** (dot when dirty, dim ✕ on the active tab, nothing
-on clean unselected tabs, full ✕ on hover) — never a text suffix. Top-right corner widget:
-split-editor button. Editor: 8px right document margin; caret-row highlight from
+on clean unselected tabs, full ✕ on hover) — never a text suffix. Tabs show the whole name up to
+200px, then elide in the middle; they never shrink further — the strip scrolls instead, the
+current tab always in view, tooltip = full path. Scroll arrows: two 24px buttons
+(`chevron-left/right.svg` 12px, `#9a9db2`; hover `#2f3142`, pressed `#4c5066`, `-disabled`
+glyph `#5a5d72` at the strip's end). Top-right corner widget: split-editor button. Editor: 8px right document margin; caret-row highlight from
 `AlternateBase`; selection color swaps to the match-orange only while `searchActive` is set.
 Line numbers use the code font at the current zoom, in the same size, on the baseline of the
 first row of their line. The gutter fits the largest number with 6px on each side.

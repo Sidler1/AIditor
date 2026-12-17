@@ -131,6 +131,17 @@ disk: …". Save each one on its own to choose.
 In code: `EditorWidget::saveFile()` refuses with `DiskChange::Refuse`, the default;
 `EditorWidget::diskChangedSinceSync()` tells why; `MainWindow::save()` asks.
 
+## Tabs
+
+A tab shows the whole file name up to a tab width of 200 px. A longer name is cut in the middle, so
+its ending stays visible (`a_rather_l…oller.json`). Tabs never get narrower than that: when they do not
+fit, the strip scrolls with the two arrows at its right end, and the current tab is always scrolled into
+view, also after opening a file, reopening a closed tab or restoring the last session. The tooltip of a
+tab holds the full path, or the name of an untitled file.
+
+In code: `EditorTabBar` in `MainWindow.cpp` caps the width; `MainWindow::setTabLabel()` sets text and
+tooltip; the arrows are styled in `dark.qss` (`QTabBar#editorTabBar`).
+
 ## Path in the status bar
 
 The left of the status bar shows the path of the current file, relative to the open folder if it lies

@@ -64,6 +64,40 @@
 
 namespace {
 
+// Editor tabs show the whole name up to kMaxTabWidth; a longer name is
+// elided in the middle (the elide mode of the group), so its ending stays.
+// Tabs never shrink below that: the strip scrolls instead.
+class EditorTabBar : public QTabBar {
+public:
+    static constexpr int kMaxTabWidth = 200;
+
+    explicit EditorTabBar(QWidget *parent)
+        : QTabBar(parent)
+    {
+        setObjectName(QStringLiteral("editorTabBar"));
+    }
+
+protected:
+    QSize tabSizeHint(int index) const override
+    {
+        QSize size = QTabBar::tabSizeHint(index);
+        size.setWidth(qMin(size.width(), kMaxTabWidth));
+        return size;
+    }
+
+    QSize minimumTabSizeHint(int index) const override { return tabSizeHint(index); }
+};
+
+// QTabWidget::setTabBar is protected.
+class EditorTabWidget : public QTabWidget {
+public:
+    explicit EditorTabWidget(QWidget *parent)
+        : QTabWidget(parent)
+    {
+        setTabBar(new EditorTabBar(this));
+    }
+};
+
 // Tab close button that doubles as the modified indicator (IntelliJ style):
 // a dot while the document is dirty, the close glyph on hover or on the
 // active tab, and nothing at all on clean unselected tabs.
@@ -145,7 +179,7 @@ bool changedOnDiskSince(const RecoveryStore::Origin &origin)
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
-    , m_tabs(new QTabWidget(this))
+    , m_tabs(new EditorTabWidget(this))
     , m_cursorButton(new QToolButton(this))
     , m_languageBox(new QComboBox(this))
     , m_fileTree(new FileTreeDock(this))
@@ -1393,7 +1427,7 @@ void MainWindow::refreshTabTitles()
     for (QTabWidget *group : m_groups) {
         for (int i = 0; i < group->count(); ++i) {
             if (auto *editor = qobject_cast<EditorWidget *>(group->widget(i)))
-                group->setTabText(i, tabTitle(editor));
+                setTabLabel(group, editor);
         }
     }
 }
@@ -1920,8 +1954,7 @@ void MainWindow::insertEditorTab(EditorWidget *editor)
         m_fileTree->refreshGit();
     });
     connect(editor, &EditorWidget::fileRemovedFromDisk, this, [this, editor] {
-        QTabWidget *g = groupOf(editor);
-        g->setTabText(g->indexOf(editor), tabTitle(editor));
+        setTabLabel(groupOf(editor), editor);
         statusBar()->showMessage(
             tr("%1 was deleted on disk — kept in editor").arg(editor->displayName()), 6000);
     });
@@ -1975,9 +2008,8 @@ void MainWindow::insertEditorTab(EditorWidget *editor)
     });
     connect(editor, &EditorWidget::filePathChanged, this, [this, editor] {
         QTabWidget *g = groupOf(editor);
-        const int i = g->indexOf(editor);
-        g->setTabText(i, tabTitle(editor));
-        g->setTabIcon(i, FileIconProvider::fileIcon(editor->filePath()));
+        setTabLabel(g, editor);
+        g->setTabIcon(g->indexOf(editor), FileIconProvider::fileIcon(editor->filePath()));
         updateWindowTitle();
         if (editor == currentEditor()) {
             updateReadOnlyLabel();
@@ -2564,6 +2596,17 @@ QString MainWindow::tabTitle(const EditorWidget *editor) const
     return title;
 }
 
+void MainWindow::setTabLabel(QTabWidget *group, const EditorWidget *editor)
+{
+    const int index = group->indexOf(const_cast<EditorWidget *>(editor));
+    if (index < 0)
+        return;
+    group->setTabText(index, tabTitle(editor));
+    group->setTabToolTip(index, editor->filePath().isEmpty()
+                                    ? editor->displayName()
+                                    : QDir::toNativeSeparators(editor->filePath()));
+}
+
 EditorWidget *MainWindow::currentEditor() const
 {
     return qobject_cast<EditorWidget *>(m_tabs->currentWidget());
@@ -2598,7 +2641,10 @@ QTabWidget *MainWindow::configureGroup(QTabWidget *group)
     // modified-dot indicator) and are installed by updateTabIndicators().
     group->setMovable(true);
     group->setDocumentMode(true);
-    group->setElideMode(Qt::ElideRight);
+    // Long names keep their ending; tabs keep their width and the strip
+    // scrolls (EditorTabBar).
+    group->setElideMode(Qt::ElideMiddle);
+    group->setUsesScrollButtons(true);
     group->tabBar()->setExpanding(false);
     // The group is an island: the stylesheet paints its rounded tab strip
     // (a plain QTabWidget skips stylesheet backgrounds without the
@@ -2733,15 +2779,15 @@ void MainWindow::splitEditorRight()
     auto *editor = currentEditor();
     if (!editor)
         return;
-    auto *right = configureGroup(new QTabWidget(this));
+    auto *right = configureGroup(new EditorTabWidget(this));
     m_groups.append(right);
     m_editorSplitter->addWidget(right);
     m_editorSplitter->setSizes({1, 1});
 
-    const QString title = m_tabs->tabText(m_tabs->indexOf(editor));
     m_tabs->removeTab(m_tabs->indexOf(editor)); // reparents out
     const int index =
-        right->addTab(editor, FileIconProvider::fileIcon(editor->filePath()), title);
+        right->addTab(editor, FileIconProvider::fileIcon(editor->filePath()), QString());
+    setTabLabel(right, editor);
     right->setCurrentIndex(index);
     updateTabIndicators(right);
     setActiveGroup(right);

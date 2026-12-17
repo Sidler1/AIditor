@@ -188,8 +188,10 @@ qt_add_resources(AIditor "theme"
         resources/theme/icons/check-disabled.svg
         resources/theme/icons/chevron-down.svg
         resources/theme/icons/chevron-left.svg
+        resources/theme/icons/chevron-left-disabled.svg
         resources/theme/icons/chevron-up.svg
         resources/theme/icons/chevron-right.svg
+        resources/theme/icons/chevron-right-disabled.svg
         resources/theme/icons/close.svg
         resources/theme/icons/close-dim.svg
         resources/theme/icons/copy.svg
