@@ -5,6 +5,10 @@
 #include <QLabel>
 #include <QToolButton>
 
+namespace {
+constexpr int kHeight = 28;
+}
+
 DockTitleBar::DockTitleBar(QDockWidget *dock, const QString &title,
                            const QString &hideIconName)
     : QWidget(dock)
@@ -13,7 +17,7 @@ DockTitleBar::DockTitleBar(QDockWidget *dock, const QString &title,
     setObjectName(QStringLiteral("dockTitleBar"));
     // Plain QWidget subclasses skip the stylesheet background otherwise.
     setAttribute(Qt::WA_StyledBackground, true);
-    setFixedHeight(28);
+    setFixedHeight(kHeight);
 
     m_label->setObjectName(QStringLiteral("dockTitleLabel"));
 
@@ -48,5 +52,17 @@ void DockTitleBar::addWidget(QWidget *widget)
 
 void DockTitleBar::setCompact(bool compact)
 {
-    setFixedHeight(compact ? 0 : 28);
+    m_compact = compact;
+    setFixedHeight(compact ? 0 : kHeight);
+}
+
+// QDockWidget sizes the title row from these hints, not from the fixed height.
+QSize DockTitleBar::sizeHint() const
+{
+    return {QWidget::sizeHint().width(), m_compact ? 0 : kHeight};
+}
+
+QSize DockTitleBar::minimumSizeHint() const
+{
+    return {QWidget::minimumSizeHint().width(), m_compact ? 0 : kHeight};
 }

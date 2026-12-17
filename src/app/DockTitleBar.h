@@ -27,6 +27,10 @@ public:
     // removed, only flattened.
     void setCompact(bool compact);
 
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+
 private:
     QLabel *m_label;
+    bool m_compact = false;
 };
