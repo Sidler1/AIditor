@@ -137,3 +137,9 @@ The left of the status bar shows the path of the current file, relative to the o
 in it, with its full path as tooltip. A status message, such as "… was changed on disk — reloaded",
 takes that place: while it shows, the path stays hidden, also when you switch tabs. When the message
 ends, the path of the current tab comes back. With no file open (the welcome page) there is no path.
+
+## Recovery copies
+
+Unsaved text survives a crash. Three seconds after the last change, the window keeps a copy of each
+tab with unsaved changes, also of untitled tabs, and the next start offers Restore or Discard. What is
+kept, where, when it goes, and how a file changed on disk is handled: [Crash recovery](recovery.md).

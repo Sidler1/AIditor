@@ -3,6 +3,7 @@
 #include "PluginManifest.h"
 #include "ai/MemoryStore.h"
 #include "ai/TemplateStore.h"
+#include "editor/RecoveryStore.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -36,11 +37,12 @@ bool isWithin(const QString &path, const QString &folder)
     return isWrittenWithin(canonical(path), canonical(folder));
 }
 
-// The folders with the memory, and with the settings: modes, confirmed rights and
-// AI actions. No plugin may reach them.
+// The folders with the memory, with the settings (modes, confirmed rights and
+// AI actions) and with the recovery copies of unsaved text. No plugin may reach them.
 QStringList appFolders()
 {
-    return {MemoryStore::defaultDataDir(), TemplateStore::defaultConfigDir()};
+    return {MemoryStore::defaultDataDir(), TemplateStore::defaultConfigDir(),
+            RecoveryStore::defaultDir()};
 }
 
 // Every path in the sandbox at which an app folder would show up with these mounts.

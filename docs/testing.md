@@ -37,8 +37,8 @@ AIDITOR_REQUIRE_SANDBOX=1 QT_QPA_PLATFORM=offscreen ctest --test-dir build --out
 
 ### Sandbox in CI
 
-Four cases use a real sandbox. `realSandboxHidesMemoryAndSettings` in `tst_memorymodes` and
-`realSandboxReachesOnlyListedHosts` in `tst_pluginsandbox` start a plugin in it,
+Five cases use a real sandbox. `realSandboxHidesMemoryAndSettings` and `realSandboxHidesRecoveryCopies`
+in `tst_memorymodes` and `realSandboxReachesOnlyListedHosts` in `tst_pluginsandbox` start a plugin in it,
 `realSandboxKeepsFiltersIn` and `realSandboxFollowsGitFile` in `tst_gitstatus` start git. CI does not
 pass without a sandbox:
 
@@ -46,10 +46,10 @@ pass without a sandbox:
    off. This affects only the runner.
 2. A step of its own runs `bwrap --unshare-all --ro-bind / / true`. If that fails, the job ends
    with an error before it builds.
-3. `AIDITOR_REQUIRE_SANDBOX=1` is set for `ctest`. With this variable (any value but an empty one) the four
+3. `AIDITOR_REQUIRE_SANDBOX=1` is set for `ctest`. With this variable (any value but an empty one) the five
    cases fail with the reason if `bwrap` is missing or may not create a sandbox. Without it they are
    [skipped](#skipped-cases). The check is `NEEDS_REAL_SANDBOX()` in `tests/RealSandbox.h`.
-4. After the tests, a step prints the result lines of the four cases, because `ctest` does not show
+4. After the tests, a step prints the result lines of the five cases, because `ctest` does not show
    them for a test that passed.
 
 The variable does not change skips for another reason, such as no Python 3, no `git` or no Unix sockets.
@@ -92,6 +92,8 @@ Step 4 shows `SKIP` if `git` or Unix sockets are missing.
 | `tst_editorindent` | `tests/tst_editorindent.cpp` | [Indentation](features/editor.md#indentation): Python `if x:`, Enter, a line, Enter and Tab give only spaces; Enter after `{` in a file indented with tabs gives tabs; Makefiles get a tab even with spaces on; a file without indentation follows the setting for Tab, Tab behind text and a selection; Enter at column 0, inside the indent, behind it and in the text, with spaces and with tabs, copies only the indent before the cursor; `{|}` and Enter over a selection; Tab and Shift+Tab on one and on two whole lines, top down and bottom up, leave out the line the selection reaches at its start; a clear file style wins over the setting; the override and its signal |
 | `tst_editorreload` | `tests/tst_editorreload.cpp` | [Reload from disk](features/editor.md#reload-from-disk): one undo step back to the text before, unmodified after the reload and modified after undo; a change on disk of a clean file; undo after "Reload" in the main window's question gives the edits back, as the question says; the cursor and the view stay on its line with lines added, removed and changed above it and changed below it; large-file mode and text that is not valid UTF-8 (and back) load anew without undo; line endings, BOM, indent style and Python colors follow |
 | `tst_editorexternal` | `tests/tst_editorexternal.cpp` | [A deleted file that comes back](features/editor.md#a-deleted-file-that-comes-back): a deleted file keeps its text, counts as modified and has its folder watched; created again with the same and with other content, unedited (reload), edited before or while it was missing (asks, edits kept), and edited and undone (reload); the file watch is back afterwards; its folder deleted and created again; Save while it is missing. [Saving over a file that changed on disk](features/editor.md#saving-over-a-file-that-changed-on-disk): Save refuses a change nobody noticed until told to overwrite, also for a file back after it was deleted with the same bytes, and Save As checks only the tab's own path |
+| `tst_recoverystore` | `tests/tst_recoverystore.cpp` | [Recovery copies](features/editor.md#recovery-copies): the folder in the app data, write, list and remove, the size limit in UTF-8 bytes, modes 0700 and 0600, and ownership: the copies of a live window or of another running process are not listed, those of a window that is gone or of a crashed process (stale lock) are, once |
+| `tst_recoveryrestore` | `tests/tst_recoveryrestore.cpp` | [Recovery copies](features/editor.md#recovery-copies) in the main window: a second process edits a file and an untitled tab, is killed once both copies are written (at least 2 s after the last key) and a new window restores them as unsaved changes without writing the file; a file changed on disk since is named in the question and the status bar and not written; Discard deletes the copies; the copies go when a tab is closed, the window closes normally, the tab is saved or undo takes it back to the file |
 | `tst_statusindent` | `tests/tst_statusindent.cpp` | [Indent in the status bar](features/editor.md#indent-in-the-status-bar) of the main window: hidden without a file; `Spaces: 4` for a Python file and `Tabs` for a Makefile, following tab changes; a click opens the menu (Tabs, Spaces 2/4/8), whose choices change Tab in that file only; the setting and tab width reach it through `indentStyleChanged()`, and a width of 3 checks no menu entry. The [path in the status bar](features/editor.md#path-in-the-status-bar): hidden on the welcome page and while a status message (a reload from disk, a later message) shows, also across a tab change; back with the current tab's path when the message ends |
 | `tst_linecomment` | `tests/tst_linecomment.cpp` | [Line comments](features/editor.md#line-comments): `//` and `#` in and out again for C, C++, JavaScript, TypeScript, Python and CMake; the smallest indent, empty lines, a selection that ends at the start of a line, removing one space after the marker, mixed lines, tabs, one undo step, the selection after it; nothing in JSON, plain text and read-only files. In the main window: the Edit menu entry with Ctrl+/, the command palette and the Keyboard page, and that it is disabled without a marker, following tab changes and the language box |
 | `tst_pluginprocess` | `tests/tst_pluginprocess.cpp` | JSON-RPC between the host and a plugin process, the limit for a line, many lines at once, also when the plugin ends, and [stopping](features/plugins.md#stopping-a-plugin) without blocking |
@@ -102,7 +104,7 @@ Step 4 shows `SKIP` if `git` or Unix sockets are missing.
 | `tst_structuredcontext` | `tests/tst_structuredcontext.cpp` | The [structured context](features/structured-context.md): all parts together, and what is left without a server or a grammar |
 | `tst_actions` | `tests/tst_actions.cpp` | [AI actions](features/ai-actions.md): layers, reset, checks, preview, export and import |
 | `tst_actionsui` | `tests/tst_actionsui.cpp` | [AI actions](features/ai-actions.md) in the window: entries of the context menu and the command palette, settings page, import dialog |
-| `tst_dialogbuttons` | `tests/tst_dialogbuttons.cpp` | [Dialogs](features/dialogs.md): English standard buttons on a simulated German desktop, and the questions for unsaved changes, files changed on disk, deleting a file and replacing a plugin. Also the reason when a plugin is not installed, and that a link in the plugin folder or picking the installed folder itself leaves the installed version as it was. Save over a file changed on disk: the question, Cancel as default, Enter and Escape, Reload (undo gives the edits back) and Overwrite; Save all names the skipped file without asking |
+| `tst_dialogbuttons` | `tests/tst_dialogbuttons.cpp` | [Dialogs](features/dialogs.md): English standard buttons on a simulated German desktop, and the questions for unsaved changes, files changed on disk, deleting a file and replacing a plugin, and the question about [unsaved changes kept after a crash](features/editor.md#recovery-copies) (Discard and Restore, Restore the default). Also the reason when a plugin is not installed, and that a link in the plugin folder or picking the installed folder itself leaves the installed version as it was. Save over a file changed on disk: the question, Cancel as default, Enter and Escape, Reload (undo gives the edits back) and Overwrite; Save all names the skipped file without asking |
 | `tst_hinttext` | `tests/tst_hinttext.cpp` | [Hint text](../DESIGN.md#33-text-tiers) with the real stylesheet: one gray, its contrast on dialog and panel, and no label in the color of code comments |
 | `tst_docktitlebar` | `tests/tst_docktitlebar.cpp` | The [title row of a panel](../DESIGN.md#82-tool-windows-dock-islands) with the real stylesheet: 28 px with its title and hide button, no space while compact, both ways. In the main window the Search panel starts right below the Explorer\|Search switcher, and gets its title row back when shown alone |
 | `tst_contextbuilder` | `tests/tst_contextbuilder.cpp` | The [context of a run](features/ai-actions.md#context-within-a-budget): budget, what is left out first, local checks, and what is left without a server or a grammar |
@@ -110,7 +112,7 @@ Step 4 shows `SKIP` if `git` or Unix sockets are missing.
 | `tst_refactorflow` | `tests/tst_refactorflow.cpp` | ["Refactor with AI"](features/ai-actions.md#refactor-with-ai) from end to end in the main window: accept, reject, stop, errors, notes, and the editor without an assistant |
 | `tst_aieval` | `tests/eval/tst_aieval.cpp` | The [offline eval](features/ai-eval.md): whole file against the context within a budget, with stored answers instead of a model |
 | `tst_memory` | `tests/tst_memory.cpp` | The [AI memory](features/ai-memory.md): format, decisions, locks, versions, limits, log, and files used by two windows |
-| `tst_memorymodes` | `tests/tst_memorymodes.cpp` | The [modes of the memory](features/ai-memory.md#modes) with real plugin processes, the notes of a run, what the sandbox hides, the settings page and the link in the panel |
+| `tst_memorymodes` | `tests/tst_memorymodes.cpp` | The [modes of the memory](features/ai-memory.md#modes) with real plugin processes, the notes of a run, what the sandbox hides (also the [recovery copies](features/editor.md#recovery-copies)), the settings page and the link in the panel |
 | `tst_codeclaude` | `tests/test_codeclaude.py` | Message, allowed tools, model alias and usage helpers, cancel and session handling of the codeclaude plugin |
 
 ### Skipped cases
@@ -128,8 +130,8 @@ the others skip everything. `tst_contextbuilder` skips its two cases with a lang
 server if CMake found no Python 3.
 Without `git` in the `PATH`, `tst_gitstatus` only checks the parser and that git does not run
 without a sandbox.
-`realSandboxHidesMemoryAndSettings` in `tst_memorymodes`, `realSandboxReachesOnlyListedHosts` in
-`tst_pluginsandbox`, and `realSandboxKeepsFiltersIn` and `realSandboxFollowsGitFile` in
+`realSandboxHidesMemoryAndSettings` and `realSandboxHidesRecoveryCopies` in `tst_memorymodes`,
+`realSandboxReachesOnlyListedHosts` in `tst_pluginsandbox`, and `realSandboxKeepsFiltersIn` and `realSandboxFollowsGitFile` in
 `tst_gitstatus` are skipped where `bwrap` is missing or may
 not create a sandbox, for example inside of another one. In CI they [fail instead](#sandbox-in-ci).
 
@@ -143,7 +145,7 @@ sandbox of some coding agents, these cases are skipped:
 | `tst_memorymodes` | `pageWarnsAboutCloudPlugins` |
 | `tst_refactorflow` | the three rows with `codeclaude` |
 
-To check the four cases with a real sandbox on your own machine:
+To check the five cases with a real sandbox on your own machine:
 
 ```sh
 AIDITOR_REQUIRE_SANDBOX=1 ctest --test-dir build -R 'tst_pluginsandbox|tst_memorymodes|tst_gitstatus' -V
@@ -214,7 +216,11 @@ skipped if the C++ or the Python grammar is missing.
   script in place of `bwrap` that starts the plugin without a sandbox and relay. The model can also
   be told to wait, to fail or to end the plugin.
 - `tst_memorymodes` starts `tests/fixtures/hostapi` with the same kind of script in place of `bwrap`.
-  Only `realSandboxHidesMemoryAndSettings` uses the real one.
+  Only `realSandboxHidesMemoryAndSettings` and `realSandboxHidesRecoveryCopies` use the real one.
+- `tst_recoverystore` starts its own program again as a second process: once it holds its lock
+  until the test closes its input, once it ends without cleaning up, as a crash does.
+- `tst_recoveryrestore` starts its own program again as a main window in a second process and kills
+  it. It waits for the copies, which come 3 s after the last key, so it takes about 15 s.
 - `tst_codeclaude` is a Python `unittest` file for `plugins/codeclaude/main.py`.
   It covers `build_message`, the options for the CLI, the tool server, `alias_for` and
   `handle_result_event`. It also checks

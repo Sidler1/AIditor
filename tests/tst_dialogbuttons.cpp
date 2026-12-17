@@ -19,6 +19,7 @@
 #include "app/MainWindow.h"
 #include "app/SettingsDialog.h"
 #include "editor/EditorWidget.h"
+#include "editor/RecoveryStore.h"
 #include "plugins/PluginHost.h"
 
 namespace {
@@ -353,6 +354,30 @@ private slots:
         close("Save");
         QCOMPARE(window.tabCount(), 0);
         QCOMPARE(readFile(path), "new\n");
+    }
+
+    // Unsaved changes of a window that ended without closing. Enter restores.
+    void recoveryQuestion()
+    {
+        {
+            RecoveryStore left; // ends without clear(), as at a crash
+            RecoveryStore::Origin origin;
+            origin.untitledName = "Untitled-1";
+            QVERIFY(left.write("buffer", "kept\n", origin));
+        }
+        MainWindow window;
+        window.show();
+        bool asked = false;
+        withDialog<QMessageBox>(&window, [&](QMessageBox *box) {
+            asked = true;
+            QCOMPARE(buttonTexts(box), QStringList({"Discard", "Restore"}));
+            QCOMPARE(box->defaultButton()->text(), "Restore");
+            clickButton(box, "Discard");
+        });
+        window.offerRecovery();
+        QVERIFY(asked);
+        QCOMPARE(window.tabCount(), 0);
+        QVERIFY(RecoveryStore().list().isEmpty());
     }
 
     void deleteFile()

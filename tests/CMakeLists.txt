@@ -51,6 +51,8 @@ target_compile_definitions(tst_editorgutter PRIVATE
 aiditor_test(tst_editorindent)
 aiditor_test(tst_editorreload)
 aiditor_test(tst_editorexternal)
+aiditor_test(tst_recoverystore)
+aiditor_test(tst_recoveryrestore)
 aiditor_test(tst_statusindent)
 aiditor_test(tst_linecomment)
 aiditor_test(tst_codemarks)
