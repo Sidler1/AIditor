@@ -237,6 +237,7 @@ private:
     QByteArray m_diskContent;
     SaveCheck m_saveCheck;
     QFont m_baseFont;
+    qreal m_gutterAscent = 0; // of the font of the gutter, which is the code font
     int m_lastCursorBlock = -1; // gutter repaints only on line changes
     int m_zoom = 0;
     int m_untitledNumber = 0;
