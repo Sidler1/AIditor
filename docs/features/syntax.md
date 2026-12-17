@@ -5,6 +5,33 @@ The editor colors all languages with the regex rules in
 [tree-sitter](https://tree-sitter.github.io/) syntax tree replace them. `.h` files
 count as C++. C (`.c`) has no grammar.
 
+## Languages
+
+The editor picks the language from the file name, then from the extension (any case). Other
+files are plain text. The line marker is the one Toggle line comment uses; block comments are
+only colored.
+
+| Language | Files | Line marker | Block comments | Tree-sitter |
+|---|---|---|---|---|
+| Plain Text | `.txt`, `.log`, all other files | none | none | no |
+| C | `.c` | `//` | `/* */` | no |
+| C++ | `.cpp`, `.cxx`, `.cc`, `.hpp`, `.hxx`, `.hh`, `.h`, `.ipp`, `.tpp` | `//` | `/* */` | yes |
+| Python | `.py`, `.pyw`, `.pyi` | `#` | none | yes |
+| JavaScript | `.js`, `.mjs`, `.cjs`, `.jsx` | `//` | `/* */` | no |
+| TypeScript | `.ts`, `.tsx`, `.mts`, `.cts` | `//` | `/* */` | no |
+| JSON | `.json`, `.jsonc` | none | `/* */` | no |
+| CMake | `CMakeLists.txt`, `.cmake` | `#` | none | no |
+| Markdown | `.md`, `.markdown` | none | `<!-- -->` | no |
+| YAML | `.yml`, `.yaml` | `#` | none | no |
+| HTML | `.html`, `.htm` | none | `<!-- -->` | no |
+| CSS | `.css` | none | `/* */` | no |
+| Rust | `.rs` | `//` | `/* */` | no |
+
+"yes" holds only in a build with that grammar, see [Build](#build).
+
+Markdown, YAML, HTML, CSS and Rust use regex rules only, described below. AIditor has no
+tree-sitter grammars for them yet; they may follow.
+
 ## Colors in the editor
 
 `EditorWidget` reports each change to a `SyntaxService` and gives the finished
