@@ -80,7 +80,8 @@ In code: `NavigationHistory` holds the places, `MainWindow::recordJump()` and `n
 ## Reload from disk
 
 A file changed by another program is reloaded by itself if its tab has no unsaved changes. With unsaved
-changes the editor asks first; "Reload" takes the text on disk.
+changes the editor asks first: "Reload from disk? Undo brings your edits back." "Reload" takes the text
+on disk; "Keep my edits", also Enter and Escape, keeps the editor's text.
 
 - A reload is one undo step. Only the part that differs is replaced, and the file is then unchanged.
   Undo gives the text before the reload back, as an unsaved change: after "Reload", your edits.
