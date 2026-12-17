@@ -362,6 +362,50 @@ QToolButton#tabCornerButton:pressed {
     background: #4c5066;
 }
 
+/* Scroll arrows of the editor tab strip: quiet chevrons with the hover
+ * surface of the split button. Opaque, since tabs scroll below them. */
+QTabBar#editorTabBar::scroller {
+    width: 48px; /* two 24px buttons */
+}
+
+QTabBar#editorTabBar QToolButton#ScrollLeftButton,
+QTabBar#editorTabBar QToolButton#ScrollRightButton {
+    background: #1e1f29;
+    border: none;
+    border-radius: 4px;
+    padding: 0;
+}
+
+QTabBar#editorTabBar QToolButton#ScrollLeftButton:hover,
+QTabBar#editorTabBar QToolButton#ScrollRightButton:hover {
+    background: #2f3142;
+}
+
+QTabBar#editorTabBar QToolButton#ScrollLeftButton:pressed,
+QTabBar#editorTabBar QToolButton#ScrollRightButton:pressed {
+    background: #4c5066;
+}
+
+QTabBar#editorTabBar QToolButton::left-arrow {
+    image: url(:/theme/icons/chevron-left.svg);
+    width: 12px;
+    height: 12px;
+}
+
+QTabBar#editorTabBar QToolButton::right-arrow {
+    image: url(:/theme/icons/chevron-right.svg);
+    width: 12px;
+    height: 12px;
+}
+
+QTabBar#editorTabBar QToolButton::left-arrow:disabled {
+    image: url(:/theme/icons/chevron-left-disabled.svg);
+}
+
+QTabBar#editorTabBar QToolButton::right-arrow:disabled {
+    image: url(:/theme/icons/chevron-right-disabled.svg);
+}
+
 /* Per-tab close buttons are custom widgets (they double as the modified
  * indicator); only the hover surface is styled here. */
 QToolButton#tabCloseButton {

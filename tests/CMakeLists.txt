@@ -80,6 +80,9 @@ target_compile_definitions(tst_hinttext PRIVATE
 aiditor_test(tst_docktitlebar)
 target_compile_definitions(tst_docktitlebar PRIVATE
     AIDITOR_THEME="${CMAKE_CURRENT_SOURCE_DIR}/../resources/theme/dark.qss")
+aiditor_test(tst_tabbar)
+target_compile_definitions(tst_tabbar PRIVATE
+    AIDITOR_THEME="${CMAKE_CURRENT_SOURCE_DIR}/../resources/theme/dark.qss")
 aiditor_test(tst_actionsui)
 target_compile_definitions(tst_actionsui PRIVATE
     AIDITOR_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
