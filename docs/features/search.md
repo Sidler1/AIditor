@@ -27,4 +27,6 @@ When folders were left out, the summary under the query names them, for example
 `1 results in 1 files (excluded: build, node_modules)`. Check **Include excluded folders** in the
 panel to search them as well. `.git` stays out.
 
+[Go to file](command-palette.md#files) (Ctrl+P) leaves out the same folders.
+
 `tst_findinfiles` tests this, see [testing](../testing.md).

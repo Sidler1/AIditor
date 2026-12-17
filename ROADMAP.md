@@ -76,6 +76,7 @@ fixes stop being one edit away from regressing. Spans versions; seed it now.
       move-tab semantics; empty-group collapse) — bug-hunter-verified (ASan/UBSan clean)
 - [x] File tree context menu: New File/Folder, Rename, Delete; "Reveal active file"
 - [x] Command palette (Ctrl+Shift+P): fuzzy-filtered, runs any menu command
+- [x] Go to file (Ctrl+P): project files ranked by name, recent first, `name:42` for a line; `>` switches to commands
 - [x] Keyboard shortcut editor (Settings → Keyboard; persists overrides, applies live + on start)
 - [x] Settings as editable JSON (Settings → Advanced; editor/* keys, validated on OK)
 - [x] Trim-trailing-whitespace (on-save setting) and a welcome/empty state (recent files/folders)

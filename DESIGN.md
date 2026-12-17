@@ -48,7 +48,7 @@ The window is composed of full-width **chrome strips** (top bar, status bar) san
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ ☰  AIditor ⌄                    [🔍 Search… Ctrl+Shift+P] ⧉ 💬 ⚙ │  top bar (38px, canvas)
+│ ☰  AIditor ⌄                    [🔍 Search…       Ctrl+P] ⧉ 💬 ⚙ │  top bar (38px, canvas)
 ├──────────────────────────────────────────────────────────────┤
 │ ╭─────────────╮ ╭──────────────────────────╮ ╭─────────────╮ │
 │ │Explorer│Srch│ │ tab.cpp ×  │        [⧉]  │ │Assistant  ⌄›│ │
@@ -319,8 +319,8 @@ How each surface is built. New features reuse these patterns wholesale.
 ### 8.1 Top bar (the only top chrome row)
 The QMenuBar is hidden; its menus live behind the hamburger. Left → right: hamburger ·
 project button ("Name ⌄", 13px/600, menu = Open folder + recents) · *expanding spacer* ·
-search pill (160px, recessed `#2b2d3a`, magnifier + "Search…" + right-aligned `Ctrl+Shift+P`
-hint in `#545771` 11px, opens the command palette) · panel-toggle buttons (checkable, lit-glyph
+search pill (160px, recessed `#2b2d3a`, magnifier + "Search…" + right-aligned `Ctrl+P`
+hint in `#545771` 11px, opens the palette in file mode; `>` switches to commands) · panel-toggle buttons (checkable, lit-glyph
 pattern) · gear. New global actions: into the hamburger menus and/or command palette — the
 toolbar gains a button only if it's a *frequent* action (JetBrains toolbar rule: Save/New/Open
 explicitly do **not** qualify). Critical: window-level shortcut registration is maintained by
