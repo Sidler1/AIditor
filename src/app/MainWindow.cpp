@@ -151,7 +151,7 @@ MainWindow::MainWindow(QWidget *parent)
     connectAssistant();
     createLocationsPanel();
     QMenu *viewMenu = createViewMenu();
-    createCommandPalette();
+    createCommandPalette(fileMenu, viewMenu);
     createPluginsMenu();
     createToolBar({fileMenu, editMenu, viewMenu, m_pluginsMenu});
     createLanguageBox();
@@ -722,13 +722,36 @@ void MainWindow::addSplitActions(QMenu *menu)
     addAction(focusRight);
 }
 
-void MainWindow::createCommandPalette()
+void MainWindow::createCommandPalette(QMenu *fileMenu, QMenu *viewMenu)
 {
     m_commandPalette = new CommandPalette(this);
+    // In the menus, so that they are on the Keyboard page like other commands.
+    auto *actionGoToFile = new QAction(tr("&Go to file…"), this);
+    actionGoToFile->setShortcut(QKeySequence(QStringLiteral("Ctrl+P")));
+    connect(actionGoToFile, &QAction::triggered, this,
+            [this] { showCommandPalette(CommandPalette::Mode::Files); });
+    fileMenu->insertAction(m_recentFilesMenu->menuAction(), actionGoToFile);
     auto *actionCommandPalette = new QAction(tr("Command &palette…"), this);
     actionCommandPalette->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+P")));
-    connect(actionCommandPalette, &QAction::triggered, this, &MainWindow::showCommandPalette);
-    addAction(actionCommandPalette);
+    connect(actionCommandPalette, &QAction::triggered, this,
+            [this] { showCommandPalette(CommandPalette::Mode::Commands); });
+    QAction *firstViewEntry = viewMenu->actions().value(0);
+    viewMenu->insertAction(firstViewEntry, actionCommandPalette);
+    viewMenu->insertSeparator(firstViewEntry);
+    m_commandPalette->setModeActions(actionGoToFile, actionCommandPalette);
+
+    connect(m_commandPalette, &CommandPalette::fileChosen, this,
+            [this](const QString &path, int line) {
+                const std::optional<NavigationPlace> before = currentPlace();
+                openFile(path);
+                EditorWidget *editor = currentEditor();
+                if (!editor || editor->filePath() != QFileInfo(path).absoluteFilePath())
+                    return; // could not be opened
+                if (line > 0)
+                    editor->gotoLine(line);
+                editor->setFocus();
+                recordJump(before);
+            });
 }
 
 void MainWindow::createPluginsMenu()
@@ -814,16 +837,17 @@ QPushButton *MainWindow::createSearchButton(QToolBar *toolbar)
     searchButton->setIcon(themeIcon("search"));
     searchButton->setFixedWidth(160);
     searchButton->setFocusPolicy(Qt::NoFocus);
-    searchButton->setToolTip(tr("Command palette (Ctrl+Shift+P)"));
+    searchButton->setToolTip(tr("Go to file (Ctrl+P); type > for commands (Ctrl+Shift+P)"));
     // Right-aligned shortcut hint inside the pill (Fleet/VSCode search box).
-    auto *searchHint = new QLabel(QStringLiteral("Ctrl+Shift+P"), searchButton);
+    auto *searchHint = new QLabel(QStringLiteral("Ctrl+P"), searchButton);
     searchHint->setObjectName(QStringLiteral("toolbarSearchHint"));
     searchHint->setAttribute(Qt::WA_TransparentForMouseEvents);
     auto *searchHintLayout = new QHBoxLayout(searchButton);
     searchHintLayout->setContentsMargins(0, 0, 10, 0);
     searchHintLayout->addStretch(1);
     searchHintLayout->addWidget(searchHint);
-    connect(searchButton, &QPushButton::clicked, this, &MainWindow::showCommandPalette);
+    connect(searchButton, &QPushButton::clicked, this,
+            [this] { showCommandPalette(CommandPalette::Mode::Files); });
     return searchButton;
 }
 
@@ -1118,11 +1142,13 @@ void MainWindow::installPlugin()
         tr("Installed plugin %1 %2").arg(result.manifest.name, result.manifest.version), 5000);
 }
 
-void MainWindow::showCommandPalette()
+void MainWindow::showCommandPalette(CommandPalette::Mode mode)
 {
     const TemplateContext context = templateContext();
-    m_commandPalette->showWithCommands(
-        menuCommands() + m_actionCommands->paletteCommands(context.hasFile, context.hasSelection));
+    m_commandPalette->showPalette(
+        mode,
+        menuCommands() + m_actionCommands->paletteCommands(context.hasFile, context.hasSelection),
+        m_projectRoot, QSettings().value(QStringLiteral("recent/files")).toStringList());
 }
 
 TemplateContext MainWindow::templateContext() const
@@ -1612,8 +1638,8 @@ void MainWindow::rebuildRecentMenus()
     const QSettings settings;
     const auto fill = [this, &settings](QMenu *menu, const QString &key, bool folders) {
         menu->clear();
-        // Transient entries (recent paths, their Clear action) are no targets
-        // for shortcut overrides — the Keyboard settings page skips them.
+        // Transient entries (recent paths, their Clear action) are no commands:
+        // menuCommands(), the palette and the Keyboard settings page skip them.
         const auto transient = [](QAction *action) {
             action->setProperty("transientCommand", true);
             return action;
@@ -2380,13 +2406,16 @@ EditorWidget *MainWindow::currentEditor() const
 
 QList<QAction *> MainWindow::menuCommands() const
 {
-    // Every leaf command from the menu bar (recursively).
+    // Every leaf command from the menu bar (recursively), without the
+    // transient entries of the recent menus: the palette lists recent files
+    // in its file mode, and they are no targets for shortcuts.
     QList<QAction *> commands;
     std::function<void(QMenu *)> collect = [&](QMenu *menu) {
         for (QAction *action : menu->actions()) {
             if (action->menu())
                 collect(action->menu());
-            else if (!action->isSeparator() && !action->text().isEmpty())
+            else if (!action->isSeparator() && !action->text().isEmpty() &&
+                     !action->property("transientCommand").toBool())
                 commands.append(action);
         }
     };
