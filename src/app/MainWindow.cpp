@@ -24,6 +24,7 @@
 #include "ui/DiffPreview.h"
 #include "ui/LocationsPanel.h"
 
+#include <QActionGroup>
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QCursor>
@@ -171,6 +172,7 @@ MainWindow::MainWindow(QWidget *parent)
     createToolBar({fileMenu, editMenu, viewMenu, m_pluginsMenu});
     createLanguageBox();
     createEolButton();
+    createIndentButton();
     createStatusBar();
     setAcceptDrops(true);
     restoreLayout();
@@ -852,6 +854,35 @@ void MainWindow::createEolButton()
     m_eolButton->setMenu(eolMenu);
 }
 
+void MainWindow::createIndentButton()
+{
+    m_indentButton = new QToolButton(this);
+    m_indentButton->setObjectName(QStringLiteral("statusIndentButton"));
+    m_indentButton->setPopupMode(QToolButton::InstantPopup);
+    m_indentButton->setToolTip(tr("Indentation of this file"));
+    auto *indentMenu = new QMenu(m_indentButton);
+    m_indentChoices = new QActionGroup(indentMenu);
+    // The choice holds for the file while its tab is open; it wins over the
+    // setting, the file's own style and the Makefile rule.
+    QAction *tabs = indentMenu->addAction(tr("Tabs"), this, [this] {
+        if (auto *editor = currentEditor())
+            editor->setIndentTabs();
+    });
+    tabs->setData(0);
+    for (const int width : {2, 4, 8}) {
+        QAction *spaces = indentMenu->addAction(tr("Spaces: %1").arg(width), this, [this, width] {
+            if (auto *editor = currentEditor())
+                editor->setIndentSpaces(width);
+        });
+        spaces->setData(width);
+    }
+    for (QAction *action : indentMenu->actions()) {
+        action->setCheckable(true);
+        m_indentChoices->addAction(action);
+    }
+    m_indentButton->setMenu(indentMenu);
+}
+
 void MainWindow::createStatusBar()
 {
     m_encodingLabel = new QLabel(QStringLiteral("UTF-8"), this);
@@ -883,10 +914,12 @@ void MainWindow::createStatusBar()
     statusBar()->addPermanentWidget(m_branchLabel);
     statusBar()->addPermanentWidget(m_readOnlyLabel);
     statusBar()->addPermanentWidget(m_cursorButton);
+    statusBar()->addPermanentWidget(m_indentButton);
     statusBar()->addPermanentWidget(m_encodingLabel);
     statusBar()->addPermanentWidget(m_eolButton);
     statusBar()->addPermanentWidget(m_languageBox);
     updateEolButton();
+    updateIndentButton();
     updateEncodingLabel();
 }
 
@@ -1158,9 +1191,11 @@ void MainWindow::applyEditorSettings()
 {
     const QFont font = SettingsDialog::editorFont();
     const int tabWidth = SettingsDialog::editorTabWidth();
+    const bool indentWithSpaces = SettingsDialog::editorIndentWithSpaces();
     for (EditorWidget *editor : allEditors()) {
         editor->setBaseFont(font); // re-applies the current zoom over the new base
         editor->setTabWidth(tabWidth);
+        editor->setIndentWithSpaces(indentWithSpaces);
     }
     m_languageFeatures->applySettings();
 }
@@ -1592,6 +1627,10 @@ void MainWindow::insertEditorTab(EditorWidget *editor)
     connect(editor, &EditorWidget::lineEndingChanged, this, [this, editor] {
         if (editor == currentEditor())
             updateEolButton();
+    });
+    connect(editor, &EditorWidget::indentStyleChanged, this, [this, editor] {
+        if (editor == currentEditor())
+            updateIndentButton();
     });
     connect(editor, &EditorWidget::encodingChanged, this, [this, editor] {
         if (editor == currentEditor()) {
@@ -2041,6 +2080,24 @@ void MainWindow::updateEolButton()
                                                              : QStringLiteral("LF"));
 }
 
+void MainWindow::updateIndentButton()
+{
+    auto *editor = currentEditor();
+    m_indentButton->setVisible(editor != nullptr);
+    m_indentButton->setEnabled(editor != nullptr);
+    if (!editor)
+        return;
+    const int checked = editor->indentsWithSpaces() ? editor->indentWidth() : 0;
+    m_indentButton->setText(checked ? tr("Spaces: %1").arg(checked) : tr("Tabs"));
+    // A width the menu does not offer (a tab width of 3, say) checks nothing.
+    if (QAction *current = m_indentChoices->checkedAction())
+        current->setChecked(false);
+    for (QAction *action : m_indentChoices->actions()) {
+        if (action->data().toInt() == checked)
+            action->setChecked(true);
+    }
+}
+
 void MainWindow::updateReadOnlyLabel()
 {
     const auto *editor = currentEditor();
@@ -2239,6 +2296,7 @@ void MainWindow::syncToCurrentEditor()
     updateCursorPosition();
     updateLanguageBox();
     updateEolButton();
+    updateIndentButton();
     updateEncodingLabel();
     updateReadOnlyLabel();
     updatePathLabel();

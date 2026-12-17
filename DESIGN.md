@@ -58,7 +58,7 @@ The window is composed of full-width **chrome strips** (top bar, status bar) san
 │ │   #1e1f29)  │ │    #282a36 — brightest)  │ │   #1e1f29)  │ │
 │ ╰─────────────╯ ╰──────────────────────────╯ ╰─────────────╯ │
 ├──────────────────────────────────────────────────────────────┤
-│ src/app/Foo.cpp            ⎇ master  49:35  UTF-8  LF  C++  │  status bar (24px, canvas)
+│ src/app/Foo.cpp ⎇ master  49:35  Spaces: 4  UTF-8  LF  C++  │  status bar (24px, canvas)
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -365,7 +365,8 @@ Aa / word / .* icon toggles (checkable trailing `QAction`s with `-on` icon state
 
 ### 8.5 Status bar
 Live widgets, not dead text. Left: project-relative path (`#9a9db2`, elide-middle). Right:
-branch (12px icon + name) · cursor `49:35 (7 selected)` · encoding · EOL · language combo.
+branch (12px icon + name) · cursor `49:35 (7 selected)` · indent (`Spaces: 4` / `Tabs`) ·
+encoding · EOL · language combo.
 Every item gets the same hover pill (`#424559`, radius 4px) — uniform affordance: if one item
 in a region is clickable, all its neighbors must look clickable too. Combos in the status bar
 hide their chevron and use `AdjustToContents`. **File-specific items hide (not disable) when

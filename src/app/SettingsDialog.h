@@ -65,6 +65,7 @@ public:
     // editor on construction and by MainWindow when settings change.
     static QFont editorFont();
     static int editorTabWidth();
+    static bool editorIndentWithSpaces();
     static bool trimTrailingWhitespaceOnSave();
 
     // Stable per-command key for persisting a shortcut override.
@@ -98,6 +99,7 @@ private:
     QFontComboBox *m_fontBox;
     QSpinBox *m_fontSize;
     QSpinBox *m_tabWidth;
+    QCheckBox *m_indentWithSpaces;
     QCheckBox *m_trimTrailingWs;
     QLineEdit *m_excludeFolders = nullptr; // search/excludeFolders, comma-separated
     QListWidget *m_paths;
