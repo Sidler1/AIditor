@@ -58,6 +58,8 @@ qt_add_library(aiditor_lib STATIC
     src/app/FindInFilesDock.h
     src/app/MainWindow.cpp
     src/app/MainWindow.h
+    src/app/NavigationHistory.cpp
+    src/app/NavigationHistory.h
     src/app/SettingsDialog.cpp
     src/app/SettingsDialog.h
     src/app/SettingsJson.cpp
