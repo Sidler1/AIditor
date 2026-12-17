@@ -44,7 +44,7 @@ settings) comments out the line of the cursor or every line of the selection. A 
 the start of a line leaves that line out.
 
 - The marker is `//` for C, C++, JavaScript and TypeScript and `#` for Python, CMake and YAML. JSON,
-  Markdown and plain text have none; there the entry is disabled. It follows the language of the current tab, also after
+  Markdown, HTML, CSS and plain text have none; there the entry is disabled. It follows the language of the current tab, also after
   a change in the language box.
 - If every non-empty line already starts with the marker (after its indent), the marker and one space
   after it are removed. Otherwise each non-empty line gets the marker and a space, all in the same

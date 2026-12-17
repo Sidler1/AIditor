@@ -430,6 +430,51 @@ LanguageRegistry::LanguageRegistry()
         yaml.lineComment = QStringLiteral("#");
         m_languages.append(yaml);
     }
+
+    {
+        Language html;
+        html.id = QStringLiteral("html");
+        html.name = QStringLiteral("HTML");
+        html.extensions = {QStringLiteral("html"), QStringLiteral("htm")};
+        html.rules = {
+            rule(QStringLiteral(R"(</?[A-Za-z][\w:-]*)"), TokenKind::Keyword),
+            // Only names and values with "=": a bare word may be text.
+            rule(QStringLiteral(R"((?<!\S)[A-Za-z_:@][\w:.-]*(?=\s*=))"), TokenKind::Builtin),
+            rule(QStringLiteral(R"(=\s*\K(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))"), TokenKind::String),
+            rule(QStringLiteral(R"(&(?:#\d+|#[xX][0-9a-fA-F]+|[A-Za-z]\w*);)"), TokenKind::Number),
+            rule(QStringLiteral(R"((?i)<!DOCTYPE[^>]*>)"), TokenKind::Preprocessor),
+        };
+        html.blockRules = {
+            {QStringLiteral("<!--"), QStringLiteral("-->"), TokenKind::Comment},
+        };
+        m_languages.append(html); // only block comments: no line comment marker
+    }
+
+    {
+        Language css;
+        css.id = QStringLiteral("css");
+        css.name = QStringLiteral("CSS");
+        css.extensions = {QStringLiteral("css")};
+        css.rules = {
+            rule(QStringLiteral(R"((?<![\w#.-])[-+]?(?:\d+(?:\.\d+)?|\.\d+)(?:%|[A-Za-z]+)?)"),
+                 TokenKind::Number),
+            rule(QStringLiteral(R"((?<![\w&])#[0-9a-fA-F]{3,8}\b)"), TokenKind::Number),
+            rule(kDoubleQuoted, TokenKind::String),
+            rule(kSingleQuoted, TokenKind::String),
+            // A property starts the line or follows "{" or ";", and its value
+            // ends the line or comes before ";" or "}", so "a:hover {" is none.
+            rule(QStringLiteral(R"((?:^|[{;])\s*\K-?[A-Za-z][\w-]*(?=\s*:[^{]*(?:;|\}|$)))"),
+                 TokenKind::Builtin),
+            // The selector: what comes before "{" on a line, but not an at-rule.
+            rule(QStringLiteral(R"(^(?!\s*@)\s*\K[^\s{};][^{};]*?(?=\s*\{))"),
+                 TokenKind::Function),
+            rule(QStringLiteral(R"(@[\w-]+|!\s*important\b)"), TokenKind::Keyword),
+        };
+        css.blockRules = {
+            {QStringLiteral("/*"), QStringLiteral("*/"), TokenKind::Comment},
+        };
+        m_languages.append(css); // only block comments: no line comment marker
+    }
 }
 
 const Language *LanguageRegistry::byId(const QString &id) const

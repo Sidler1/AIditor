@@ -23,9 +23,9 @@ parses. Both ways of coloring use the same colors, set in
 The regex rules always run too, because they color the text until a tree is
 ready. Code blocks in the assistant panel only use the regex rules.
 
-### Markdown and YAML
+### Markdown, YAML, HTML and CSS
 
-Both use regex rules only.
+All four use regex rules only.
 
 - **Markdown** (`.md`, `.markdown`): headings, `*em*` and `_em_`, `**strong**`, inline code,
   links, list markers, quotes and `<!-- -->` comments. Fenced code (```` ``` ```` or `~~~`) spans
@@ -35,6 +35,15 @@ Both use regex rules only.
   aliases, tags, `---`/`...` and `%` directives. A `#` is a comment at the start or after a
   space, not inside a quoted string. The line comment marker is `#`. Block scalars (`|`, `>`)
   and strings over several lines are not recognized.
+- **HTML** (`.html`, `.htm`): tag names, attribute names and values (only those with `=`),
+  entities such as `&amp;`, the doctype, and `<!-- -->` comments over several lines. The
+  contents of `<script>` and `<style>` are not colored as JavaScript or CSS.
+- **CSS** (`.css`): selectors (the text before `{` on a line), properties, numbers with units,
+  `#rgb` colors, strings, at-rules such as `@media`, `!important`, and `/* */` comments over
+  several lines. A selector over several lines is colored on its last line only.
+
+HTML and CSS have only block comments. Toggle line comment knows line markers only, so neither
+has a marker and the entry is disabled for them.
 
 ## Syntax layer
 

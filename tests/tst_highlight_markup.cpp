@@ -61,6 +61,9 @@ private slots:
     void fenceFollowsEdits();
     void yamlToggleComment();
     void markdownHasNoLineComment();
+    void blockCommentsOnly_data();
+    void blockCommentsOnly();
+    void blockCommentFollowsEdits();
     void windowShowsLanguage();
 
 private:
@@ -93,6 +96,9 @@ void TstHighlightMarkup::files_data()
     QTest::newRow("markdown") << "a/guide.markdown" << "markdown" << "Markdown" << "";
     QTest::newRow("yml") << ".github/workflows/ci.yml" << "yaml" << "YAML" << "#";
     QTest::newRow("yaml") << "conf.yaml" << "yaml" << "YAML" << "#";
+    QTest::newRow("html") << "site/index.html" << "html" << "HTML" << "";
+    QTest::newRow("htm") << "PAGE.HTM" << "html" << "HTML" << "";
+    QTest::newRow("css") << "style.css" << "css" << "CSS" << "";
     QTest::newRow("txt stays plain") << "notes.txt" << "text" << "Plain Text" << "";
 }
 
@@ -200,6 +206,56 @@ void TstHighlightMarkup::colors_data()
                {"builtin ports", "number 80", "keyword false"},
                {"keyword ..."},
            };
+
+    QTest::newRow("html")
+        << "html"
+        << "<!DOCTYPE html>\n"
+           "<html lang=\"en\">\n"
+           "<!-- a comment\n"
+           "  <b class=\"x\">not a tag</b>\n"
+           "-->\n"
+           "<p class='x' id=main>Tom &amp; Jerry's \"cat\" &#169;</p>\n"
+           "<input disabled data-x = \"1\"\n"
+           "  aria-label=\"a <b>\">"
+        << Lines{
+               {"preprocessor <!DOCTYPE html>"},
+               {"keyword <html", "builtin lang", "string \"en\""},
+               {"comment <!-- a comment"},
+               {"comment   <b class=\"x\">not a tag</b>"},
+               {"comment -->"},
+               {"keyword <p", "builtin class", "string 'x'", "builtin id", "string main",
+                "number &amp;", "number &#169;", "keyword </p"},
+               {"keyword <input", "builtin data-x", "string \"1\""},
+               {"builtin aria-label", "string \"a <b>\""},
+           };
+
+    QTest::newRow("css")
+        << "css"
+        << "@media (max-width: 600px) {\n"
+           "  .nav > a:hover, #main {\n"
+           "    color: #fff;\n"
+           "    margin: -1.5em 0 10%;\n"
+           "    font-family: \"Fira Code\", sans-serif !important;\n"
+           "  }\n"
+           "}\n"
+           "/* a comment\n"
+           "   a { color: red; }\n"
+           "*/\n"
+           "h1 { width: calc(100% - 2px); } /* end */"
+        << Lines{
+               {"keyword @media", "number 600px"},
+               {"function .nav > a:hover, #main"},
+               {"builtin color", "number #fff"},
+               {"builtin margin", "number -1.5em", "number 0", "number 10%"},
+               {"builtin font-family", "string \"Fira Code\"", "keyword !important"},
+               {},
+               {},
+               {"comment /* a comment"},
+               {"comment    a { color: red; }"},
+               {"comment */"},
+               {"function h1", "builtin width", "number 100%", "number 2px",
+                "comment /* end */"},
+           };
 }
 
 void TstHighlightMarkup::colors()
@@ -260,8 +316,51 @@ void TstHighlightMarkup::markdownHasNoLineComment()
     QVERIFY(!editor.document()->isModified());
 }
 
-// The language box lists both, shows the one of the open file, and Toggle line
-// comment follows its marker.
+// HTML and CSS have only block comments, and the toggle knows line markers only.
+void TstHighlightMarkup::blockCommentsOnly_data()
+{
+    QTest::addColumn<QString>("id");
+    QTest::addColumn<QString>("source");
+    QTest::newRow("html") << "html" << "<p>a</p>\n";
+    QTest::newRow("css") << "css" << "a { color: red; }\n";
+}
+
+void TstHighlightMarkup::blockCommentsOnly()
+{
+    QFETCH(QString, id);
+    QFETCH(QString, source);
+    EditorWidget editor;
+    editor.setLanguage(LanguageRegistry::instance().byId(id));
+    QVERIFY(editor.language()->lineComment.isEmpty());
+    editor.setPlainText(source);
+    editor.selectAll();
+    editor.toggleLineComment();
+    QCOMPARE(editor.exactText(), source);
+    QVERIFY(!editor.document()->isModified());
+}
+
+// A comment opened above recolors the lines below it, and closing it ends that.
+void TstHighlightMarkup::blockCommentFollowsEdits()
+{
+    EditorWidget editor;
+    editor.setLanguage(LanguageRegistry::instance().byId(QStringLiteral("css")));
+    editor.setPlainText(QStringLiteral("a {}\nb { color: red; }\nc {}"));
+    QCOMPARE(colored(editor, 1), (QStringList{"function b", "builtin color"}));
+
+    QTextCursor cursor(editor.document());
+    cursor.insertText(QStringLiteral("/*\n"));
+    QCOMPARE(colored(editor, 2), QStringList{"comment b { color: red; }"});
+    QCOMPARE(colored(editor, 3), QStringList{"comment c {}"});
+
+    cursor.movePosition(QTextCursor::EndOfBlock); // end of "a {}"
+    cursor.insertText(QStringLiteral(" */"));
+    QCOMPARE(colored(editor, 1), QStringList{"comment a {} */"});
+    QCOMPARE(colored(editor, 2), (QStringList{"function b", "builtin color"}));
+    QCOMPARE(colored(editor, 3), QStringList{"function c"});
+}
+
+// The language box lists the markup languages, shows the one of the open file,
+// and Toggle line comment follows its marker.
 void TstHighlightMarkup::windowShowsLanguage()
 {
     QSettings().clear();
@@ -278,6 +377,8 @@ void TstHighlightMarkup::windowShowsLanguage()
     QVERIFY(box);
     QVERIFY(box->findData(QStringLiteral("markdown")) >= 0);
     QVERIFY(box->findData(QStringLiteral("yaml")) >= 0);
+    QVERIFY(box->findData(QStringLiteral("html")) >= 0);
+    QVERIFY(box->findData(QStringLiteral("css")) >= 0);
 
     QAction *toggle = nullptr;
     for (QAction *action : window.menuCommands()) {
@@ -304,6 +405,14 @@ void TstHighlightMarkup::windowShowsLanguage()
     auto *editor = qobject_cast<EditorWidget *>(tabs->currentWidget());
     QVERIFY(editor);
     QCOMPARE(editor->exactText(), QStringLiteral("# a: 1\n"));
+
+    for (const auto &[file, name] : {std::pair{"index.html", "HTML"}, {"style.css", "CSS"}}) {
+        const QString path = m_environment.filePath(QLatin1String(file));
+        writeFile(path, "a\n");
+        window.openFile(path);
+        QCOMPARE(box->currentText(), QLatin1String(name));
+        QVERIFY2(!toggle->isEnabled(), file);
+    }
 }
 
 QTEST_MAIN(TstHighlightMarkup)
