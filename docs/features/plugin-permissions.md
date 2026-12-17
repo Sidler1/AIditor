@@ -86,7 +86,8 @@ refusal is a line in the log.
 - A granted path that contains a Unix socket, for example in `/run`, can lead around the proxy.
   Such paths are not refused. The dialog shows the paths a manifest asks for.
 - The proxy sees names, not content: a listed host can still receive whatever the plugin can read.
-- The check in a real sandbox is still open, see [Testing](../testing.md#skipped-cases).
+
+CI [enforces the check in a real sandbox](../testing.md#sandbox-in-ci).
 
 ## Confirmation
 

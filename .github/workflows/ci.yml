@@ -21,6 +21,20 @@ jobs:
             qt6-base-dev g++ cmake ninja-build pkg-config libtree-sitter-dev \
             bubblewrap python3
 
+      # Ubuntu may keep programs without privileges from creating user namespaces.
+      - name: Allow bubblewrap to create namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+      - name: Check that bubblewrap can create a sandbox
+        run: |
+          if ! bwrap --unshare-all --ro-bind / / true; then
+            echo "::error::bubblewrap cannot create a sandbox on this runner. The tests with a real sandbox need one."
+            exit 1
+          fi
+
       - name: Configure
         run: cmake -S . -B build -G Ninja
 
@@ -32,4 +46,10 @@ jobs:
 
       # Includes the Python test of the codeclaude plugin.
       - name: Test
+        env:
+          AIDITOR_REQUIRE_SANDBOX: "1" # fail instead of skip without a sandbox
         run: QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+
+      # ctest prints nothing about the cases of a test that passed.
+      - name: Show the results with a real sandbox
+        run: grep realSandbox build/Testing/Temporary/LastTest.log

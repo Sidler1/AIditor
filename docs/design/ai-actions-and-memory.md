@@ -1179,7 +1179,8 @@ The expected value comes from this document.
 | 17 | Archived entry | Not in the package; `memory_update` on it returns `not_found` |
 | 18 | Export and import into an empty layer | Same merged action |
 
-Case 12 needs real bubblewrap. Where it is missing, the test must report "skipped", not "passed".
+Case 12 needs real bubblewrap. Where it is missing, the test must report "skipped", not "passed". In CI it
+must [fail](../testing.md#sandbox-in-ci).
 
 **Quality of the templates** is not a unit test. Use the eval method of [TOK] §5 before a default template or a size limit
 is changed.
