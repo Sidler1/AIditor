@@ -1499,9 +1499,9 @@ void MainWindow::followRename(const QString &oldPath, const QString &newPath)
         changed = true;
     }
 
-    for (QString &path : m_closedTabs) {
-        if (const QString renamed = moved(path); !renamed.isEmpty())
-            path = renamed;
+    for (ClosedTab &closed : m_closedTabs) {
+        if (const QString renamed = moved(closed.path); !renamed.isEmpty())
+            closed.path = renamed;
     }
     m_history.renameFile(from, to);
     updateNavigationActions();
@@ -1753,11 +1753,24 @@ void MainWindow::saveSession()
     QSettings settings;
     settings.setValue(QStringLiteral("session/projectRoot"), m_projectRoot);
     QStringList files; // across all groups, so a split session loses nothing
+    // Parallel to openFiles, which sessions before them read alone.
+    QVariantList places;
     for (const EditorWidget *editor : allEditors()) {
-        if (!editor->filePath().isEmpty())
-            files << editor->filePath();
+        if (editor->filePath().isEmpty())
+            continue;
+        files << editor->filePath();
+        const EditorPlace place = placeOf(editor);
+        const QTabWidget *group = groupOf(editor);
+        places << QVariantMap{
+            {QStringLiteral("line"), place.line},
+            {QStringLiteral("column"), place.column},
+            {QStringLiteral("firstVisibleLine"), place.firstVisibleLine},
+            {QStringLiteral("group"), place.group},
+            {QStringLiteral("groupCurrent"), group->currentWidget() == editor},
+        };
     }
     settings.setValue(QStringLiteral("session/openFiles"), files);
+    settings.setValue(QStringLiteral("session/places"), places);
     // The path, not the tab index: untitled tabs are skipped above, so an
     // index would point at the wrong tab after restore.
     const auto *current = currentEditor();
@@ -1776,20 +1789,43 @@ void MainWindow::restoreSession()
         m_fileTree->raise(); // in front of the tabified Search panel
     }
     const QStringList files = settings.value(QStringLiteral("session/openFiles")).toStringList();
+    // Sessions saved before places have none: one group, the top of each file.
+    QVariantList places = settings.value(QStringLiteral("session/places")).toList();
+    if (places.size() != files.size())
+        places.clear();
+    QStringList groupCurrent; // the selected file of each group
     m_restoringSession = true;
-    for (const QString &file : files) {
-        if (QFile::exists(file))
-            openFile(file);
+    for (qsizetype i = 0; i < files.size(); ++i) {
+        if (!QFile::exists(files[i]))
+            continue;
+        if (places.isEmpty()) {
+            openFile(files[i]);
+            continue;
+        }
+        const QVariantMap map = places[i].toMap();
+        EditorPlace place;
+        place.line = map.value(QStringLiteral("line")).toInt();
+        place.column = map.value(QStringLiteral("column")).toInt();
+        place.firstVisibleLine = map.value(QStringLiteral("firstVisibleLine")).toInt();
+        place.group = map.value(QStringLiteral("group")).toInt();
+        openFileAt(files[i], place);
+        if (map.value(QStringLiteral("groupCurrent")).toBool())
+            groupCurrent << files[i];
     }
     m_restoringSession = false;
     const QString current = settings.value(QStringLiteral("session/currentFile")).toString();
-    for (int i = 0; !current.isEmpty() && i < m_tabs->count(); ++i) {
-        const auto *editor = qobject_cast<EditorWidget *>(m_tabs->widget(i));
-        if (editor && editor->filePath() == current) { // restored into one group
-            m_tabs->setCurrentIndex(i);
-            break;
+    QTabWidget *activeGroup = m_groups.first();
+    for (EditorWidget *editor : allEditors()) {
+        if (groupCurrent.contains(editor->filePath()))
+            groupOf(editor)->setCurrentWidget(editor);
+    }
+    for (EditorWidget *editor : allEditors()) {
+        if (!current.isEmpty() && editor->filePath() == current) {
+            activeGroup = groupOf(editor);
+            activeGroup->setCurrentWidget(editor);
         }
     }
+    setActiveGroup(activeGroup);
     m_sessionTracking = true;
     saveSession();
 }
@@ -2083,12 +2119,48 @@ void MainWindow::applyZoom()
 void MainWindow::reopenClosedTab()
 {
     while (!m_closedTabs.isEmpty()) {
-        const QString path = m_closedTabs.takeLast();
-        if (QFile::exists(path)) {
-            openFile(path);
+        const ClosedTab closed = m_closedTabs.takeLast();
+        if (QFile::exists(closed.path)) {
+            openFileAt(closed.path, closed.place);
             return;
         }
     }
+}
+
+void MainWindow::openFileAt(const QString &path, const EditorPlace &place)
+{
+    const QString absolute = QFileInfo(path).absoluteFilePath();
+    for (const EditorWidget *editor : allEditors()) {
+        if (editor->filePath() == absolute) {
+            openFile(absolute); // selects it where it is
+            return;
+        }
+    }
+    setActiveGroup(groupForPlace(place));
+    openFile(absolute);
+    auto *editor = currentEditor();
+    if (!editor || editor->filePath() != absolute) {
+        collapseIfEmpty(m_tabs); // could not open it: no empty group is left
+        return;
+    }
+    editor->applyPlace(place);
+    saveSession(); // openFile() saved the place before it was applied
+}
+
+QTabWidget *MainWindow::groupForPlace(const EditorPlace &place)
+{
+    if (place.group <= 0)
+        return m_groups.first();
+    if (m_groups.size() >= 2)
+        return m_groups[1];
+    return m_groups.first()->count() > 0 ? addRightGroup() : m_groups.first();
+}
+
+EditorPlace MainWindow::placeOf(const EditorWidget *editor) const
+{
+    EditorPlace place = editor->place();
+    place.group = qMax(0, int(m_groups.indexOf(groupOf(editor))));
+    return place;
 }
 
 bool MainWindow::save()
@@ -2218,10 +2290,11 @@ void MainWindow::closeTabIn(QTabWidget *group, int index)
     dropRecoveryCopy(editor);
     disconnect(editor->document(), &QTextDocument::contentsChanged, this, nullptr);
     m_recoveryIds.remove(editor);
-    // Remember the path so Reopen Closed Tab (Ctrl+Shift+T) can restore it.
+    // Remember the file and place so Reopen Closed Tab (Ctrl+Shift+T) can restore them.
     if (!editor->filePath().isEmpty()) {
-        m_closedTabs.removeAll(editor->filePath());
-        m_closedTabs.append(editor->filePath());
+        m_closedTabs.removeIf(
+            [path = editor->filePath()](const ClosedTab &closed) { return closed.path == path; });
+        m_closedTabs.append({editor->filePath(), placeOf(editor)});
         while (m_closedTabs.size() > 20)
             m_closedTabs.removeFirst();
     }
@@ -2799,10 +2872,7 @@ void MainWindow::splitEditorRight()
     auto *editor = currentEditor();
     if (!editor)
         return;
-    auto *right = configureGroup(new EditorTabWidget(this));
-    m_groups.append(right);
-    m_editorSplitter->addWidget(right);
-    m_editorSplitter->setSizes({1, 1});
+    auto *right = addRightGroup();
 
     m_tabs->removeTab(m_tabs->indexOf(editor)); // reparents out
     const int index =
@@ -2812,6 +2882,16 @@ void MainWindow::splitEditorRight()
     updateTabIndicators(right);
     setActiveGroup(right);
     editor->setFocus();
+    saveSession();
+}
+
+QTabWidget *MainWindow::addRightGroup()
+{
+    auto *right = configureGroup(new EditorTabWidget(this));
+    m_groups.append(right);
+    m_editorSplitter->addWidget(right);
+    m_editorSplitter->setSizes({1, 1});
+    return right;
 }
 
 void MainWindow::collapseIfEmpty(QTabWidget *group)

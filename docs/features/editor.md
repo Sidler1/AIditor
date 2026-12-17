@@ -162,6 +162,18 @@ tab holds the full path, or the name of an untitled file.
 In code: `EditorTabBar` in `MainWindow.cpp` caps the width; `MainWindow::setTabLabel()` sets text and
 tooltip; the arrows are styled in `dark.qss` (`QTabBar#editorTabBar`).
 
+## Session and closed tabs
+
+The last session and **Reopen closed tab** bring each file back where you left it: the cursor line and
+column, the first visible line and the editor group. A split comes back with its two groups and the
+files of the right group open there; the current file stays current. A file that got shorter meanwhile
+opens at its last line, and a column past the end of the line goes to the line end. Sessions saved by
+older versions open as before: one group, the top of each file.
+
+The window saves the session when tabs open, close or move to a group and when it closes, not on each
+cursor move. In code: `EditorPlace`, `EditorWidget::place()` and `applyPlace()`; the settings key
+`session/places` runs parallel to `session/openFiles`.
+
 ## Path in the status bar
 
 The left of the status bar shows the path of the current file, relative to the open folder if it lies

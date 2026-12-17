@@ -19,6 +19,15 @@ struct Language;
 class SyntaxHighlighter;
 class SyntaxService;
 
+// Where the user was in a file: kept with the session and closed tabs.
+// Lines and columns count from 0.
+struct EditorPlace {
+    int line = 0;
+    int column = 0;
+    int firstVisibleLine = 0;
+    int group = 0; // index of the editor group, set by the window
+};
+
 // Core text editing widget. Currently backed by QPlainTextEdit; the public
 // surface (load/save, file path, display name) is what the rest of the app
 // depends on, so the backing implementation can be swapped later without
@@ -188,6 +197,10 @@ public:
     int replaceAll(const QString &replacement);
     void gotoLine(int line);
     void gotoPosition(LspPosition position);
+    // Cursor and first visible line (group stays 0). applyPlace() clamps
+    // them to the text, which may be shorter than when the place was taken.
+    EditorPlace place() const;
+    void applyPlace(const EditorPlace &place);
 
     // Language features, driven by the window's LanguageFeatures. An editor that
     // never gets these calls behaves as if they did not exist.

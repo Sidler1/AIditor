@@ -10,6 +10,7 @@
 #include "CommandPalette.h"
 #include "NavigationHistory.h"
 #include "ai/PackageBuilder.h"
+#include "editor/EditorWidget.h"
 #include "plugins/EditApproval.h"
 #include "plugins/HostServices.h"
 
@@ -237,6 +238,15 @@ private:
     QTabWidget *groupOf(const EditorWidget *editor) const;
     QList<EditorWidget *> allEditors() const;
     void splitEditorRight();
+    QTabWidget *addRightGroup(); // the second group, empty
+    // The group a file with this place opens in: the right group is made again
+    // if the left one has tabs, else it goes to the left one.
+    QTabWidget *groupForPlace(const EditorPlace &place);
+    // The cursor, view and group of the editor.
+    EditorPlace placeOf(const EditorWidget *editor) const;
+    // Opens the file in the group of place and moves to place. A file that is
+    // open already only gets selected.
+    void openFileAt(const QString &path, const EditorPlace &place);
     void closeTabIn(QTabWidget *group, int index);
     void collapseIfEmpty(QTabWidget *group);
 
@@ -291,7 +301,11 @@ private:
     QString m_projectRoot;
     int m_zoom = 0;            // window-wide font-size delta
     int m_untitledCounter = 0; // numbers Untitled-1, Untitled-2, …
-    QStringList m_closedTabs;  // recently closed file paths (reopen stack)
+    struct ClosedTab {
+        QString path;
+        EditorPlace place;
+    };
+    QList<ClosedTab> m_closedTabs; // recently closed files (reopen stack)
     // saveSession() is a no-op until restoreSession() ran or the user opened
     // a folder, so a quick `aiditor file.txt` launch can't wipe the saved
     // workspace session.
