@@ -56,6 +56,7 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 | `tst_editapproval` | `tests/tst_editapproval.cpp` | Holding, accepting and rejecting suggested changes, conflicts, and the line diff |
 | `tst_diffpreview` | `tests/tst_diffpreview.cpp` | The panel for suggested changes and the way of an accepted change into the editor |
 | `bench_editor` | `tests/bench_editor.cpp` | Time limits for search, typing, bracket matching, syntax colors and diagnostics in a 200,000-line file, without an assistant ([limits](features/ai-actions.md#guardrails)) |
+| `bench_assistant` | `tests/bench_assistant.cpp` | Time limits for typing in a 200,000-line file while a plugin streams an answer of 64 KiB ([limits](features/ai-actions.md#guardrails)) |
 | `tst_treesitter` | `tests/tst_treesitter.cpp` | The [syntax layer](features/syntax.md): highlighting, functions and classes, parsing after a change and on a worker thread |
 | `tst_editorsyntax` | `tests/tst_editorsyntax.cpp` | [Colors in the editor](features/syntax.md#colors-in-the-editor): before and after a parse, after changes, only in visible lines, and without a grammar |
 | `tst_pluginprocess` | `tests/tst_pluginprocess.cpp` | JSON-RPC between the host and a plugin process, and the limit for a line |
@@ -83,7 +84,8 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 `tst_pluginsandbox` and `tst_codeclaude` need Python 3. If CMake finds no
 interpreter, it prints a warning and does not register them. `tst_pluginsandbox` is also
 registered on Linux only. `tst_pluginhost`,
-`tst_aipackage`, `tst_actionsui`, `tst_memorymodes` and `tst_refactorflow` are always registered.
+`tst_aipackage`, `tst_actionsui`, `tst_memorymodes`, `tst_refactorflow` and `bench_assistant` are
+always registered.
 Without `python3` in the `PATH`, `tst_aipackage` skips what needs a plugin and the others skip
 everything. `tst_contextbuilder` skips its two cases with a language
 server if CMake found no Python 3.
@@ -146,6 +148,15 @@ skipped if the C++ or the Python grammar is missing.
 - `tst_editapproval` uses a stand-in for the editor. `tst_diffpreview` uses the
   real main window and clicks the buttons of the panel. Neither starts a plugin.
   See [suggested changes](features/suggested-changes.md).
+- `bench_assistant` starts a small plugin of its own, without `bwrap`, that sends 20 characters every
+  2 ms. A second thread types a key every 50 ms, also while the main thread is blocked. The time of a
+  key runs from then until the editor has painted it. Unlike `bench_editor`, the p95 and the slowest
+  of all keys count. The same typing without an answer shows what the editor needs alone. To see the
+  times, on a machine that is not busy:
+
+  ```sh
+  ctest --test-dir build -R bench_assistant -V
+  ```
 - `tst_dialogbuttons` installs a translator that gives standard buttons German texts, as the
   platform theme of a German desktop does. It does not use a real platform theme.
 - `tst_actionsui` uses the real main window and settings dialog, and starts
