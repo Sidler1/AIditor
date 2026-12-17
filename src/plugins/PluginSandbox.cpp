@@ -11,6 +11,7 @@
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <utility>
 
 namespace {
 const QString kExtraPathsKey = QStringLiteral("sandbox/extraPaths");
@@ -22,13 +23,17 @@ QString canonical(const QString &path)
     return resolved.isEmpty() ? QDir::cleanPath(path) : resolved;
 }
 
-// Whether path is the folder or lies in it.
-bool isWithin(const QString &path, const QString &folder)
+// Whether a clean path is the folder or lies in it, by its name alone.
+bool isWrittenWithin(const QString &inner, const QString &outer)
 {
-    const QString inner = canonical(path);
-    const QString outer = canonical(folder);
     return inner == outer || outer == QLatin1String("/") ||
            inner.startsWith(outer + QLatin1Char('/'));
+}
+
+// The same, with links resolved.
+bool isWithin(const QString &path, const QString &folder)
+{
+    return isWrittenWithin(canonical(path), canonical(folder));
 }
 
 // The folders with the memory, and with the settings: modes, confirmed rights and
@@ -118,6 +123,32 @@ QString PluginSandbox::expandPath(QString path, bool *readOnly)
     return path;
 }
 
+QString PluginSandbox::pathProblem(const QString &entry)
+{
+    const QString path = expandPath(entry);
+    // bwrap may look for a relative path in the root folder, so "run" would be /run.
+    if (!path.startsWith(QLatin1Char('/')))
+        return QStringLiteral("path '%1' must be absolute or start with ~/").arg(entry);
+
+    QStringList folders{QStringLiteral("/run"), QStringLiteral("/var/run")};
+    const QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    if (!runtime.isEmpty())
+        folders << runtime;
+    // Both as written and resolved: /var/run is a link, and /var is around it.
+    for (const QString &folder : std::as_const(folders)) {
+        for (const QString &place : {QDir::cleanPath(folder), canonical(folder)}) {
+            for (const QString &asked : {QDir::cleanPath(path), canonical(path)}) {
+                if (isWrittenWithin(asked, place) || isWrittenWithin(place, asked)) {
+                    return QStringLiteral("path '%1' is not allowed: it reaches %2, and sockets "
+                                          "there lead around the network limit")
+                        .arg(entry, folder);
+                }
+            }
+        }
+    }
+    return {};
+}
+
 QStringList PluginSandbox::userExtraPaths()
 {
     return QSettings().value(kExtraPathsKey).toStringList();
@@ -201,6 +232,13 @@ QStringList PluginSandbox::wrap(const PluginManifest &manifest, const QString &p
     QStringList granted;
     QStringList mounted;
     for (const QString &entry : manifest.sandboxPaths + extraPaths) {
+        // Only a language server has no id. The user alone chooses its folders, and
+        // some systems keep their programs in /run.
+        const QString problem = manifest.id.isEmpty() ? QString() : pathProblem(entry);
+        if (!problem.isEmpty()) {
+            qWarning("[plugin %s] not mounted: %s", qPrintable(manifest.id), qPrintable(problem));
+            continue;
+        }
         bool readOnly = false;
         const QString path = expandPath(entry, &readOnly);
         if (limited && isWithin(path, projectRoot)) {

@@ -1,7 +1,10 @@
 // Tests for the way of a plugin to the network: the arguments for bwrap, the relay
-// aiditor-netbridge, and the proxy that a plugin process brings along. Only
-// realSandboxReachesOnlyListedHosts uses the real bwrap.
+// aiditor-netbridge, and the proxy that a plugin process brings along. Also for the
+// paths that would lead around the proxy. Only realSandboxReachesOnlyListedHosts uses
+// the real bwrap.
+#include "GrantedFolder.h"
 #include "UnixSockets.h"
+#include "plugins/HostServices.h"
 #include "plugins/NetworkProxy.h"
 #include "plugins/PermissionDialog.h"
 #include "plugins/PluginHost.h"
@@ -45,6 +48,32 @@ QString freePort()
     return QString::number(server.serverPort());
 }
 
+struct FakeServices : HostServices {
+    QStringList messages;
+
+    QString projectRootPath() const override
+    {
+        return {};
+    }
+    QString activeFilePath() const override
+    {
+        return {};
+    }
+    QString activeFileText() const override
+    {
+        return {};
+    }
+    QString selectedText() const override
+    {
+        return {};
+    }
+    void insertAtCursor(const QString &) override {}
+    void showMessage(const QString &text) override
+    {
+        messages << text;
+    }
+};
+
 // Connects through a proxy and prints the first line of each answer. %1 is how to
 // connect to the proxy, %2 the list of targets.
 const char kAskProxy[] = R"(
@@ -69,6 +98,12 @@ private slots:
     void networkedPluginGetsTheProxy();
     void noProxyWithoutTheRight();
     void dialogWarnsOnlyWithoutSandbox();
+    void socketFoldersAreNotMounted();
+    void languageServerKeepsItsFolders();
+
+    void pathToSocketsKeepsThePluginFromStarting_data();
+    void pathToSocketsKeepsThePluginFromStarting();
+    void harmlessPathsReachTheSandbox();
 
     void bridgeRunsTheCommand();
     void bridgeNeedsItsPort();
@@ -80,7 +115,8 @@ private slots:
 
 private:
     // Writes the plugin and returns its manifest.
-    PluginManifest writePlugin(const QJsonValue &network, const QJsonArray &command);
+    PluginManifest writePlugin(const QJsonValue &network, const QJsonArray &command,
+                               const QJsonArray &paths = {});
     // Puts this script in the place of bwrap.
     void replaceBwrap(const QByteArray &script);
 
@@ -115,12 +151,14 @@ void TstPluginSandbox::cleanup()
     m_dir.reset();
 }
 
-PluginManifest TstPluginSandbox::writePlugin(const QJsonValue &network, const QJsonArray &command)
+PluginManifest TstPluginSandbox::writePlugin(const QJsonValue &network, const QJsonArray &command,
+                                             const QJsonArray &paths)
 {
     const QString path = m_dir->filePath("plugins/demo/plugin.json");
     writeFile(path, QJsonDocument(QJsonObject{{"id", kPlugin},
                                               {"name", "Demo"},
                                               {"command", command},
+                                              {"paths", paths},
                                               {"network", network}})
                         .toJson());
     return PluginManifest::fromFile(path);
@@ -149,9 +187,10 @@ void TstPluginSandbox::networkedPluginGetsTheProxy()
     QFETCH(QJsonValue, network);
     const PluginManifest manifest = writePlugin(network, {"run", "me"});
     QVERIFY(manifest.isValid());
-    const QString socket = m_dir->filePath("proxy");
+    const QString folder = "/srv/project";
+    const QString socket = folder + "/proxy";
     // The folder around the socket is granted, so a later mount could hide it.
-    const QStringList args = PluginSandbox::wrap(manifest, m_dir->path(), {m_dir->path()}, socket);
+    const QStringList args = PluginSandbox::wrap(manifest, folder, {folder}, socket);
 
     QVERIFY(!args.contains("--share-net"));
     QVERIFY(args.contains("--unshare-net"));
@@ -192,6 +231,124 @@ void TstPluginSandbox::dialogWarnsOnlyWithoutSandbox()
             texts << label->text();
         QCOMPARE(texts.filter("cannot enforce this list of servers").size(), sandboxed ? 0 : 1);
     }
+}
+
+// Paths to sockets of the host --------------------------------------------------
+
+void TstPluginSandbox::socketFoldersAreNotMounted()
+{
+    qputenv("XDG_RUNTIME_DIR", "/srv/runtime");
+    const QTemporaryDir dir(grantedFolderTemplate());
+    QVERIFY(dir.isValid());
+    const QString link = dir.filePath("link");
+    // It becomes a link after the manifest was read.
+    const PluginManifest manifest = writePlugin(true, {"run"}, {"/opt/a:ro", link});
+    QCOMPARE(manifest.error, QString());
+    QVERIFY(QFile::link("/run", link));
+
+    const QStringList refused{"/run", "/var/run", "/run/dbus", "/", "/srv/runtime", "/srv"};
+    for (const QString &path : QStringList{link} + refused) {
+        QTest::ignoreMessage(QtWarningMsg,
+                             QRegularExpression("^\\[plugin demo\\] not mounted: path '" +
+                                                QRegularExpression::escape(path) + "' "));
+    }
+    const QString socket = "/srv/runtime/aiditor-x/proxy";
+    const QStringList args =
+        PluginSandbox::wrap(manifest, QString(), refused + QStringList{"/opt/b"}, socket);
+    for (const QString &path : QStringList{link} + refused)
+        QVERIFY2(!args.contains(path), qPrintable(path));
+    QVERIFY(endOf(args, {"--ro-bind-try", "/opt/a", "/opt/a"}) > 0);
+    QVERIFY(endOf(args, {"--bind-try", "/opt/b", "/opt/b"}) > 0);
+    // The socket of its own proxy does not come from a granted path.
+    QVERIFY(endOf(args, {"--ro-bind", socket, socket}) > 0);
+}
+
+void TstPluginSandbox::languageServerKeepsItsFolders()
+{
+    PluginManifest server; // as LspClient makes it, without an id
+    server.directory = "/srv/project";
+    server.command = QStringList{"server"};
+    server.sandboxPaths = QStringList{"/run/current-system/sw:ro"};
+    const QString folder = "/run/current-system/sw";
+    QVERIFY(endOf(PluginSandbox::wrap(server, QString(), {}), {"--ro-bind-try", folder, folder}) >
+            0);
+}
+
+void TstPluginSandbox::pathToSocketsKeepsThePluginFromStarting_data()
+{
+    QTest::addColumn<QString>("declared"); // in the manifest
+    QTest::addColumn<QString>("added");    // in the settings
+    QTest::addColumn<QString>("target");   // of "link", which appears after the manifest was read
+
+    QTest::newRow("manifest: link to /run") << "link" << "" << "/run";
+    QTest::newRow("manifest: link to XDG_RUNTIME_DIR") << "link" << "" << "/usr/share";
+    QTest::newRow("settings: /run") << "" << "/run" << "";
+    QTest::newRow("settings: /var/run") << "" << "/var/run" << "";
+    QTest::newRow("settings: inside /run") << "" << "/run/dbus:ro" << "";
+    QTest::newRow("settings: root") << "" << "/" << "";
+    QTest::newRow("settings: XDG_RUNTIME_DIR") << "" << "/usr/share" << "";
+    QTest::newRow("settings: link to /run") << "" << "link" << "/run";
+}
+
+void TstPluginSandbox::pathToSocketsKeepsThePluginFromStarting()
+{
+    QFETCH(QString, declared);
+    QFETCH(QString, added);
+    QFETCH(QString, target);
+    const QTemporaryDir dir(grantedFolderTemplate());
+    QVERIFY(dir.isValid());
+    const QString link = dir.filePath("link");
+    for (QString *path : {&declared, &added}) {
+        if (*path == "link")
+            *path = link;
+    }
+    qputenv("XDG_RUNTIME_DIR", "/usr/share"); // a folder that exists and is not in /run
+    const QString marker = m_dir->filePath("started");
+    replaceBwrap("#!/bin/sh\necho > '" + QFile::encodeName(marker) + "'\n");
+    const PluginManifest manifest =
+        writePlugin(false, {"true"}, declared.isEmpty() ? QJsonArray{} : QJsonArray{declared});
+    QCOMPARE(manifest.error, QString());
+    QSettings().setValue("plugins/demo/approvedPermissions", manifest.grants());
+    if (!added.isEmpty())
+        PluginSandbox::setUserExtraPaths({"/opt/harmless", added});
+
+    FakeServices services;
+    PluginHost host(&services);
+    host.discoverPlugins();
+    if (!target.isEmpty())
+        QVERIFY(QFile::link(target, link));
+    const QString refused = "path '" + (declared.isEmpty() ? added : declared) + "' ";
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression("^\\[plugin demo\\] " +
+                                                          QRegularExpression::escape(refused)));
+    QVERIFY(!host.startPlugin(kPlugin, nullptr));
+    QVERIFY(!host.runningPlugin(kPlugin));
+    QVERIFY(!QFile::exists(marker));
+    QCOMPARE(services.messages.size(), 1);
+    const QString message = services.messages.first();
+    QVERIFY2(message.startsWith("Demo cannot start: " + refused), qPrintable(message));
+    // Where to remove it.
+    QCOMPARE(message.contains("Additional allowed paths"), declared.isEmpty());
+}
+
+void TstPluginSandbox::harmlessPathsReachTheSandbox()
+{
+    const QString file = m_dir->filePath("arguments");
+    replaceBwrap("#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + QFile::encodeName(file) + "'\n");
+    const PluginManifest manifest = writePlugin(false, {"true"}, {"/opt/a:ro"});
+    QSettings().setValue("plugins/demo/approvedPermissions", manifest.grants());
+    PluginSandbox::setUserExtraPaths({"/opt/b"});
+
+    FakeServices services;
+    PluginHost host(&services);
+    host.discoverPlugins();
+    QVERIFY(host.startPlugin(kPlugin, nullptr));
+    QTRY_VERIFY(!host.runningPlugin(kPlugin)); // it ended, so the file is complete
+    QCOMPARE(services.messages, QStringList());
+    QFile written(file);
+    QVERIFY(written.open(QIODevice::ReadOnly));
+    const QStringList args = QString::fromUtf8(written.readAll()).split('\n');
+    QVERIFY(endOf(args, {"--ro-bind-try", "/opt/a", "/opt/a"}) > 0);
+    QVERIFY(endOf(args, {"--bind-try", "/opt/b", "/opt/b"}) > 0);
 }
 
 // The relay -------------------------------------------------------------------
