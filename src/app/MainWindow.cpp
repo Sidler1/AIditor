@@ -14,6 +14,7 @@
 #include "editor/EditorWidget.h"
 #include "editor/Language.h"
 #include "editor/LanguageFeatures.h"
+#include "editor/RecoveryStore.h"
 #include "editor/TextPositions.h"
 #include "plugins/LineDiff.h"
 #include "plugins/PathConfinement.h"
@@ -126,6 +127,20 @@ QIcon themeIcon(const char *name)
     return QIcon(QStringLiteral(":/theme/icons/") + QLatin1String(name) + QStringLiteral(".svg"));
 }
 
+// Recovery copies are written this long after the last change of the text.
+constexpr int kRecoveryDelayMs = 3000;
+
+// The file is not the one the copy was made against: another time or size, or
+// it was created or deleted since.
+bool changedOnDiskSince(const RecoveryStore::Origin &origin)
+{
+    const QFileInfo file(origin.path);
+    if (!origin.diskModified.isValid() || !file.exists())
+        return origin.diskModified.isValid() != file.exists();
+    return file.size() != origin.diskSize ||
+           file.lastModified().toMSecsSinceEpoch() != origin.diskModified.toMSecsSinceEpoch();
+}
+
 } // namespace
 
 MainWindow::MainWindow(QWidget *parent)
@@ -140,7 +155,15 @@ MainWindow::MainWindow(QWidget *parent)
     , m_assistant(nullptr)
     , m_editApproval(new EditApproval(this, this))
     , m_languageFeatures(new LanguageFeatures(this))
+    , m_recovery(std::make_unique<RecoveryStore>())
+    , m_recoveryTimer(new QTimer(this))
 {
+    // One timer for all tabs, restarted by each change: the text is copied only
+    // when it fires, never per key.
+    m_recoveryTimer->setSingleShot(true);
+    m_recoveryTimer->setInterval(kRecoveryDelayMs);
+    connect(m_recoveryTimer, &QTimer::timeout, this, &MainWindow::writeRecoveryCopies);
+
     createCentralArea();
     connectFindBar();
     createTabShortcuts();
@@ -1717,6 +1740,132 @@ void MainWindow::restoreSession()
     saveSession();
 }
 
+QString MainWindow::recoveryId(const EditorWidget *editor)
+{
+    auto it = m_recoveryIds.find(editor);
+    if (it == m_recoveryIds.end())
+        it = m_recoveryIds.insert(editor, QString::number(++m_lastRecoveryId));
+    return *it;
+}
+
+void MainWindow::writeRecoveryCopies()
+{
+    m_recoveryTimer->stop();
+    const QSet<const EditorWidget *> pending = std::exchange(m_recoveryPending, {});
+    for (const EditorWidget *editor : allEditors()) {
+        if (!pending.contains(editor))
+            continue;
+        if (!editor->document()->isModified()) {
+            dropRecoveryCopy(const_cast<EditorWidget *>(editor));
+            continue;
+        }
+        RecoveryStore::Origin origin;
+        origin.path = editor->filePath();
+        if (origin.path.isEmpty()) {
+            origin.untitledName = editor->displayName();
+        } else {
+            origin.diskModified = editor->diskModifiedAtSync();
+            origin.diskSize = editor->diskSizeAtSync();
+        }
+        // The store's worker writes it; a text too large has no copy.
+        if (m_recovery->write(recoveryId(editor), editor->exactText(), origin))
+            m_recoveryCopied.insert(editor);
+        else
+            m_recoveryCopied.remove(editor);
+    }
+}
+
+void MainWindow::dropRecoveryCopy(EditorWidget *editor)
+{
+    m_recoveryPending.remove(editor);
+    if (m_recoveryCopied.remove(editor))
+        m_recovery->remove(recoveryId(editor));
+}
+
+void MainWindow::offerRecovery()
+{
+    const QList<RecoveryStore::Entry> entries = m_recovery->list();
+    if (entries.isEmpty())
+        return;
+    QStringList names;
+    QStringList changed;
+    for (const RecoveryStore::Entry &entry : entries) {
+        if (entry.origin.path.isEmpty()) {
+            names << entry.origin.untitledName;
+        } else if (changedOnDiskSince(entry.origin)) {
+            names << tr("%1 (changed on disk since)").arg(QDir::toNativeSeparators(entry.origin.path));
+            changed << QFileInfo(entry.origin.path).fileName();
+        } else {
+            names << QDir::toNativeSeparators(entry.origin.path);
+        }
+    }
+    QString text = tr("AIditor did not close normally. Unsaved changes were kept for:\n\n%1\n\n"
+                      "Restore opens them as unsaved changes; nothing is saved until you save. "
+                      "Discard deletes them.")
+                       .arg(names.join(QLatin1Char('\n')));
+    if (!changed.isEmpty())
+        text += tr("\n\nA file changed on disk since: it stays as it is until you save.");
+    QMessageBox box(QMessageBox::Question, tr("Restore unsaved changes"), text,
+                    QMessageBox::Discard, this);
+    QPushButton *restore = box.addButton(tr("Restore"), QMessageBox::AcceptRole);
+    // Only the click on Discard loses the text.
+    box.setDefaultButton(restore);
+    box.setEscapeButton(restore);
+    box.exec();
+    if (box.clickedButton() != restore) {
+        for (const RecoveryStore::Entry &entry : entries)
+            m_recovery->discard(entry);
+        statusBar()->showMessage(tr("Unsaved changes discarded"), 5000);
+        return;
+    }
+
+    for (const RecoveryStore::Entry &entry : entries) {
+        EditorWidget *editor = nullptr;
+        if (!entry.origin.path.isEmpty()) {
+            const QString path = QFileInfo(entry.origin.path).absoluteFilePath();
+            for (EditorWidget *open : allEditors()) {
+                if (open->filePath() == path && !open->document()->isModified())
+                    editor = open; // opened with the session
+            }
+            if (!editor && QFileInfo(path).isReadable()) {
+                editor = addEditorTab(path);
+            } else if (!editor && !QFileInfo::exists(path)) {
+                editor = new EditorWidget(this);
+                editor->loadContent(path, {}); // saving creates it again
+                insertEditorTab(editor);
+            }
+            // A text that is not UTF-8 now could not be saved there.
+            if (editor && editor->hasDecodeError())
+                editor = nullptr;
+        }
+        if (!editor) {
+            editor = addEditorTab();
+            if (!entry.origin.path.isEmpty())
+                changed << QFileInfo(entry.origin.path).fileName();
+        }
+        setActiveGroup(groupOf(editor));
+        m_tabs->setCurrentWidget(editor);
+        editor->replaceText(entry.text); // one undo step back to the file
+        editor->document()->setModified(true);
+        m_recoveryPending.insert(editor); // also when the text is the same
+    }
+    saveSession();
+    // Copies of the new tabs first, then the old ones go: a crash now loses nothing.
+    writeRecoveryCopies();
+    m_recovery->waitForWrites();
+    for (const RecoveryStore::Entry &entry : entries)
+        m_recovery->discard(entry);
+    if (changed.isEmpty()) {
+        statusBar()->showMessage(tr("Restored %n unsaved file(s)", nullptr, int(entries.size())),
+                                 8000);
+    } else {
+        statusBar()->showMessage(tr("Restored %n unsaved file(s); changed on disk since: %1",
+                                    nullptr, int(entries.size()))
+                                     .arg(changed.join(QStringLiteral(", "))),
+                                 15000);
+    }
+}
+
 void MainWindow::openFile(const QString &path)
 {
     const QString absolute = QFileInfo(path).absoluteFilePath();
@@ -1814,9 +1963,16 @@ void MainWindow::insertEditorTab(EditorWidget *editor)
                 QTabWidget *g = groupOf(editor);
                 updateTabIndicators(g); // dirty dot lives on the close button
                 updateWindowTitle();
-                if (!modified)
+                if (!modified) {
+                    dropRecoveryCopy(editor); // saved, reloaded or undone
                     m_fileTree->refreshGit(); // a save (clean transition) changes git state
+                }
             });
+    // Per key only a note and a timer restart; the text is copied when it fires.
+    connect(editor->document(), &QTextDocument::contentsChanged, this, [this, editor] {
+        m_recoveryPending.insert(editor);
+        m_recoveryTimer->start();
+    });
     connect(editor, &EditorWidget::filePathChanged, this, [this, editor] {
         QTabWidget *g = groupOf(editor);
         const int i = g->indexOf(editor);
@@ -2005,6 +2161,11 @@ void MainWindow::closeTabIn(QTabWidget *group, int index)
     auto *editor = qobject_cast<EditorWidget *>(group->widget(index));
     if (!editor || !maybeSave(editor))
         return;
+    // Saved, or its changes discarded. Forgotten here, the only place a tab ends
+    // before the window does.
+    dropRecoveryCopy(editor);
+    disconnect(editor->document(), &QTextDocument::contentsChanged, this, nullptr);
+    m_recoveryIds.remove(editor);
     // Remember the path so Reopen Closed Tab (Ctrl+Shift+T) can restore it.
     if (!editor->filePath().isEmpty()) {
         m_closedTabs.removeAll(editor->filePath());
@@ -2113,6 +2274,11 @@ void MainWindow::closeEvent(QCloseEvent *event)
     setActiveGroup(currentGroup);
     if (current && currentGroup->indexOf(current) >= 0)
         currentGroup->setCurrentWidget(current);
+    // A normal close: every tab was saved or its changes discarded.
+    m_recoveryTimer->stop();
+    m_recoveryPending.clear();
+    m_recoveryCopied.clear();
+    m_recovery->clear();
     saveSession();
     QSettings settings;
     settings.setValue(QStringLiteral("session/geometry"), saveGeometry());

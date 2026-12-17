@@ -589,6 +589,13 @@ void EditorWidget::clearMissingOnDisk()
     m_textWhenMissing.clear();
 }
 
+void EditorWidget::noteDiskState(const QString &path)
+{
+    const QFileInfo file(path);
+    m_diskModified = file.exists() ? file.lastModified() : QDateTime();
+    m_diskSize = file.exists() ? file.size() : -1;
+}
+
 void EditorWidget::handleExternalChange()
 {
     if (!QFile::exists(m_filePath)) {
@@ -645,6 +652,7 @@ void EditorWidget::reloadFromDisk()
     const int scrollValue = verticalScrollBar()->value();
     const bool wasPlain = m_degraded || m_decodeError;
     m_diskContent = file.readAll();
+    noteDiskState(m_filePath);
     m_askedDiskContent.reset();
     clearMissingOnDisk();
     m_degraded = exceedsDegradedThreshold(m_diskContent);
@@ -743,6 +751,7 @@ void EditorWidget::loadContent(const QString &path, const QByteArray &content)
 {
     clearMissingOnDisk();
     m_diskContent = content;
+    noteDiskState(path);
     m_askedDiskContent.reset();
     m_degraded = exceedsDegradedThreshold(m_diskContent);
     // Pick the language before inserting text: setPlainText runs a full
@@ -919,6 +928,7 @@ bool EditorWidget::saveFile(const QString &path, DiskChange diskChange)
         return false;
 
     m_diskContent = content;
+    noteDiskState(target);
     m_askedDiskContent.reset();
     clearMissingOnDisk();
     document()->setModified(false);

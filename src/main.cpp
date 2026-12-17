@@ -197,6 +197,9 @@ int main(int argc, char *argv[])
     if (parser.isSet(screenshotOption))
         window.showAllPanels(QDir::currentPath());
     window.show();
+    // After show: the question belongs on top of the window and its restored tabs.
+    if (!parser.isSet(screenshotOption))
+        QTimer::singleShot(0, &window, &MainWindow::offerRecovery);
 
     if (parser.isSet(screenshotOption)) {
         const QString shotPath = parser.value(screenshotOption);
