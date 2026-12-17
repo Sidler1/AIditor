@@ -49,6 +49,8 @@
 #include <QStyle>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QTextBlock>
+#include <QTextDocument>
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
@@ -295,9 +297,11 @@ void MainWindow::createLeftDocks()
     tabifyDockWidget(m_fileTree, m_findInFiles);
     connect(m_findInFiles, &FindInFilesDock::openLocation, this,
             [this](const QString &path, int line, int) {
+                const std::optional<NavigationPlace> before = currentPlace();
                 openFile(path);
                 if (auto *editor = currentEditor())
                     editor->gotoLine(line);
+                recordJump(before);
             });
     createDockSwitcherHide();
     connect(m_fileTree, &FileTreeDock::branchChanged, this, [this](const QString &branch) {
@@ -492,6 +496,17 @@ QMenu *MainWindow::createEditMenu()
     actionGotoLine->setShortcut(QKeySequence(QStringLiteral("Ctrl+G")));
     connect(actionGotoLine, &QAction::triggered, this, &MainWindow::gotoLine);
 
+    // JetBrains keys first (the menu shows them), then those of VSCode.
+    m_actionBack = new QAction(tr("Go bac&k"), this);
+    m_actionBack->setShortcuts({QKeySequence(QStringLiteral("Ctrl+Alt+Left")),
+                                QKeySequence(QStringLiteral("Alt+Left"))});
+    connect(m_actionBack, &QAction::triggered, this, [this] { navigate(false); });
+    m_actionForward = new QAction(tr("Go for&ward"), this);
+    m_actionForward->setShortcuts({QKeySequence(QStringLiteral("Ctrl+Alt+Right")),
+                                   QKeySequence(QStringLiteral("Alt+Right"))});
+    connect(m_actionForward, &QAction::triggered, this, [this] { navigate(true); });
+    updateNavigationActions();
+
     createCodeActions();
     auto *actionRestartServers = new QAction(tr("Restart &language servers"), this);
     connect(actionRestartServers, &QAction::triggered, m_languageFeatures,
@@ -507,7 +522,7 @@ QMenu *MainWindow::createEditMenu()
     editMenu->addActions({actionFind, actionReplace, actionFindNext, actionFindPrevious});
     editMenu->addAction(actionFindInFiles);
     editMenu->addSeparator();
-    editMenu->addAction(actionGotoLine);
+    editMenu->addActions({actionGotoLine, m_actionBack, m_actionForward});
     editMenu->addActions(m_codeActions);
     editMenu->addAction(actionRestartServers);
     return editMenu;
@@ -539,7 +554,9 @@ void MainWindow::createCodeActions()
         auto *editor = currentEditor();
         if (!editor)
             return;
+        const std::optional<NavigationPlace> before = currentPlace();
         const QString problem = editor->gotoNextDiagnostic().simplified();
+        recordJump(before);
         statusBar()->showMessage(problem.isEmpty() ? tr("No problems in this file") : problem,
                                  8000);
     });
@@ -1386,6 +1403,8 @@ void MainWindow::followRename(const QString &oldPath, const QString &newPath)
         if (const QString renamed = moved(path); !renamed.isEmpty())
             path = renamed;
     }
+    m_history.renameFile(from, to);
+    updateNavigationActions();
     QSettings settings;
     const QString recentKey = QStringLiteral("recent/files");
     QStringList recent = settings.value(recentKey).toStringList();
@@ -1436,6 +1455,7 @@ void MainWindow::openLocation(const LspLocation &location)
         }
         return nullptr;
     };
+    const std::optional<NavigationPlace> before = currentPlace();
     EditorWidget *editor = findTab();
     if (!editor) {
         openFile(location.path);
@@ -1446,6 +1466,100 @@ void MainWindow::openLocation(const LspLocation &location)
     setActiveGroup(groupOf(editor));
     m_tabs->setCurrentWidget(editor);
     editor->gotoPosition(location.range.start);
+    recordJump(before);
+}
+
+std::optional<NavigationPlace> MainWindow::currentPlace() const
+{
+    const EditorWidget *editor = currentEditor();
+    if (!editor || editor->filePath().isEmpty())
+        return std::nullopt; // an untitled file cannot be opened again
+    const QTextCursor cursor = editor->textCursor();
+    return NavigationPlace{editor->filePath(), cursor.blockNumber(), cursor.positionInBlock()};
+}
+
+void MainWindow::recordJump(const std::optional<NavigationPlace> &before)
+{
+    if (before && currentPlace() != before) {
+        m_history.record(*before);
+        updateNavigationActions();
+    }
+}
+
+void MainWindow::navigate(bool forward)
+{
+    // Without a file, a stand-in that no real path matches holds the place of
+    // the way back; it is dropped again below.
+    const NavigationPlace none{QStringLiteral("untitled:"), 0, 0};
+    const NavigationPlace current = currentPlace().value_or(none);
+    while (const std::optional<NavigationPlace> place =
+               forward ? m_history.forward(current) : m_history.back(current)) {
+        if (showPlace(*place))
+            break;
+        m_history.removeFile(place->path); // deleted: go on to the next place
+    }
+    m_history.removeFile(none.path);
+    updateNavigationActions();
+}
+
+bool MainWindow::showPlace(const NavigationPlace &place)
+{
+    const auto findTab = [this, &place]() -> EditorWidget * {
+        for (EditorWidget *editor : allEditors()) {
+            if (editor->filePath() == place.path)
+                return editor;
+        }
+        return nullptr;
+    };
+    EditorWidget *editor = findTab();
+    if (!editor) {
+        if (!QFileInfo(place.path).isFile())
+            return false;
+        openFile(place.path);
+        editor = findTab();
+        if (!editor)
+            return false;
+    }
+    setActiveGroup(groupOf(editor));
+    m_tabs->setCurrentWidget(editor);
+    // The file may have fewer lines now, if it was changed while closed.
+    QTextDocument *document = editor->document();
+    const QTextBlock block = document->findBlockByNumber(qMin(place.line, document->blockCount() - 1));
+    QTextCursor cursor(block);
+    cursor.setPosition(block.position() + qMin(place.column, block.length() - 1));
+    editor->setTextCursor(cursor);
+    editor->centerCursor();
+    editor->setFocus();
+    return true;
+}
+
+void MainWindow::updateNavigationActions()
+{
+    m_actionBack->setEnabled(m_history.canGoBack());
+    m_actionForward->setEnabled(m_history.canGoForward());
+}
+
+void MainWindow::trackPlaces(EditorWidget *editor)
+{
+    QTextDocument *document = editor->document();
+    auto blockCount = std::make_shared<int>(document->blockCount());
+    connect(document, &QTextDocument::contentsChange, this,
+            [this, editor, document, blockCount](int position, int, int added) {
+                const int blocks = document->blockCount();
+                const int lineDelta = blocks - std::exchange(*blockCount, blocks);
+                const int length = document->characterCount() - 1;
+                // A reload from disk replaces the whole text: keep the lines.
+                if (editor->filePath().isEmpty() || (position == 0 && added >= length))
+                    return;
+                const int line = document->findBlock(position).blockNumber();
+                const int end = qMin(position + added, length);
+                const int addedLines = document->findBlock(end).blockNumber() - line;
+                const int removedLines = qMax(0, addedLines - lineDelta);
+                if (addedLines == 0 && removedLines == 0)
+                    return; // typing within a line
+                m_history.adjustLines(editor->filePath(), line, removedLines, addedLines);
+                updateNavigationActions();
+            });
 }
 
 void MainWindow::updateCodeActions()
@@ -1705,6 +1819,7 @@ void MainWindow::insertEditorTab(EditorWidget *editor)
     });
     editor->setZoom(m_zoom); // new tab inherits the window zoom level
     m_languageFeatures->addEditor(editor);
+    trackPlaces(editor);
 
     const int index =
         m_tabs->addTab(editor, FileIconProvider::fileIcon(editor->filePath()), tabTitle(editor));
@@ -2072,12 +2187,15 @@ void MainWindow::gotoLine()
     auto *editor = currentEditor();
     if (!editor)
         return;
+    const std::optional<NavigationPlace> before = currentPlace();
     bool ok = false;
     const int line = QInputDialog::getInt(this, tr("Go to line"), tr("Line:"),
                                           editor->textCursor().blockNumber() + 1, 1,
                                           editor->document()->blockCount(), 1, &ok);
-    if (ok)
+    if (ok && editor == currentEditor()) {
         editor->gotoLine(line);
+        recordJump(before);
+    }
 }
 
 void MainWindow::updateCursorPosition()
