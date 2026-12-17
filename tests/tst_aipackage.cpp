@@ -6,6 +6,7 @@
 
 #include <QAbstractButton>
 #include <QAction>
+#include <QComboBox>
 #include <QContextMenuEvent>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -20,6 +21,7 @@
 
 #include "ai/ActionRegistry.h"
 #include "ai/PackageBuilder.h"
+#include "app/AssistantDock.h"
 #include "app/MainWindow.h"
 #include "editor/EditorWidget.h"
 #include "plugins/AssistantTools.h"
@@ -178,6 +180,8 @@ private slots:
 
     void dockSendsActionWithItsRights();
     void dockAsksBeforeSendingSecrets();
+    void dockStaysAsItIsWhenTheProjectChanges_data();
+    void dockStaysAsItIsWhenTheProjectChanges();
 
 private:
     struct Answer {
@@ -928,6 +932,35 @@ void TstAiPackage::dockAsksBeforeSendingSecrets()
     choice = "Send";
     QVERIFY(sendFromDock(script({}))["message"].toString().contains("int answer = 1;"));
     QCOMPARE(asked, 2);
+}
+
+void TstAiPackage::dockStaysAsItIsWhenTheProjectChanges_data()
+{
+    QTest::addColumn<QString>("selected");
+    QTest::newRow("plaintransport") << kPlain;
+    QTest::newRow("hostapi") << QStringLiteral("hostapi");
+}
+
+void TstAiPackage::dockStaysAsItIsWhenTheProjectChanges()
+{
+    QFETCH(QString, selected);
+    openWindow("main.cpp");
+    auto *host = m_window->pluginHost();
+    QVERIFY(host->startPlugin("hostapi", nullptr));
+    auto *dock = m_window->findChild<AssistantDock *>();
+    auto *box = dock->findChild<QComboBox *>("assistantPluginBox");
+    QCOMPARE(box->count(), 2);
+    box->setCurrentIndex(box->findData(selected));
+    emit box->activated(box->currentIndex()); // as a click does
+
+    QSignalSpy started(host, &PluginHost::pluginStarted);
+    QVERIFY(QDir().mkpath(m_dir->filePath("other")));
+    m_window->showAllPanels(m_dir->filePath("other"));
+    dock->hide();
+    QTRY_COMPARE(started.size(), 2);
+    QCOMPARE(box->count(), 2);
+    QCOMPARE(box->currentData().toString(), selected); // no prompt goes to another vendor
+    QVERIFY(dock->isHidden());
 }
 
 QTEST_MAIN(TstAiPackage)

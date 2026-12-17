@@ -55,6 +55,7 @@
 #include <algorithm>
 #include <functional>
 #include <memory>
+#include <utility>
 
 namespace {
 
@@ -178,9 +179,6 @@ MainWindow::MainWindow(QWidget *parent)
 
     // Apply persisted keyboard-shortcut overrides now that all actions exist.
     SettingsDialog::applyShortcutOverrides(menuCommands());
-
-    // Restore plugins the user had enabled last session.
-    m_pluginHost->startEnabledPlugins(this);
 }
 
 void MainWindow::createCentralArea()
@@ -730,7 +728,8 @@ void MainWindow::createPluginsMenu()
             const QSignalBlocker blocker(action);
             action->setChecked(false);
         }
-        statusBar()->showMessage(tr("Plugin %1 stopped").arg(plugin->manifest().name), 5000);
+        if (!m_pluginHost->startsAgain(plugin->manifest().id))
+            statusBar()->showMessage(tr("Plugin %1 stopped").arg(plugin->manifest().name), 5000);
     });
     rebuildPluginsMenu();
 }
@@ -1317,7 +1316,7 @@ void MainWindow::setProjectRoot(const QString &root)
     m_projectRoot = root;
     m_fileTree->setRootPath(root);
     m_findInFiles->setProjectRoot(root);
-    m_pluginHost->notifyProjectChanged(root);
+    m_pluginHost->restartForProject(this);
     m_editApproval->setProjectRoot(root);
     m_languageFeatures->setProjectRoot(root);
     m_locations->setProjectRoot(root);
@@ -1804,6 +1803,10 @@ void MainWindow::showEvent(QShowEvent *event)
         // first layout activation; resizeDocks before that would be undone.
         QTimer::singleShot(0, this, [this] { applyDefaultDockSizes(); });
     }
+    // Not earlier: a sandbox needs the restored project, and the dialog for rights
+    // belongs on top of the window.
+    if (!std::exchange(m_pluginsStarted, true))
+        QTimer::singleShot(0, this, [this] { m_pluginHost->startEnabledPlugins(this); });
 }
 
 void MainWindow::resizeEvent(QResizeEvent *event)

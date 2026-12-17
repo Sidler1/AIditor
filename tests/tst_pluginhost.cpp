@@ -128,6 +128,9 @@ private slots:
     void callLimitPerRun();
     void endedRunAnswersOpenCalls();
     void projectChangeEndsRun();
+    void sameProjectKeepsThePlugin();
+    void userStopWinsOverProjectChange_data();
+    void userStopWinsOverProjectChange();
     void handlerMayEndRun();
 
     void stopEndsRunsAtOnce();
@@ -941,9 +944,51 @@ void TstPluginHost::endedRunAnswersOpenCalls()
 
 void TstPluginHost::projectChangeEndsRun()
 {
-    m_host->notifyProjectChanged(m_root + QStringLiteral("/../outside"));
+    const QSignalSpy ended(m_host.get(), &PluginHost::runEnded);
+    QSignalSpy started(m_host.get(), &PluginHost::pluginStarted);
+    m_services.root = m_root + QStringLiteral("/../outside");
+    m_host->restartForProject(nullptr);
+    QCOMPARE(ended.size(), 1); // at once
+    QCOMPARE(ended.at(0).at(0).toString(), kRun);
+
+    // Nor does the new process get the run back.
+    QTRY_COMPARE(started.size(), 1);
     const QJsonObject reply = call(QStringLiteral("read_file"), {{"path", "main.cpp"}});
     QCOMPARE(rpcErrorOf(reply), -32010);
+}
+
+void TstPluginHost::sameProjectKeepsThePlugin()
+{
+    const PluginProcess *plugin = m_host->runningPlugin(kPlugin);
+    m_host->restartForProject(nullptr);
+    QCOMPARE(m_host->runningPlugin(kPlugin), plugin);
+    QVERIFY(plugin->isRunning());
+    const QJsonObject reply = call(QStringLiteral("read_file"), {{"path", "main.cpp"}});
+    QCOMPARE(rpcErrorOf(reply), -32010); // the run has ended nevertheless
+}
+
+void TstPluginHost::userStopWinsOverProjectChange_data()
+{
+    QTest::addColumn<bool>("stopFirst");
+    QTest::newRow("stopped before the change") << true;
+    QTest::newRow("stopped during the restart") << false;
+}
+
+void TstPluginHost::userStopWinsOverProjectChange()
+{
+    QFETCH(bool, stopFirst);
+    const QSignalSpy started(m_host.get(), &PluginHost::pluginStarted);
+    m_services.root = m_root + QStringLiteral("/../outside");
+    if (stopFirst)
+        m_host->stopPlugin(kPlugin);
+    m_host->restartForProject(nullptr);
+    if (!stopFirst)
+        m_host->stopPlugin(kPlugin);
+
+    QTRY_VERIFY(!m_host->runningPlugin(kPlugin));
+    QCoreApplication::processEvents(); // a new start would come now
+    QCOMPARE(started.size(), 0);
+    QVERIFY(!QSettings().value(QStringLiteral("plugins/%1/enabled").arg(kPlugin)).toBool());
 }
 
 void TstPluginHost::handlerMayEndRun()

@@ -190,6 +190,7 @@ void AssistantDock::fillTitleBar(DockTitleBar *titleBar)
     // (`activated` = user-initiated only; refreshPlugins() covers the
     // programmatic rebuilds, whose transient clear() must not wipe status.)
     connect(m_pluginBox, &QComboBox::activated, this, [this] {
+        m_selectedBefore.clear();
         if (m_pluginBox->currentData().toString() != m_statusPluginId)
             resetStatus();
         updateMemoryLink();
@@ -343,8 +344,7 @@ void AssistantDock::connectSignals()
     connect(m_sendButton, &QPushButton::clicked, this, &AssistantDock::sendPrompt);
     connect(m_stopButton, &QPushButton::clicked, this, &AssistantDock::cancelPrompt);
     connect(m_host, &PluginHost::pluginStarted, this, &AssistantDock::onPluginStarted);
-    connect(m_host, &PluginHost::pluginStopped, this,
-            [this](PluginProcess *) { refreshPlugins(); });
+    connect(m_host, &PluginHost::pluginStopped, this, &AssistantDock::onPluginStopped);
 }
 
 bool AssistantDock::eventFilter(QObject *watched, QEvent *event)
@@ -396,7 +396,26 @@ void AssistantDock::onPluginStarted(PluginProcess *plugin)
                         params.value(QStringLiteral("text")).toString());
             });
     refreshPlugins();
-    show();
+    const QString id = plugin->manifest().id;
+    if (id == m_selectedBefore) {
+        m_selectedBefore.clear();
+        m_pluginBox->setCurrentIndex(m_pluginBox->findData(id));
+        refreshPlugins();
+    }
+    if (!m_restarting.remove(id))
+        show();
+}
+
+void AssistantDock::onPluginStopped(PluginProcess *plugin)
+{
+    const QString id = plugin->manifest().id;
+    if (m_host->startsAgain(id)) {
+        m_restarting.insert(id);
+        // Later ones were only selected because this one is gone.
+        if (m_selectedBefore.isEmpty() && id == m_pluginBox->currentData().toString())
+            m_selectedBefore = id;
+    }
+    refreshPlugins();
 }
 
 void AssistantDock::refreshPlugins()
