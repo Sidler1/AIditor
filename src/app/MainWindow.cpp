@@ -500,6 +500,23 @@ QMenu *MainWindow::createEditMenu()
             editor->toggleLineComment();
     });
 
+    // Line commands, with the keys of VSCode.
+    const auto lineAction = [this](const QString &text, const char *key,
+                                   void (EditorWidget::*command)()) {
+        auto *action = new QAction(text, this);
+        action->setShortcut(QKeySequence(QString::fromLatin1(key)));
+        connect(action, &QAction::triggered, this, [this, command] {
+            if (auto *editor = currentEditor())
+                (editor->*command)();
+        });
+        m_lineActions.append(action);
+        return action;
+    };
+    lineAction(tr("Move line u&p"), "Alt+Up", &EditorWidget::moveLinesUp);
+    lineAction(tr("Move line do&wn"), "Alt+Down", &EditorWidget::moveLinesDown);
+    lineAction(tr("Duplicate &line"), "Shift+Alt+Down", &EditorWidget::duplicateLines);
+    lineAction(tr("&Delete line"), "Ctrl+Shift+K", &EditorWidget::deleteLines);
+
     auto *actionFind = new QAction(tr("&Find…"), this);
     actionFind->setShortcut(QKeySequence::Find);
     connect(actionFind, &QAction::triggered, this, [this] { showFindBar(false); });
@@ -556,6 +573,7 @@ QMenu *MainWindow::createEditMenu()
     editMenu->addActions({actionCut, actionCopy, actionPaste, actionSelectAll});
     editMenu->addSeparator();
     editMenu->addAction(m_actionToggleComment);
+    editMenu->addActions(m_lineActions);
     editMenu->addSeparator();
     editMenu->addActions({actionFind, actionReplace, actionFindNext, actionFindPrevious});
     editMenu->addAction(actionFindInFiles);
@@ -1655,6 +1673,8 @@ void MainWindow::updateCommentAction()
 {
     const EditorWidget *editor = currentEditor();
     m_actionToggleComment->setEnabled(editor && !editor->language()->lineComment.isEmpty());
+    for (QAction *action : std::as_const(m_lineActions))
+        action->setEnabled(editor);
 }
 
 void MainWindow::recordRecent(const QString &key, const QString &path)
