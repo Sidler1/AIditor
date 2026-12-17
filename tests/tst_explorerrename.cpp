@@ -6,6 +6,7 @@
 #include <QFileSystemModel>
 #include <QInputDialog>
 #include <QMenu>
+#include <QSortFilterProxyModel>
 #include <QSettings>
 #include <QTabWidget>
 #include <QTreeView>
@@ -57,10 +58,13 @@ void renameInExplorer(const MainWindow &window, const QString &path, const QStri
     auto *dock = window.findChild<FileTreeDock *>();
     QVERIFY(dock);
     auto *view = dock->findChild<QTreeView *>();
-    auto *model = qobject_cast<QFileSystemModel *>(view->model());
+    // The view shows the files through a filter that hides .git.
+    auto *filter = qobject_cast<QSortFilterProxyModel *>(view->model());
+    QVERIFY(filter);
+    auto *model = qobject_cast<QFileSystemModel *>(filter->sourceModel());
     QVERIFY(model);
-    QTRY_VERIFY(view->visualRect(model->index(path)).isValid());
-    const QModelIndex index = model->index(path);
+    QTRY_VERIFY(view->visualRect(filter->mapFromSource(model->index(path))).isValid());
+    const QModelIndex index = filter->mapFromSource(model->index(path));
 
     bool asked = false;
     QTimer::singleShot(0, dock, [&] {

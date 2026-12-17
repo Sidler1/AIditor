@@ -40,9 +40,8 @@ struct Answer {
 QStringList deleteInExplorer(FileTreeDock *dock, const QString &path, QList<Answer> answers)
 {
     auto *view = dock->findChild<QTreeView *>();
-    auto *model = qobject_cast<QFileSystemModel *>(view->model());
-    if (!model)
-        return {};
+    // The view shows the files through a filter that hides .git.
+    auto *model = view->model();
     // Wait until the model lists the item itself. model->index(path) would add
     // it at once, and a listing of the folder from before the item existed could
     // then remove that row while the menu is open.
@@ -50,7 +49,7 @@ QStringList deleteInExplorer(FileTreeDock *dock, const QString &path, QList<Answ
         const QModelIndex parent = view->rootIndex();
         for (int row = 0; row < model->rowCount(parent); ++row) {
             const QModelIndex child = model->index(row, 0, parent);
-            if (model->filePath(child) == path)
+            if (child.data(QFileSystemModel::FilePathRole).toString() == path)
                 return child;
         }
         return QModelIndex();
@@ -153,6 +152,18 @@ private slots:
         QVERIFY(!QFileInfo::exists(m_root + "/notes.txt"));
         QCOMPARE(readFile(m_data + "/Trash/files/notes.txt"), "keep me\n");
         QVERIFY(QFileInfo::exists(m_data + "/Trash/info/notes.txt.trashinfo"));
+    }
+
+    void hiddenFileGoesToTheTrash()
+    {
+        writeFile(m_root + "/.env", "secret\n");
+
+        const QStringList asked = deleteInExplorer(m_dock.get(), m_root + "/.env",
+                                                   {{QString(), "Move to Trash"}});
+
+        QCOMPARE(asked, QStringList{"Move \".env\" to the trash?"});
+        QVERIFY(!QFileInfo::exists(m_root + "/.env"));
+        QCOMPARE(readFile(m_data + "/Trash/files/.env"), "secret\n");
     }
 
     void folderGoesToTheTrash()

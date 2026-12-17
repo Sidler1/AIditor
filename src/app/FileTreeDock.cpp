@@ -13,12 +13,45 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSize>
+#include <QSortFilterProxyModel>
 #include <QTreeView>
 #include <QVBoxLayout>
+
+namespace {
+// Hides every entry named .git (the repository folder, or the .git file of a
+// worktree or submodule) at any depth. Rows keep the order of the source
+// model, which sorts itself, so the proxy never sorts.
+class HideGitFilter : public QSortFilterProxyModel
+{
+public:
+    HideGitFilter(GitFileSystemModel *source, QObject *parent)
+        : QSortFilterProxyModel(parent)
+        , m_source(source)
+    {
+        setSourceModel(source);
+    }
+
+protected:
+    bool filterAcceptsRow(int row, const QModelIndex &parent) const override
+    {
+        const QModelIndex index = m_source->index(row, 0, parent);
+        if (m_source->fileName(index) != QLatin1String(".git"))
+            return true;
+        // A folder opened inside .git keeps the path down to it.
+        const QString root = m_source->rootPath();
+        const QString path = m_source->filePath(index);
+        return root == path || root.startsWith(path + QLatin1Char('/'));
+    }
+
+private:
+    GitFileSystemModel *m_source;
+};
+} // namespace
 
 FileTreeDock::FileTreeDock(QWidget *parent)
     : QDockWidget(tr("Explorer"), parent)
     , m_model(new GitFileSystemModel(this))
+    , m_filter(new HideGitFilter(m_model, this))
     , m_git(new GitStatus(this))
     , m_view(new QTreeView(this))
 {
@@ -29,7 +62,10 @@ FileTreeDock::FileTreeDock(QWidget *parent)
     m_titleBar = new DockTitleBar(this, QString(), QStringLiteral("chevron-left"));
     setTitleBarWidget(m_titleBar);
 
-    m_view->setModel(m_model);
+    // Dotfiles and dot-folders are part of the project (.gitignore, .github,
+    // .env); only .git is left out, by m_filter.
+    m_model->setFilter(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::AllDirs | QDir::Hidden);
+    m_view->setModel(m_filter);
     m_view->setHeaderHidden(true);
     m_view->setIconSize(QSize(16, 16));
     // Middle elision + full-path tooltips keep names usable at any width.
@@ -53,7 +89,9 @@ FileTreeDock::FileTreeDock(QWidget *parent)
                 emit branchChanged(branch);
             });
 
-    const auto openIndex = [this](const QModelIndex &index) {
+    // The view hands out indexes of m_filter; everything else works on m_model.
+    const auto openIndex = [this](const QModelIndex &viewIndex) {
+        const QModelIndex index = m_filter->mapToSource(viewIndex);
         if (index.isValid() && !m_model->isDir(index))
             emit fileActivated(m_model->filePath(index));
     };
@@ -68,7 +106,9 @@ FileTreeDock::FileTreeDock(QWidget *parent)
 void FileTreeDock::setRootPath(const QString &path)
 {
     m_model->setRootPath(path);
-    m_view->setRootIndex(m_model->index(path));
+    // Whether a .git row is hidden depends on the root (see HideGitFilter).
+    m_filter->invalidate();
+    m_view->setRootIndex(m_filter->mapFromSource(m_model->index(path)));
     // The switcher tab keeps saying "Explorer"; the title row shows which
     // project is open (so the name never appears twice).
     m_titleBar->setText(QFileInfo(path).fileName());
@@ -84,7 +124,8 @@ void FileTreeDock::refreshGit()
 
 void FileTreeDock::revealPath(const QString &path)
 {
-    const QModelIndex index = m_model->index(path);
+    // Invalid for a path inside .git: it is not in the tree.
+    const QModelIndex index = m_filter->mapFromSource(m_model->index(path));
     if (!index.isValid())
         return;
     m_view->setCurrentIndex(index);
@@ -103,7 +144,7 @@ void FileTreeDock::showContextMenu(const QPoint &pos)
 {
     if (m_model->rootPath().isEmpty())
         return;
-    const QModelIndex index = m_view->indexAt(pos);
+    const QModelIndex index = m_filter->mapToSource(m_view->indexAt(pos));
     const QString dir = targetDir(index);
 
     QMenu menu(this);

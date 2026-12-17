@@ -6,6 +6,7 @@
 #include <QFileSystemModel>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QSortFilterProxyModel>
 #include <QStandardPaths>
 #include <QTreeView>
 
@@ -137,6 +138,7 @@ private slots:
         QVERIFY(write(repo + "/sub/Über uns.txt", "changed\n"));
         QVERIFY(git(repo, {"mv", "old.txt", "sub/new name.txt"}));
         QVERIFY(write(repo + "/sub/untracked file.txt", "four\n"));
+        QVERIFY(write(repo + "/sub/.env", "five\n"));
         QVERIFY(QFile::link(repo, dir.filePath("repolink")));
         QVERIFY(QFile::link(repo + "/sub", dir.filePath("sublink")));
 
@@ -147,6 +149,7 @@ private slots:
         QCOMPARE(colorOf(dock, folder + "new name.txt"), shown ? "#ffb86c" : "none");
         QCOMPARE(colorOf(dock, folder + "untracked file.txt"), shown ? "#50fa7b" : "none");
         QCOMPARE(colorOf(dock, folder + "same.txt"), "none");
+        QCOMPARE(colorOf(dock, folder + ".env"), shown ? "#50fa7b" : "none"); // hidden file
     }
 
     void branchIsReported()
@@ -369,9 +372,13 @@ private:
 
     static QString colorOf(const FileTreeDock &dock, const QString &path)
     {
-        const auto *model =
-            qobject_cast<QFileSystemModel *>(dock.findChild<QTreeView *>()->model());
-        const QModelIndex index = model->index(path);
+        // Read the color as the view does: through the filter that hides .git.
+        const auto *filter =
+            qobject_cast<QSortFilterProxyModel *>(dock.findChild<QTreeView *>()->model());
+        if (!filter)
+            return "no filter";
+        auto *model = qobject_cast<QFileSystemModel *>(filter->sourceModel());
+        const QModelIndex index = filter->mapFromSource(model->index(path));
         if (!index.isValid())
             return "no such file";
         const QVariant color = index.data(Qt::ForegroundRole);
