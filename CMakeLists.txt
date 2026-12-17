@@ -36,6 +36,8 @@ qt_add_library(aiditor_lib STATIC
     src/ai/TemplateStore.h
     src/app/AssistantDock.cpp
     src/app/AssistantDock.h
+    src/app/AssistantMessageWidget.cpp
+    src/app/AssistantMessageWidget.h
     src/app/CommandPalette.cpp
     src/app/CommandPalette.h
     src/app/DialogButtonLocalizer.cpp

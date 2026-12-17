@@ -289,8 +289,25 @@ lines takes longer than this:
 | Keystroke and painting with 2000 problems | 50 ms |
 
 It tests the editor alone. `bench_assistant` types while an answer of 64 KiB is streamed. Of all keys,
-95 % must be painted within 50 ms and the slowest within 100 ms. **This does not hold yet:** not all
-rules against stalls are [built](../design/ai-threat-model-budget-guardrails.md#8-what-is-built).
+95 % must be painted within 50 ms and the slowest within 100 ms.
+
+### Streamed answers
+
+`AssistantMessageWidget` shows an answer while it arrives:
+
+- Text is collected and shown at most every 50 ms. If rendering, layout and painting take longer than
+  20 ms, the pause grows to five times that. At the end of a turn, also after "Stop" or an error, the
+  rest is shown at once.
+- Each block of Markdown has its own label, and code in a fence its own widget. Only the last block is
+  rendered again. So a selection in a finished block stays while the answer goes on, but it cannot
+  reach over several blocks.
+- A new block starts after a blank line. The items of a list, indented text, and everything after a
+  line that starts with an HTML tag stay in one block, because Markdown may read them together.
+- A link whose target is defined elsewhere in the answer (`[1]: https://…`) is rendered again when the
+  target arrives.
+
+**Limit:** a single list or paragraph is one block, however long it is. With 8 KiB in one list, typing
+stays within the limits above; with 64 KiB it does not.
 
 ## Tests
 
@@ -302,6 +319,7 @@ rules against stalls are [built](../design/ai-threat-model-budget-guardrails.md#
 | `tst_aipackage` | Package, rights, and its way through both transports |
 | `tst_refactorflow` | From the selection to the accepted change, and editing and saving without an assistant |
 | `tst_aieval` | What the budget loses, see [offline eval](ai-eval.md) |
+| `tst_assistantstream` | How a streamed answer is shown |
 | `bench_editor`, `bench_assistant` | The limits above |
 
 How to run them: [testing](../testing.md).
