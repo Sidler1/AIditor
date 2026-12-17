@@ -28,6 +28,7 @@
 #include "ai/MemoryService.h"
 #include "app/MainWindow.h"
 #include "app/SettingsDialog.h"
+#include "editor/RecoveryStore.h"
 #include "plugins/HostServices.h"
 #include "plugins/PluginHost.h"
 #include "plugins/PluginProcess.h"
@@ -148,6 +149,9 @@ private slots:
     void sandboxHidesMemoryAndSettings();
     void pluginAroundTheSettingsDoesNotStart();
     void realSandboxHidesMemoryAndSettings();
+    void sandboxHidesRecoveryCopies_data();
+    void sandboxHidesRecoveryCopies();
+    void realSandboxHidesRecoveryCopies();
 
     void pageAsksBeforeAuto();
     void pageWarnsAboutCloudPlugins();
@@ -894,6 +898,81 @@ void TstMemoryModes::realSandboxHidesMemoryAndSettings()
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), "secret");
     }
+}
+
+// The recovery copies hold unsaved text of any file, also outside the project.
+// Their folder is the app data folder, which with these names does not lie in
+// the folder of the notes.
+void TstMemoryModes::sandboxHidesRecoveryCopies_data()
+{
+    QTest::addColumn<QString>("granted"); // below the environment folder
+    QTest::addColumn<QString>("hidden");
+
+    QTest::newRow("folder around it") << "." << "data/AIditorTest/tst_memorymodes/recovery";
+    QTest::newRow("the folder itself") << "data/AIditorTest/tst_memorymodes/recovery"
+                                       << "data/AIditorTest/tst_memorymodes/recovery";
+    QTest::newRow("a link to the folder around it")
+        << "link" << "link/data/AIditorTest/tst_memorymodes/recovery";
+}
+
+void TstMemoryModes::sandboxHidesRecoveryCopies()
+{
+    QFETCH(QString, granted);
+    QFETCH(QString, hidden);
+    QCOMPARE(RecoveryStore::defaultDir(),
+             m_environment.filePath("data/AIditorTest/tst_memorymodes/recovery"));
+    PluginSandbox::createAppFolders();
+    QVERIFY(QDir().mkpath(m_environment.filePath("data/AIditorTest/tst_memorymodes/recovery")));
+    QFile::remove(m_environment.filePath("link"));
+    QVERIFY(QFile::link(m_environment.path(), m_environment.filePath("link")));
+
+    const PluginManifest manifest = PluginManifest::fromFile(pluginFolder() + "/plugin.json");
+    const QString extra = QDir::cleanPath(m_environment.filePath(granted));
+    const QStringList args = PluginSandbox::wrap(manifest, m_root, {extra});
+    const qsizetype at = args.lastIndexOf(m_environment.filePath(hidden));
+    QVERIFY2(at > 0, qPrintable(hidden));
+    QCOMPARE(args.at(at - 1), "--tmpfs");
+    QVERIFY(args.indexOf(extra) > 0);
+    QVERIFY(at > args.indexOf(extra)); // after the grant: the last mount of a place wins
+    QVERIFY(PluginSandbox::containsAppFolders(m_environment.filePath("data/AIditorTest")));
+}
+
+void TstMemoryModes::realSandboxHidesRecoveryCopies()
+{
+    qputenv("PATH", m_realPath);
+    const auto restorePath =
+        qScopeGuard([this] { qputenv("PATH", QFile::encodeName(m_environment.filePath("bin"))); });
+    NEEDS_REAL_SANDBOX();
+
+    PluginSandbox::createAppFolders();
+    RecoveryStore store;
+    RecoveryStore::Origin origin;
+    origin.untitledName = "Untitled 1";
+    QVERIFY(store.write("buffer", "secret", origin));
+    store.waitForWrites();
+    const QStringList folders =
+        QDir(store.dir()).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    QCOMPARE(folders.size(), 1);
+    const QString folder = store.dir() + "/" + folders.first();
+    const QStringList copies = QDir(folder).entryList(QDir::Files);
+    QCOMPARE(copies.size(), 1);
+    const QString copy = folder + "/" + copies.first();
+    // In the same granted folder, but not hidden: proves that the plugin ran.
+    const QString visible = m_environment.filePath("visible.txt");
+    writeFile(visible, "visible");
+
+    PluginManifest manifest = PluginManifest::fromFile(pluginFolder() + "/plugin.json");
+    manifest.command = {"/bin/sh", "-c",
+                        QStringLiteral("cat '%1' '%2'; echo changed > '%1'").arg(copy, visible)};
+    QStringList args = PluginSandbox::wrap(manifest, m_root, {m_environment.path()});
+    QProcess plugin;
+    plugin.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+    plugin.start(args.takeFirst(), args);
+    QVERIFY(plugin.waitForFinished());
+    QCOMPARE(plugin.readAllStandardOutput(), "visible");
+    QFile file(copy);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QVERIFY(file.readAll().contains("\"secret\""));
 }
 
 // The page -------------------------------------------------------------------

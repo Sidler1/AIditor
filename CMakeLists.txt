@@ -86,6 +86,8 @@ qt_add_library(aiditor_lib STATIC
     src/editor/MarkdownHtml.h
     src/editor/OverlayScrollBar.cpp
     src/editor/OverlayScrollBar.h
+    src/editor/RecoveryStore.cpp
+    src/editor/RecoveryStore.h
     src/editor/SyntaxHighlighter.cpp
     src/editor/SyntaxHighlighter.h
     src/editor/TextPositions.cpp

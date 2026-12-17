@@ -21,7 +21,8 @@ public:
     static QStringList wrap(const PluginManifest &manifest, const QString &projectRoot,
                             const QStringList &extraPaths, const QString &proxySocket = {});
 
-    // The folders of the app with the memory, the modes and the confirmed rights.
+    // The folders of the app with the memory, the modes, the confirmed rights and
+    // the recovery copies of unsaved text.
     // wrap() hides them from every plugin, whatever is mounted around them. They
     // must exist for that, or a plugin could create them in a granted folder.
     static void createAppFolders();

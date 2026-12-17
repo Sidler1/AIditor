@@ -137,3 +137,22 @@ The left of the status bar shows the path of the current file, relative to the o
 in it, with its full path as tooltip. A status message, such as "… was changed on disk — reloaded",
 takes that place: while it shows, the path stays hidden, also when you switch tabs. When the message
 ends, the path of the current tab comes back. With no file open (the welcome page) there is no path.
+
+## Recovery copies
+
+`RecoveryStore` (`src/editor/RecoveryStore.h`) keeps copies of unsaved text, so that it can be offered
+again after a crash. The window does not use it yet.
+
+- The copies lie in `recovery` in the app data folder, `~/.local/share/AIditor/AIditor/recovery`.
+  Folders are made with mode 0700, copies are 0600. One JSON file per buffer holds the text, the
+  path of the file (empty for an untitled buffer), the time and size of the file on disk when it
+  was opened, and the name of an untitled buffer.
+- `write()` replaces the last copy of a buffer. A worker thread of its own writes it with
+  `QSaveFile`, in the order the copies were asked for. A text over 5 MB (UTF-8) is not written, and
+  an older copy of that buffer is removed. `remove()` drops a copy, `clear()` all of them.
+- Each window owns a folder of its own, with a lock file beside it (`QLockFile`). While the window
+  runs, no other window or process lists its copies. `list()` offers only folders whose lock is
+  stale, because the process that wrote them is gone; it takes them over, so a second window does
+  not offer them as well. Closing a window without `clear()` keeps its copies for the next start.
+- The plugin sandbox hides the folder like the memory and the settings, also if a folder around it
+  was granted.
