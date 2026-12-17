@@ -3,6 +3,7 @@
 #include "NetworkProxy.h"
 #include "PluginSandbox.h"
 
+#include <QDeadlineTimer>
 #include <QJsonDocument>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -11,13 +12,20 @@
 
 namespace {
 constexpr int kMaxOversizedLines = 3; // in a row
-}
+constexpr int kSliceMs = 5;           // of handling lines, then the event loop runs
+} // namespace
 
 PluginProcess::PluginProcess(const PluginManifest &manifest, QObject *parent)
     : QObject(parent)
     , m_manifest(manifest)
 {
-    connect(&m_process, &QProcess::readyReadStandardOutput, this, &PluginProcess::onReadyRead);
+    m_nextSlice.setSingleShot(true);
+    connect(&m_nextSlice, &QTimer::timeout, this,
+            [this] { handleLines(QDeadlineTimer(kSliceMs)); });
+    connect(&m_process, &QProcess::readyReadStandardOutput, this, [this] {
+        if (!m_nextSlice.isActive())
+            handleLines(QDeadlineTimer(kSliceMs));
+    });
     connect(&m_process, &QProcess::readyReadStandardError, this, [this] {
         const QList<QByteArray> lines = m_process.readAllStandardError().split('\n');
         for (const QByteArray &line : lines) {
@@ -140,25 +148,31 @@ void PluginProcess::writeMessage(QJsonObject message)
     m_process.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
 }
 
-void PluginProcess::onReadyRead()
+void PluginProcess::handleLines(QDeadlineTimer deadline)
 {
     // A handler may wait for the process and end up here again, so the state
     // stays in members. The buffer never gets longer than one allowed line.
-    while (m_oversizedLines < kMaxOversizedLines && m_process.bytesAvailable() > 0) {
-        m_buffer.append(m_process.read(m_maxLineLength - m_buffer.size()));
+    while (m_oversizedLines < kMaxOversizedLines) {
         qsizetype newline;
         while ((newline = m_buffer.indexOf('\n')) >= 0) {
             const QByteArray line = m_buffer.left(newline).trimmed();
             m_buffer.remove(0, newline + 1);
-            if (std::exchange(m_discarding, false) || line.isEmpty())
-                continue;
-            m_oversizedLines = 0;
-            handleLine(line);
+            if (!std::exchange(m_discarding, false) && !line.isEmpty()) {
+                m_oversizedLines = 0;
+                handleLine(line);
+            }
+            if (deadline.hasExpired()) {
+                m_nextSlice.start(0);
+                return;
+            }
         }
         if (m_discarding)
             m_buffer.clear();
         else if (m_buffer.size() >= m_maxLineLength)
             dropOversizedLine();
+        if (m_process.bytesAvailable() == 0)
+            return;
+        m_buffer.append(m_process.read(m_maxLineLength - m_buffer.size()));
     }
 }
 
@@ -220,6 +234,7 @@ void PluginProcess::notifyStopped()
     if (m_stopNotified)
         return;
     m_stopNotified = true;
+    handleLines(QDeadlineTimer::Forever); // the rest, which may answer a request
     failPendingRequests(tr("plugin stopped"));
     emit stopped();
 }
