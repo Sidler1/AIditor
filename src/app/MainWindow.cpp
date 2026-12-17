@@ -282,6 +282,7 @@ void MainWindow::createLeftDocks()
     m_fileTree->setMinimumWidth(200);
     m_fileTree->hide();
     connect(m_fileTree, &FileTreeDock::fileActivated, this, &MainWindow::openFile);
+    connect(m_fileTree, &FileTreeDock::renamed, this, &MainWindow::followRename);
 
     m_findInFiles = new FindInFilesDock(this);
     addDockWidget(Qt::LeftDockWidgetArea, m_findInFiles);
@@ -1309,6 +1310,56 @@ void MainWindow::openFolderPath(const QString &path)
     recordRecent(QStringLiteral("recent/folders"), path);
     m_sessionTracking = true; // opening a folder makes this the workspace
     saveSession();
+}
+
+void MainWindow::followRename(const QString &oldPath, const QString &newPath)
+{
+    const QString from = QDir::cleanPath(QFileInfo(oldPath).absoluteFilePath());
+    const QString to = QDir::cleanPath(QFileInfo(newPath).absoluteFilePath());
+    // The path after the rename, or an empty one for a path outside oldPath.
+    const auto moved = [&from, &to](const QString &path) {
+        if (path == from)
+            return to;
+        if (path.startsWith(from + QLatin1Char('/')))
+            return to + path.sliced(from.size());
+        return QString();
+    };
+
+    bool changed = false;
+    for (EditorWidget *editor : allEditors()) {
+        const QString path = moved(editor->filePath());
+        if (path.isEmpty())
+            continue;
+        // Emits filePathChanged: tab text and icon, window title, status bar
+        // and the language server document follow it.
+        editor->setPathAfterRename(path);
+        changed = true;
+    }
+
+    for (QString &path : m_closedTabs) {
+        if (const QString renamed = moved(path); !renamed.isEmpty())
+            path = renamed;
+    }
+    QSettings settings;
+    const QString recentKey = QStringLiteral("recent/files");
+    QStringList recent = settings.value(recentKey).toStringList();
+    bool recentChanged = false;
+    for (QString &path : recent) {
+        if (const QString renamed = moved(path); !renamed.isEmpty()) {
+            path = renamed;
+            recentChanged = true;
+        }
+    }
+    if (recentChanged) {
+        recent.removeDuplicates();
+        settings.setValue(recentKey, recent);
+        scheduleRebuildRecentMenus();
+    }
+
+    if (changed) {
+        refreshTabTitles(); // the new name may clash with another tab, or no longer
+        saveSession();
+    }
 }
 
 void MainWindow::setProjectRoot(const QString &root)

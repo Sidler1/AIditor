@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <memory>
 
+#include "app/FileTreeDock.h"
 #include "app/MainWindow.h"
 #include "editor/EditorWidget.h"
 #include "editor/LanguageFeatures.h"
@@ -43,6 +44,7 @@ private slots:
     void withoutServerNothingChanges();
     void onlyFilesOfTheProjectHaveAServer();
     void renamedAndClosedFiles();
+    void explorerRenameMovesTheDocument();
     void languagesShareAServer();
     void failedServerLeavesAPlainEditor();
     void newSettingsStartServersAgain();
@@ -442,6 +444,34 @@ void TstLanguageFeatures::renamedAndClosedFiles()
     QCOMPARE(uris(didClose), QStringList{QStringLiteral("a.cpp")});
     action(QStringLiteral("Close tab"))->trigger();
     QTRY_COMPARE(uris(didClose), QStringList({QStringLiteral("a.cpp"), QStringLiteral("b.cpp")}));
+}
+
+// The Explorer renamed the file: the server closes the old name and opens the
+// new one with the text of the editor, unsaved edits included.
+void TstLanguageFeatures::explorerRenameMovesTheDocument()
+{
+    EditorWidget *editor = open(QStringLiteral("a.cpp"), QStringLiteral("foo"));
+    editor->moveCursor(QTextCursor::End);
+    QTest::keyClicks(editor, QStringLiteral(" bar"));
+    const QString oldPath = m_root + QStringLiteral("/a.cpp");
+    const QString newPath = m_root + QStringLiteral("/b.cpp");
+    QVERIFY(QFile::rename(oldPath, newPath));
+    emit m_window->findChild<FileTreeDock *>()->renamed(oldPath, newPath);
+
+    QCOMPARE(editor->filePath(), newPath);
+    QTRY_COMPARE(received(QStringLiteral("textDocument/didOpen")).size(), 2);
+    const QJsonObject opened =
+        received(QStringLiteral("textDocument/didOpen")).constLast()[QStringLiteral("textDocument")]
+            .toObject();
+    QCOMPARE(QUrl(opened[QStringLiteral("uri")].toString()).toLocalFile(), newPath);
+    QCOMPARE(opened[QStringLiteral("text")].toString(), QStringLiteral("foo bar"));
+    const QList<QJsonObject> closed = received(QStringLiteral("textDocument/didClose"));
+    QCOMPARE(closed.size(), 1);
+    QCOMPARE(QUrl(closed.constFirst()[QStringLiteral("textDocument")][QStringLiteral("uri")]
+                      .toString())
+                 .toLocalFile(),
+             oldPath);
+    QVERIFY(m_features->isAvailable(editor));
 }
 
 void TstLanguageFeatures::languagesShareAServer()
