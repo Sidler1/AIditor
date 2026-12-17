@@ -20,7 +20,7 @@ class QTemporaryDir;
 // on stdin/stdout. stderr is passed through to the application log.
 class PluginProcess : public QObject {
     Q_OBJECT
-    friend class TstPluginProcess; // lowers the line limit and watches the buffer
+    friend class TstPluginProcess; // lowers the limits and watches the buffer
 
 public:
     // Longest line from a plugin, with its newline. Longer ones are dropped.
@@ -36,9 +36,14 @@ public:
     {
         return m_manifest;
     }
+    // False from stop() on, although the process may take a moment to end.
     bool isRunning() const
     {
-        return m_process.state() == QProcess::Running;
+        return m_process.state() == QProcess::Running && !m_stopping;
+    }
+    bool isStopping() const
+    {
+        return m_stopping;
     }
 
     // Runs the command in the sandbox, which shows the project root set before. A
@@ -54,7 +59,11 @@ public:
         return m_projectRoot;
     }
 
+    // Does nothing until the process has ended, also while it is stopping. To
+    // start it again, wait for stopped().
     void start();
+    // Asks the process to end and returns at once; stopped() follows. If it does
+    // not end in time, it is killed. Only the destructor waits for it.
     void stop();
 
     qint64 sendRequest(const QString &method, const QJsonObject &params,
@@ -84,6 +93,8 @@ private:
     std::unique_ptr<QTemporaryDir> m_proxyFolder; // has only the socket
     std::unique_ptr<NetworkProxy> m_proxy;
     QProcess m_process;
+    QTimer m_killTimer; // active while the process may still end by itself
+    bool m_stopping = false;
     QTimer m_nextSlice; // active while lines wait for the event loop
     QByteArray m_buffer;
     qsizetype m_maxLineLength = kMaxLineLength;

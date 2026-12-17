@@ -38,6 +38,16 @@ Notifications from the host to the plugin:
 The sandbox keeps the folder it was started with, so the plugin needs a restart
 to reach the files of a new project itself.
 
+### Stopping a plugin
+
+AIditor sends SIGTERM and does not wait, so the window stays usable. A plugin that still runs after
+2 seconds is killed.
+
+- Its runs end at once, and it gets no new ones. Open requests to it fail when the process has ended.
+- If the user starts the plugin again before that, the new process starts after the old one has
+  ended. The same happens when an installed plugin is replaced.
+- Only closing AIditor waits: all plugins get SIGTERM together and share the 2 seconds.
+
 ### Assistant plugins
 
 A plugin with the capability `assistant` appears in the assistant panel. The core
@@ -246,9 +256,9 @@ cmake --build build && ctest --test-dir build
 | `tst_pluginsandbox` | The way of a plugin to the network: arguments for `bwrap`, relay and proxy. That a refused path keeps a plugin from starting |
 | `tst_networkproxy` | Which hosts the proxy lets through |
 | `tst_pathconfinement` | Links, `..`, absolute paths and other ways out of the project |
-| `tst_pluginhost` | Tools, errors, limits, runs and the dialog for rights |
+| `tst_pluginhost` | Tools, errors, limits, runs, stopping and starting again, and the dialog for rights |
 | `tst_editapproval`, `tst_diffpreview` | Approval of suggested changes |
-| `tst_pluginprocess` | The JSON-RPC connection, the limit for a line, and many lines at once |
+| `tst_pluginprocess` | The JSON-RPC connection, the limit for a line, many lines at once, and stopping a plugin that ignores SIGTERM |
 | `tst_aipackage` | `assistant.run` from the panel to two transports and back |
 | `tst_memorymodes` | Memory tools in each mode, and what the sandbox hides |
 

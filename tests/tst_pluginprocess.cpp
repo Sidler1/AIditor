@@ -4,10 +4,14 @@
 
 #include <QElapsedTimer>
 #include <QRegularExpression>
+#include <QTemporaryDir>
 #include <QTimer>
 
 #include <algorithm>
+#include <memory>
 #include <numeric>
+
+#include <signal.h>
 
 #include "plugins/PluginProcess.h"
 
@@ -15,6 +19,7 @@ namespace {
 
 constexpr int kLineLimit = 64 * 1024;
 constexpr int kNumbers = 50; // fit into PIPE_BUF, so they arrive together
+constexpr int kKillAfterMs = 200;
 
 struct Reply {
     QString request;
@@ -46,6 +51,16 @@ bool startAndWait(PluginProcess &plugin)
     QSignalSpy started(&plugin, &PluginProcess::started);
     plugin.start();
     return !started.isEmpty() || started.wait();
+}
+
+// Sends a request and waits until the plugin has done it.
+bool ask(PluginProcess &plugin, const QString &method, const QJsonObject &params = {})
+{
+    const auto done = std::make_shared<bool>(false);
+    plugin.sendRequest(method, params, [done](const QJsonValue &, const QJsonObject &error) {
+        *done = error.isEmpty();
+    });
+    return QTest::qWaitFor([&done] { return *done; });
 }
 
 void sendLongLines(PluginProcess &plugin, int bytes, int count)
@@ -111,6 +126,11 @@ private slots:
     void eventLoopRunsBetweenManyLines();
     void waitingLinesAreHandledBeforeStopped_data();
     void waitingLinesAreHandledBeforeStopped();
+    void stopDoesNotBlockAndKillsLater();
+    void stopWithoutProcessDoesNothing();
+    void startIsRefusedWhileStopping();
+    void destructorLetsThePluginCleanUp();
+    void destructorKillsAPluginThatIgnoresStop();
 };
 
 void TstPluginProcess::responsesMatchRequestsById()
@@ -553,6 +573,109 @@ void TstPluginProcess::waitingLinesAreHandledBeforeStopped()
     QCOMPARE(receivedAtStop, allNumbers());
     QCoreApplication::processEvents();
     QCOMPARE(received, allNumbers()); // none comes twice or late
+}
+
+void TstPluginProcess::stopDoesNotBlockAndKillsLater()
+{
+    QList<Reply> log;
+    PluginProcess plugin(echoManifest());
+    QCOMPARE(plugin.m_killTimer.interval(), 2000);
+    plugin.m_killTimer.setInterval(kKillAfterMs);
+    QSignalSpy stopped(&plugin, &PluginProcess::stopped);
+    QVERIFY(startAndWait(plugin));
+    QVERIFY(ask(plugin, QStringLiteral("ignoreTerm")));
+    plugin.sendRequest(QStringLiteral("defer"), {}, logTo(log, QStringLiteral("open")));
+
+    QElapsedTimer time;
+    time.start();
+    plugin.stop();
+    plugin.stop(); // does not count twice
+    const qint64 blocked = time.elapsed();
+
+    QVERIFY2(blocked < 100, qPrintable(QStringLiteral("blocked for %1 ms").arg(blocked)));
+    QCOMPARE(stopped.size(), 0);
+    QVERIFY(!plugin.isRunning());
+    QVERIFY(plugin.isStopping());
+    bool ticked = false;
+    QTimer::singleShot(0, this, [&] { ticked = stopped.isEmpty(); });
+
+    QTRY_COMPARE(stopped.size(), 1);
+    QVERIFY(ticked); // the event loop ran while the process was still there
+    QVERIFY(time.elapsed() >= kKillAfterMs);
+    QCOMPARE(plugin.m_process.exitStatus(), QProcess::CrashExit); // killed
+    QVERIFY(!plugin.isStopping());
+    QCOMPARE(log.size(), 1);
+    QCOMPARE(log.at(0).error.value(QStringLiteral("code")).toInt(), -32099);
+    QCoreApplication::processEvents();
+    QCOMPARE(stopped.size(), 1);
+}
+
+void TstPluginProcess::stopWithoutProcessDoesNothing()
+{
+    PluginProcess plugin(echoManifest());
+    QSignalSpy stopped(&plugin, &PluginProcess::stopped);
+    plugin.stop();
+    QVERIFY(!plugin.isStopping());
+
+    QVERIFY(startAndWait(plugin)); // the early stop() has not left anything behind
+    QVERIFY(plugin.isRunning());
+    plugin.stop();
+    QTRY_COMPARE(stopped.size(), 1);
+    plugin.stop();
+    QVERIFY(!plugin.isStopping());
+    QCoreApplication::processEvents();
+    QCOMPARE(stopped.size(), 1);
+}
+
+void TstPluginProcess::startIsRefusedWhileStopping()
+{
+    PluginProcess plugin(echoManifest());
+    plugin.m_killTimer.setInterval(kKillAfterMs);
+    QSignalSpy started(&plugin, &PluginProcess::started);
+    QSignalSpy stopped(&plugin, &PluginProcess::stopped);
+    QVERIFY(startAndWait(plugin));
+    QVERIFY(ask(plugin, QStringLiteral("ignoreTerm")));
+
+    plugin.stop();
+    plugin.start();
+    QTRY_COMPARE(stopped.size(), 1);
+    QCOMPARE(started.size(), 1);
+    QVERIFY(!plugin.isRunning());
+
+    // Afterwards it starts as usual, and the old timer does not hit the new process.
+    QVERIFY(startAndWait(plugin));
+    QVERIFY(!plugin.m_killTimer.isActive());
+    QVERIFY(ask(plugin, QStringLiteral("echo")));
+}
+
+void TstPluginProcess::destructorLetsThePluginCleanUp()
+{
+    const QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("cleaned-up"));
+    {
+        PluginProcess plugin(echoManifest());
+        QVERIFY(startAndWait(plugin));
+        QVERIFY(ask(plugin, QStringLiteral("cleanUpOnTerm"), {{QStringLiteral("path"), path}}));
+    }
+    QVERIFY(QFile::exists(path));
+}
+
+void TstPluginProcess::destructorKillsAPluginThatIgnoresStop()
+{
+    QList<Reply> log;
+    pid_t pid = 0;
+    {
+        PluginProcess plugin(echoManifest());
+        plugin.m_killTimer.setInterval(kKillAfterMs);
+        QVERIFY(startAndWait(plugin));
+        QVERIFY(ask(plugin, QStringLiteral("ignoreTerm")));
+        pid = static_cast<pid_t>(plugin.m_process.processId());
+        plugin.sendRequest(QStringLiteral("defer"), {}, logTo(log, QStringLiteral("open")));
+    }
+    QCOMPARE(::kill(pid, 0), -1); // gone, and not left as a zombie
+    QCOMPARE(log.size(), 1);
+    QCOMPARE(log.at(0).error.value(QStringLiteral("code")).toInt(), -32099);
 }
 
 QTEST_GUILESS_MAIN(TstPluginProcess)

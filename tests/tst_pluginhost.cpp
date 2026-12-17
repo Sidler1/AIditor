@@ -130,6 +130,11 @@ private slots:
     void projectChangeEndsRun();
     void handlerMayEndRun();
 
+    void stopEndsRunsAtOnce();
+    void startWhileStoppingStartsAgain();
+    void lastStopWins();
+    void deletedHostFailsOpenRuns();
+
     void firstStartNeedsConfirmation();
     void changedRightsAskAgain_data();
     void changedRightsAskAgain();
@@ -950,6 +955,61 @@ void TstPluginHost::handlerMayEndRun()
     const QJsonObject reply =
         call(QStringLiteral("memory_add"), {{"text", "A note"}, {"scope", "user"}, {"reason", ""}});
     QCOMPARE(rpcErrorOf(reply), -32010);
+}
+
+void TstPluginHost::stopEndsRunsAtOnce()
+{
+    QSignalSpy ended(m_host.get(), &PluginHost::runEnded);
+    m_host->stopPlugin(kPlugin);
+    QCOMPARE(ended.size(), 1);
+    QCOMPARE(ended.at(0).at(0).toString(), kRun);
+    QVERIFY(m_host->runningPlugin(kPlugin)); // the process is still ending
+
+    QTRY_VERIFY(!m_host->runningPlugin(kPlugin));
+    QCOMPARE(ended.size(), 1);
+}
+
+void TstPluginHost::startWhileStoppingStartsAgain()
+{
+    QStringList events;
+    connect(m_host.get(), &PluginHost::pluginStopped, this, [&events] { events << "stopped"; });
+    connect(m_host.get(), &PluginHost::pluginStarted, this, [&events] { events << "started"; });
+
+    m_host->stopPlugin(kPlugin);
+    QVERIFY(m_host->startPlugin(kPlugin, nullptr));
+    QCOMPARE(events, QStringList{}); // never two processes of one plugin
+
+    QTRY_COMPARE(events, QStringList({"stopped", "started"}));
+    QTRY_VERIFY(m_host->runningPlugin(kPlugin)->isRunning());
+    QVERIFY(QSettings().value(QStringLiteral("plugins/%1/enabled").arg(kPlugin)).toBool());
+}
+
+void TstPluginHost::lastStopWins()
+{
+    m_host->stopPlugin(kPlugin);
+    QVERIFY(m_host->startPlugin(kPlugin, nullptr));
+    m_host->stopPlugin(kPlugin);
+
+    QTRY_VERIFY(!m_host->runningPlugin(kPlugin));
+    QCoreApplication::processEvents(); // a new start would come now
+    QVERIFY(!m_host->runningPlugin(kPlugin));
+    QVERIFY(!QSettings().value(QStringLiteral("plugins/%1/enabled").arg(kPlugin)).toBool());
+}
+
+void TstPluginHost::deletedHostFailsOpenRuns()
+{
+    writeRightsPlugin({{"permissions", QJsonArray{"assistant.context"}},
+                       {"assistant", QJsonObject{{"protocol", 1}}}});
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    QList<int> errors;
+    RunPackage package;
+    package.run = QStringLiteral("r-open");
+    QVERIFY(m_host->startRun(kRightsPlugin, package,
+                             [&errors](const QJsonValue &, const QJsonObject &error) {
+                                 errors << error[QStringLiteral("code")].toInt();
+                             }));
+    m_host.reset(); // the fixture never answers
+    QCOMPARE(errors, QList<int>{-32099});
 }
 
 void TstPluginHost::firstStartNeedsConfirmation()
