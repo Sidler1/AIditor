@@ -18,6 +18,7 @@ private slots:
     void refusesLink_data();
     void refusesLink();
     void refusesLinkedManifest();
+    void refusesSpecialFile_data();
     void refusesSpecialFile();
     void refusesOverlap_data();
     void refusesOverlap();
@@ -164,6 +165,12 @@ void TstPluginInstaller::refusesLink_data()
     QTest::newRow("absolute-to-folder") << QStringLiteral("@/outside")
                                         << QStringLiteral("lib/deep/outside");
     QTest::newRow("broken") << QStringLiteral("missing.txt") << QStringLiteral("broken");
+    // Hidden entries are not copied, but they are still checked.
+    QTest::newRow("hidden-to-file") << QStringLiteral("@/outside/secret.txt")
+                                    << QStringLiteral(".hidden-link");
+    QTest::newRow("hidden-to-folder") << QStringLiteral("deep") << QStringLiteral("lib/.hidden-link");
+    QTest::newRow("inside-hidden-folder") << QStringLiteral("@/outside")
+                                          << QStringLiteral(".git/hooks-link");
 }
 
 void TstPluginInstaller::refusesLink()
@@ -175,6 +182,7 @@ void TstPluginInstaller::refusesLink()
 
     const QString source = base(QStringLiteral("v2"));
     writePlugin(source, QStringLiteral("2.0"));
+    QVERIFY(QDir().mkpath(QFileInfo(source + QLatin1Char('/') + entry).path()));
     makeLink(target.replace(QLatin1Char('@'), m_base), source + QLatin1Char('/') + entry);
 
     const PluginInstaller::Result result = PluginInstaller::install(source, m_root);
@@ -200,19 +208,30 @@ void TstPluginInstaller::refusesLinkedManifest()
     QVERIFY(rootEntries().isEmpty());
 }
 
+void TstPluginInstaller::refusesSpecialFile_data()
+{
+    QTest::addColumn<QString>("entry"); // a FIFO, relative to the source
+    QTest::newRow("visible") << QStringLiteral("lib/pipe");
+    QTest::newRow("hidden") << QStringLiteral("lib/.pipe");
+    QTest::newRow("inside-hidden-folder") << QStringLiteral(".cache/pipe");
+}
+
 void TstPluginInstaller::refusesSpecialFile()
 {
+    QFETCH(QString, entry);
     installVersionOne();
     const QMap<QString, QByteArray> before = tree(installed());
 
     const QString source = base(QStringLiteral("v2"));
     writePlugin(source, QStringLiteral("2.0"));
-    QCOMPARE(::mkfifo(QFile::encodeName(source + QStringLiteral("/lib/pipe")).constData(), 0600),
-             0);
+    const QString fifo = source + QLatin1Char('/') + entry;
+    QVERIFY(QDir().mkpath(QFileInfo(fifo).path()));
+    QCOMPARE(::mkfifo(QFile::encodeName(fifo).constData(), 0600), 0);
 
     const PluginInstaller::Result result = PluginInstaller::install(source, m_root);
     QVERIFY(!result.ok);
-    QVERIFY2(result.error.contains(QStringLiteral("\"lib/pipe\" is not a regular file or folder")),
+    QVERIFY2(result.error.contains(QLatin1Char('"') + entry
+                                   + QStringLiteral("\" is not a regular file or folder")),
              qPrintable(result.error));
     QCOMPARE(tree(installed()), before);
     QCOMPARE(rootEntries(), QStringList{QStringLiteral("demo")});

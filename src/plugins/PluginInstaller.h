@@ -9,8 +9,8 @@
 //
 // The source may hold only regular files and folders. A symbolic link (also
 // to a folder or broken) or a special file (FIFO, socket, device) refuses
-// the whole install, and the error names the entry. Hidden entries are not
-// copied, as before.
+// the whole install, and the error names the entry. Hidden entries (and all
+// below a hidden folder) are not copied, as before, but checked the same way.
 //
 // The copy goes into a hidden temporary folder next to the target. Only when
 // every entry was copied and the copied plugin.json is valid and has the same

@@ -58,7 +58,7 @@ class Copier {
 public:
     QString error;
 
-    // Takes ownership of sourceFd.
+    // Takes ownership of sourceFd. With targetFd -1 the entries are only checked.
     bool copyFolder(int sourceFd, int targetFd, const QString &relative)
     {
         DIR *dir = ::fdopendir(sourceFd);
@@ -70,12 +70,14 @@ public:
         errno = 0;
         while (const dirent *entry = ::readdir(dir)) {
             const char *name = entry->d_name;
-            if (name[0] == '.') // ".", ".." and hidden entries are not copied
+            if (std::strcmp(name, ".") == 0 || std::strcmp(name, "..") == 0)
                 continue;
             const QString path = relative.isEmpty()
                 ? QFile::decodeName(name)
                 : relative + QLatin1Char('/') + QFile::decodeName(name);
-            if (!copyEntry(::dirfd(dir), name, targetFd, path)) {
+            // Hidden entries are not copied, but checked like all others.
+            const int target = name[0] == '.' ? -1 : targetFd;
+            if (!copyEntry(::dirfd(dir), name, target, path)) {
                 ok = false;
                 break;
             }
@@ -109,9 +111,10 @@ private:
                              "files and folders."),
                           path);
         if (S_ISDIR(info.st_mode))
-            return copySubfolder(sourceDir, name, targetDir, path);
+            return targetDir < 0 ? checkSubfolder(sourceDir, name, path)
+                                 : copySubfolder(sourceDir, name, targetDir, path);
         if (S_ISREG(info.st_mode))
-            return copyFile(sourceDir, name, targetDir, path);
+            return targetDir < 0 || copyFile(sourceDir, name, targetDir, path);
         return refuse(tr("\"%1\" is not a regular file or folder. A plugin may contain only "
                          "regular files and folders."),
                       path);
@@ -123,6 +126,14 @@ private:
         if (errno == ELOOP || errno == ENOTDIR)
             return refuse(tr("\"%1\" changed while it was copied."), path);
         return fail(tr("Could not read \"%1\": %2"), path);
+    }
+
+    bool checkSubfolder(int sourceDir, const char *name, const QString &path)
+    {
+        const int source = ::openat(sourceDir, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        if (source < 0)
+            return refuseOpenError(path);
+        return copyFolder(source, -1, path);
     }
 
     bool copySubfolder(int sourceDir, const char *name, int targetDir, const QString &path)
