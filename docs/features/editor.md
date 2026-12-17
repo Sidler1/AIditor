@@ -164,15 +164,29 @@ tooltip; the arrows are styled in `dark.qss` (`QTabBar#editorTabBar`).
 
 ## Session and closed tabs
 
-The last session and **Reopen closed tab** bring each file back where you left it: the cursor line and
-column, the first visible line and the editor group. A split comes back with its two groups and the
-files of the right group open there; the current file stays current. A file that got shorter meanwhile
-opens at its last line, and a column past the end of the line goes to the line end. Sessions saved by
-older versions open as before: one group, the top of each file.
+The session keeps the open files (untitled tabs are left out) and, for each one, its place: the cursor
+line and column, the first visible line and the editor group (left or right).
 
-The window saves the session when tabs open, close or move to a group and when it closes, not on each
-cursor move. In code: `EditorPlace`, `EditorWidget::place()` and `applyPlace()`; the settings key
-`session/places` runs parallel to `session/openFiles`.
+The last session brings each file back to its place once its text is loaded. A split comes back with
+its two groups and the files of the right group open there. Each group selects the tab it had
+selected, and the current file stays current. Files that no longer exist are skipped, here and by
+**Reopen closed tab**. A session saved before places existed, or one whose
+places do not match its files, opens as before: one group, each file at the top.
+
+**Reopen closed tab** remembers the place of the last 20 closed files while the window is open. The
+file opens in its group again: a right group that closed with its last tab is made again if the left
+group has tabs, else the file opens in the left group. A file that is open again already is only
+selected, where it is.
+
+A file that got shorter meanwhile is clamped: a line past the end goes to the last line (the empty one
+after a final line break), a column past the end of its line goes to the line end, and a first visible
+line past the end goes to the last line, as far as the view can scroll.
+
+Once the last session was restored or a folder opened (a start with files on the command line keeps
+the saved session as it is), the window writes the session when a tab opens or closes, when a tab
+moves to the right group, and when the window closes, not on each cursor move. In code: `EditorPlace`, `EditorWidget::place()` and
+`applyPlace()`, `MainWindow::saveSession()` and `restoreSession()`; the settings key `session/places`
+runs parallel to `session/openFiles`. Tests: `tests/tst_sessionplaces.cpp`.
 
 ## Path in the status bar
 
