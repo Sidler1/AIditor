@@ -118,6 +118,9 @@ EditorWidget::EditorWidget(QWidget *parent)
     m_externalChangeTimer->setInterval(150);
     connect(m_watcher, &QFileSystemWatcher::fileChanged, this,
             [this] { m_externalChangeTimer->start(); });
+    // A folder is watched only while the file is missing.
+    connect(m_watcher, &QFileSystemWatcher::directoryChanged, this,
+            [this] { m_externalChangeTimer->start(); });
     connect(m_externalChangeTimer, &QTimer::timeout, this, &EditorWidget::handleExternalChange);
 
     m_highlighter->setLanguage(m_language);
@@ -554,34 +557,76 @@ QString EditorWidget::displayName() const
 
 void EditorWidget::watchCurrentFile()
 {
-    if (!m_watcher->files().isEmpty())
-        m_watcher->removePaths(m_watcher->files());
-    if (!m_filePath.isEmpty() && QFile::exists(m_filePath))
+    const QStringList watched = m_watcher->files() + m_watcher->directories();
+    if (!watched.isEmpty())
+        m_watcher->removePaths(watched);
+    if (m_filePath.isEmpty())
+        return;
+    if (QFile::exists(m_filePath)) {
         m_watcher->addPath(m_filePath);
+        return;
+    }
+    if (!m_missingOnDisk)
+        return;
+    // Watch the nearest folder that exists, to notice the file coming back;
+    // each change there moves the watch down as folders come back.
+    QString folder = QFileInfo(m_filePath).absolutePath();
+    while (!QFileInfo(folder).isDir()) {
+        const QString parent = QFileInfo(folder).absolutePath();
+        if (parent == folder)
+            return;
+        folder = parent;
+    }
+    m_watcher->addPath(folder);
+}
+
+void EditorWidget::clearMissingOnDisk()
+{
+    m_missingOnDisk = false;
+    m_editedBeforeMissing = false;
+    m_textWhenMissing.clear();
 }
 
 void EditorWidget::handleExternalChange()
 {
     if (!QFile::exists(m_filePath)) {
-        // Keep the buffer; mark it modified so closing prompts to save —
-        // but not for a read-only buffer (e.g. a decode-error file), where
-        // every save path is blocked and the prompt could never succeed.
-        if (!isReadOnly())
-            document()->setModified(true);
-        emit fileRemovedFromDisk();
+        if (!m_missingOnDisk) {
+            m_missingOnDisk = true;
+            m_editedBeforeMissing = document()->isModified();
+            if (!m_editedBeforeMissing)
+                m_textWhenMissing = exactText();
+            // Keep the buffer; mark it modified so closing prompts to save —
+            // but not for a read-only buffer (e.g. a decode-error file), where
+            // every save path is blocked and the prompt could never succeed.
+            if (!isReadOnly())
+                document()->setModified(true);
+            emit fileRemovedFromDisk();
+        }
+        watchCurrentFile(); // the nearest folder that exists
         return;
     }
+    // The flag set on deletion says nothing about edits: compare the text.
+    const bool edited = m_missingOnDisk
+                            ? m_editedBeforeMissing || exactText() != m_textWhenMissing
+                            : document()->isModified();
+    const bool wasMissing = m_missingOnDisk;
+    clearMissingOnDisk();
     watchCurrentFile(); // atomic replace = new inode, re-arm the watch
 
     QFile file(m_filePath);
     if (!file.open(QIODevice::ReadOnly))
         return;
     const QByteArray onDisk = file.readAll();
-    if (onDisk == m_diskContent)
-        return; // our own save or a spurious event
+    if (onDisk == m_diskContent) {
+        // Our own save, a spurious event, or the file back as it was.
+        if (wasMissing && !edited)
+            document()->setModified(false);
+        return;
+    }
 
-    if (document()->isModified()) {
-        emit externalChangeConflict();
+    if (edited) {
+        if (onDisk != m_askedDiskContent) // else the Save question asked already
+            emit externalChangeConflict();
     } else {
         reloadFromDisk();
         emit reloadedFromDisk();
@@ -598,6 +643,8 @@ void EditorWidget::reloadFromDisk()
     const int scrollValue = verticalScrollBar()->value();
     const bool wasPlain = m_degraded || m_decodeError;
     m_diskContent = file.readAll();
+    m_askedDiskContent.reset();
+    clearMissingOnDisk();
     m_degraded = exceedsDegradedThreshold(m_diskContent);
     applyDegradedMode(); // a file that grew past the threshold drops highlighting
     const QString text = decodeDiskContent();
@@ -692,7 +739,9 @@ bool EditorWidget::loadFile(const QString &path)
 
 void EditorWidget::loadContent(const QString &path, const QByteArray &content)
 {
+    clearMissingOnDisk();
     m_diskContent = content;
+    m_askedDiskContent.reset();
     m_degraded = exceedsDegradedThreshold(m_diskContent);
     // Pick the language before inserting text: setPlainText runs a full
     // highlight pass, and detection in setFilePath() would run a second one.
@@ -711,6 +760,7 @@ void EditorWidget::setPathAfterRename(const QString &path)
 {
     // The bytes on disk are the same as before the rename, so m_diskContent
     // still tells our own file from an external change.
+    clearMissingOnDisk();
     setFilePath(QFileInfo(path).absoluteFilePath());
 }
 
@@ -815,7 +865,27 @@ void EditorWidget::trimTrailingWhitespace()
     edit.endEditBlock();
 }
 
-bool EditorWidget::saveFile(const QString &path)
+bool EditorWidget::diskChangedSinceSync() const
+{
+    if (m_filePath.isEmpty())
+        return false;
+    QFile file(m_filePath);
+    if (!file.exists())
+        return false;
+    if (m_missingOnDisk)
+        return true;
+    // An unreadable file is left to the save itself.
+    return file.open(QIODevice::ReadOnly) && file.readAll() != m_diskContent;
+}
+
+void EditorWidget::noteDiskChangeAsked()
+{
+    QFile file(m_filePath);
+    if (file.open(QIODevice::ReadOnly))
+        m_askedDiskContent = file.readAll();
+}
+
+bool EditorWidget::saveFile(const QString &path, DiskChange diskChange)
 {
     const QString target = path.isEmpty() ? m_filePath : path;
     if (target.isEmpty())
@@ -823,6 +893,10 @@ bool EditorWidget::saveFile(const QString &path)
     // The buffer holds U+FFFD where the original had undecodable bytes;
     // writing it back would permanently corrupt the file.
     if (m_decodeError)
+        return false;
+    // Never write over a change on disk that the tab has not taken in.
+    if (diskChange == DiskChange::Refuse && QFileInfo(target).absoluteFilePath() == m_filePath &&
+        diskChangedSinceSync())
         return false;
     if (m_saveCheck && !m_saveCheck(target))
         return false;
@@ -843,6 +917,8 @@ bool EditorWidget::saveFile(const QString &path)
         return false;
 
     m_diskContent = content;
+    m_askedDiskContent.reset();
+    clearMissingOnDisk();
     document()->setModified(false);
     setFilePath(QFileInfo(target).absoluteFilePath());
     watchCurrentFile(); // commit replaced the inode

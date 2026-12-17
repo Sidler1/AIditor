@@ -6,6 +6,7 @@
 #include <QTextEdit>
 
 #include <functional>
+#include <optional>
 
 #include "DiagnosticMarks.h"
 
@@ -44,8 +45,17 @@ public:
     // (title, language, file watch) without reading it, so unsaved edits and
     // the undo history stay.
     void setPathAfterRename(const QString &path);
-    // Saves to the given path, or to the current file path if empty.
-    bool saveFile(const QString &path = {});
+    // Saves to the given path, or to the current file path if empty. Over its
+    // own file it refuses if diskChangedSinceSync(), unless told to overwrite.
+    enum class DiskChange { Refuse, Overwrite };
+    bool saveFile(const QString &path = {}, DiskChange diskChange = DiskChange::Refuse);
+    // True if the file at its own path is not what the tab last loaded or saved:
+    // other bytes, or the file is back after it was deleted. A missing file is
+    // no change.
+    bool diskChangedSinceSync() const;
+    // The user is asked about the file as it is on disk now: the watcher does
+    // not ask about the same bytes again. Saving over them still asks.
+    void noteDiskChangeAsked();
     // Asked with the target right before each save; false cancels it.
     using SaveCheck = std::function<bool(const QString &target)>;
     void setSaveCheck(SaveCheck check)
@@ -70,6 +80,13 @@ public:
     // the cursor stays on its line. Large-file mode and text that is not valid
     // UTF-8, before or after, load the text anew without undo.
     void reloadFromDisk();
+    // The file was deleted on disk and has not come back. The tab counts as
+    // modified meanwhile, so closing asks to save; whether the text itself was
+    // edited is kept apart and decides what happens when the file comes back.
+    bool isMissingOnDisk() const
+    {
+        return m_missingOnDisk;
+    }
 
     // Line endings are detected on load and preserved on save (UTF-8 only).
     bool crlfLineEndings() const
@@ -249,6 +266,7 @@ private:
     void applyTabStopDistance();
     void watchCurrentFile();
     void handleExternalChange();
+    void clearMissingOnDisk();
 
     QString m_filePath;
     QWidget *m_lineNumberArea;
@@ -283,6 +301,8 @@ private:
     // Raw bytes as last synced with disk; distinguishes real external edits
     // from our own atomic saves and spurious watcher events.
     QByteArray m_diskContent;
+    // Bytes on disk the user was asked about on Save; none until then.
+    std::optional<QByteArray> m_askedDiskContent;
     SaveCheck m_saveCheck;
     QFont m_baseFont;
     qreal m_gutterAscent = 0; // of the font of the gutter, which is the code font
@@ -300,4 +320,9 @@ private:
     bool m_utf8Bom = false;
     bool m_decodeError = false;
     bool m_degraded = false;
+    // While the file is missing: whether the text was edited before it went,
+    // and else the text then, to tell edits made meanwhile.
+    bool m_missingOnDisk = false;
+    bool m_editedBeforeMissing = false;
+    QString m_textWhenMissing;
 };

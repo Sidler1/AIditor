@@ -1872,7 +1872,30 @@ bool MainWindow::save()
                                  .arg(editor->displayName()));
         return false;
     }
-    if (!editor->saveFile()) {
+    bool saved = editor->saveFile();
+    if (!saved && editor->diskChangedSinceSync()) {
+        QMessageBox box(QMessageBox::Warning, tr("File changed on disk"),
+                        tr("\"%1\" changed on disk since it was opened or last saved.\n\n"
+                           "Overwrite it with the text in the editor? Reload takes the text on "
+                           "disk; undo brings your edits back.")
+                            .arg(editor->displayName()),
+                        QMessageBox::Cancel, this);
+        const QPushButton *overwrite = box.addButton(tr("Overwrite"), QMessageBox::DestructiveRole);
+        const QPushButton *reload = box.addButton(tr("Reload"), QMessageBox::ActionRole);
+        // Enter must not write over the other program's text.
+        box.setDefaultButton(QMessageBox::Cancel);
+        box.setEscapeButton(QMessageBox::Cancel);
+        editor->noteDiskChangeAsked(); // the file watch must not ask again meanwhile
+        box.exec();
+        if (box.clickedButton() == reload) {
+            editor->reloadFromDisk();
+            return false;
+        }
+        if (box.clickedButton() != overwrite)
+            return false;
+        saved = editor->saveFile({}, EditorWidget::DiskChange::Overwrite);
+    }
+    if (!saved) {
         if (!editor->isFileWritable()) {
             QMessageBox box(QMessageBox::Warning, tr("AIditor"),
                             tr("\"%1\" is write-protected and cannot be saved "
@@ -1907,6 +1930,8 @@ bool MainWindow::saveAs()
     const QString path = QFileDialog::getSaveFileName(this, tr("Save as"), editor->filePath());
     if (path.isEmpty())
         return false;
+    if (QFileInfo(path).absoluteFilePath() == editor->filePath())
+        return save(); // asks if the file changed on disk
     if (!editor->saveFile(path)) {
         QMessageBox::warning(this, tr("AIditor"), tr("Could not save \"%1\".").arg(path));
         return false;
@@ -1919,20 +1944,27 @@ bool MainWindow::saveAs()
 void MainWindow::saveAll()
 {
     QStringList failed;
+    QStringList changedOnDisk;
     int saved = 0;
     for (EditorWidget *editor : allEditors()) {
-        // Untitled tabs are skipped: Save All must not pop up dialogs
-        // (its main use is flushing edits before an AI plugin reads them).
+        // Untitled tabs and files changed on disk are skipped: Save All must
+        // not ask (its main use is flushing edits before an AI plugin reads them).
         if (!editor->document()->isModified() || editor->filePath().isEmpty())
             continue;
         if (editor->saveFile())
             ++saved;
+        else if (editor->diskChangedSinceSync())
+            changedOnDisk << editor->displayName();
         else
             failed << editor->displayName();
     }
-    if (!failed.isEmpty()) {
-        QMessageBox::warning(this, tr("AIditor"),
-                             tr("Could not save: %1").arg(failed.join(QStringLiteral(", "))));
+    QStringList problems;
+    if (!changedOnDisk.isEmpty())
+        problems << tr("Not saved, changed on disk: %1").arg(changedOnDisk.join(QStringLiteral(", ")));
+    if (!failed.isEmpty())
+        problems << tr("Could not save: %1").arg(failed.join(QStringLiteral(", ")));
+    if (!problems.isEmpty()) {
+        QMessageBox::warning(this, tr("AIditor"), problems.join(QStringLiteral("\n\n")));
     } else if (saved > 0) {
         statusBar()->showMessage(tr("Saved %n file(s)", nullptr, saved), 4000);
     }

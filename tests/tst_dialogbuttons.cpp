@@ -239,6 +239,95 @@ private slots:
         QTRY_COMPARE(editor->toPlainText(), "third\n");
     }
 
+    // Another program writes the file right before Save, so the tab has not
+    // noticed it yet: Save asks, and Enter keeps both texts.
+    void saveOverChangedFile()
+    {
+        const QString path = m_root + "/notes.txt";
+        writeFile(path, "old\n");
+        MainWindow window;
+        window.show();
+        window.openFile(path);
+        auto *editor = window.findChild<EditorWidget *>();
+        QVERIFY(editor);
+
+        bool saved = false;
+        const auto save = [&](const QByteArray &onDisk, const auto &answer) {
+            editor->setPlainText("my edits\n");
+            editor->document()->setModified(true);
+            writeFile(path, onDisk);
+            bool asked = false;
+            withDialog<QMessageBox>(&window, [&](QMessageBox *box) {
+                asked = true;
+                QCOMPARE(box->text(), "\"notes.txt\" changed on disk since it was opened or last "
+                                      "saved.\n\nOverwrite it with the text in the editor? Reload "
+                                      "takes the text on disk; undo brings your edits back.");
+                QCOMPARE(buttonTexts(box), QStringList({"Cancel", "Overwrite", "Reload"}));
+                QCOMPARE(box->defaultButton(), box->button(QMessageBox::Cancel));
+                answer(box);
+            });
+            saved = true;
+            QVERIFY(QMetaObject::invokeMethod(&window, "save", Q_RETURN_ARG(bool, saved)));
+            QVERIFY(asked);
+        };
+
+        save("first\n", [](QMessageBox *box) { QTest::keyClick(box, Qt::Key_Return); });
+        QVERIFY(!saved);
+        QCOMPARE(readFile(path), "first\n");
+        QCOMPARE(editor->toPlainText(), "my edits\n");
+        QVERIFY(editor->document()->isModified());
+
+        save("second\n", [](QMessageBox *box) { QTest::keyClick(box, Qt::Key_Escape); });
+        QVERIFY(!saved);
+        QCOMPARE(readFile(path), "second\n");
+        QCOMPARE(editor->toPlainText(), "my edits\n");
+
+        save("third\n", [](QMessageBox *box) { clickButton(box, "Reload"); });
+        QVERIFY(!saved);
+        QCOMPARE(readFile(path), "third\n");
+        QCOMPARE(editor->toPlainText(), "third\n");
+        QVERIFY(!editor->document()->isModified());
+        editor->undo();
+        QCOMPARE(editor->toPlainText(), "my edits\n");
+
+        save("fourth\n", [](QMessageBox *box) { clickButton(box, "Overwrite"); });
+        QVERIFY(saved);
+        QCOMPARE(readFile(path), "my edits\n");
+        QVERIFY(!editor->document()->isModified());
+    }
+
+    // Save all asks nothing: it names the file it did not save.
+    void saveAllSkipsChangedFile()
+    {
+        const QString changed = m_root + "/a.txt";
+        const QString other = m_root + "/b.txt";
+        writeFile(changed, "a\n");
+        writeFile(other, "b\n");
+        MainWindow window;
+        window.show();
+        window.openFile(changed);
+        window.openFile(other);
+        const QList<EditorWidget *> editors = window.findChildren<EditorWidget *>();
+        QCOMPARE(editors.size(), 2);
+        for (EditorWidget *editor : editors) {
+            editor->setPlainText("mine " + QFileInfo(editor->filePath()).fileName() + '\n');
+            editor->document()->setModified(true);
+        }
+        writeFile(changed, "theirs\n");
+
+        QString text;
+        withDialog<QMessageBox>(&window, [&](QMessageBox *box) {
+            text = box->text();
+            QCOMPARE(buttonTexts(box), QStringList({"OK"}));
+        });
+        QVERIFY(QMetaObject::invokeMethod(&window, "saveAll"));
+        QCOMPARE(text, "Not saved, changed on disk: a.txt");
+        QCOMPARE(readFile(changed), "theirs\n");
+        QCOMPARE(readFile(other), "mine b.txt\n");
+        for (EditorWidget *editor : editors)
+            QCOMPARE(editor->document()->isModified(), editor->filePath() == changed);
+    }
+
     void unsavedChanges()
     {
         const QString path = m_root + "/notes.txt";
