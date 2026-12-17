@@ -382,7 +382,6 @@ QMenu *MainWindow::createFileMenu()
     auto *actionReopenTab = new QAction(tr("Reopen closed tab"), this);
     actionReopenTab->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+T")));
     connect(actionReopenTab, &QAction::triggered, this, &MainWindow::reopenClosedTab);
-    addAction(actionReopenTab);
 
     m_actionSettings = new QAction(themeIcon("gear"), tr("Se&ttings…"), this);
     // Preferences resolves to a media key on Linux; Ctrl+, is the convention.
@@ -404,7 +403,7 @@ QMenu *MainWindow::createFileMenu()
     m_recentFoldersMenu = fileMenu->addMenu(tr("Recent fo&lders"));
     fileMenu->addActions({actionSave, actionSaveAs, actionSaveAll});
     fileMenu->addSeparator();
-    fileMenu->addAction(actionCloseTab);
+    fileMenu->addActions({actionCloseTab, actionReopenTab});
     rebuildRecentMenus();
     fileMenu->addSeparator();
     fileMenu->addAction(m_actionSettings);

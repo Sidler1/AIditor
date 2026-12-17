@@ -286,6 +286,37 @@ private slots:
         shown->hide();
     }
 
+    // Reopen closed tab is in the File menu, on the Keyboard page and in the
+    // palette, and Ctrl+Shift+T still reopens the last closed file.
+    void reopenClosedTabIsACommand()
+    {
+        startWindow();
+        QAction *reopen = command("Reopen closed tab");
+        QVERIFY(reopen);
+        QCOMPARE(reopen->shortcut(), QKeySequence("Ctrl+Shift+T"));
+        QCOMPARE(menuOf(reopen), QString("&File"));
+
+        SettingsDialog dialog;
+        dialog.setCommands(m_window->menuCommands());
+        QCOMPARE(keyboardPage(dialog).value("Reopen closed tab"), QKeySequence("Ctrl+Shift+T"));
+
+        auto *shown = m_window->findChild<CommandPalette *>();
+        command("Command &palette…")->trigger();
+        QVERIFY(names(shown->findChild<QListWidget *>()).contains("Reopen closed tab"));
+        shown->hide();
+
+        const QString path = m_project->filePath("src/main.txt");
+        m_window->openFile(path);
+        QCOMPARE(currentEditor()->filePath(), path);
+        command("&Close tab")->trigger();
+        QVERIFY(!currentEditor());
+        m_window->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(m_window.get()));
+        QTest::keyClick(m_window.get(), Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+        QVERIFY(currentEditor());
+        QCOMPARE(currentEditor()->filePath(), path);
+    }
+
     // name:42 in the window opens the file with the cursor on line 42.
     void windowOpensFileAtLine()
     {
