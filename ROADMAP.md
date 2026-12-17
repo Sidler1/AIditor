@@ -162,9 +162,9 @@ fixes stop being one edit away from regressing. Spans versions; seed it now.
 
 ## v0.5 — "Language intelligence"
 
-- [ ] LSP client: diagnostics, completion, hover, go-to-definition (clangd & pyright first).
-      Built: diagnostics, hover, go-to-definition, references
-      (`docs/features/lsp.md`). Open: completion
+- [x] LSP client: diagnostics, completion, hover, go-to-definition (clangd & pyright first).
+      Built: diagnostics, hover, go-to-definition, references, completion as plain text
+      (`docs/features/lsp.md`)
 - [ ] Tree-sitter highlighting replacing the regex rules (fixes strings-in-comments edge
       cases) — parsing must be incremental / off-main-thread, not just "swap the rules".
       Built: C++ and Python, incremental and on a worker thread (`docs/features/syntax.md`).

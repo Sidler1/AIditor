@@ -2,7 +2,8 @@
 
 AIditor talks to language servers with the
 [Language Server Protocol](https://microsoft.github.io/language-server-protocol/).
-A server finds problems in the code and knows where a name is defined and used.
+A server finds problems in the code, knows where a name is defined and used, and
+offers names to complete at the caret.
 
 ## What the editor shows
 
@@ -10,11 +11,12 @@ A server finds problems in the code and knows where a name is defined and used.
 |---|---|
 | Problems | A wavy underline and a bar left of the line number: red for errors, orange for warnings, cyan for information, gray for hints. The text is in the tooltip. F2 or F8 goes to the next problem and shows its text in the status bar. |
 | Hover | Rest the mouse on a name |
-| Completion | Ctrl+Space, or typing a character after which the server offers completions (such as `.` or `->`). A list opens below the word; the editor keeps the focus. Up and Down select, Page Up and Page Down jump by a page, Enter or Tab inserts, Escape closes. Typing on filters the list without asking the server again; leaving the word closes it. |
+| Completion | Ctrl+Space (*Show completions*), or typing a character after which the server offers completions (such as `.` or `->`). A list of at most 200 entries opens below the word, 10 rows at a time; the editor keeps the focus. Up and Down select (past the end to the other end), Page Up and Page Down jump by a page, Enter, Tab or a click inserts, Escape closes. Typing on filters the list without asking the server again: entries that start with the typed letters first, then those that contain them in this order, case ignored. If none fits, the list hides until you type back. Leaving the word, a selection or leaving the editor closes it. Not in read-only files. |
 | Go to definition | Ctrl+click, Ctrl+B or F12. Several definitions are listed in the panel below the editor. |
 | Find references | Alt+F7 or Shift+F12 lists them by file in the same panel. Enter or a double click opens one. |
 
-The commands are in the Edit menu and the command palette.
+The commands are in the Edit menu and the command palette. Their shortcuts can be
+changed on the Keyboard page of the settings.
 
 The editor never waits for a server. It asks and goes on; an answer that arrives
 after the text has changed is dropped. Problems keep their place while you type,
