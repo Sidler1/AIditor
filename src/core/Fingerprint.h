@@ -11,7 +11,8 @@ namespace Fingerprint {
 // leads out of the folder or a pipe. Reads all files.
 //
 // ignore holds wildcard patterns such as "*.pyc". An entry whose name, or the
-// name of a folder above it, matches one is left out with all it contains.
+// name of a folder above it, matches one is left out with all it contains. It
+// still makes the result empty if it is a link out of the folder or a pipe.
 QString ofFolder(const QString &folder, const QStringList &ignore = {});
 
 // Names that tools write next to the code: __pycache__, *.pyc, .pytest_cache.
