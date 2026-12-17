@@ -253,9 +253,10 @@ private:
     QTimer *m_diagnosticTimer; // marks again after the changes of one key
     QTimer *m_searchCountTimer = nullptr;
     QTimer *m_searchHighlightTimer = nullptr;
-    // One toPlainText() copy shared by the search paths (find, count); walking
-    // the fragment tree costs ~8ms on a 200k-line file. Invalidated on every
-    // document change. Positions line up with document positions.
+    // One exactText() copy shared by the search paths (find, count, replace),
+    // so all of them see U+00A0 as it is; walking the fragment tree costs
+    // ~8ms on a 200k-line file. Invalidated on every document change.
+    // Positions line up with document positions.
     QString m_plainTextCache;
     bool m_plainTextCacheValid = false;
     // Raw bytes as last synced with disk; distinguishes real external edits
