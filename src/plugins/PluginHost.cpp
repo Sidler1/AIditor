@@ -37,6 +37,16 @@ void respondToolResult(PluginProcess *plugin, const QJsonValue &id, const ToolRe
                                     {QStringLiteral("text"), result.text}});
 }
 
+QString approvedRightsKey(const QString &pluginId)
+{
+    return QStringLiteral("plugins/%1/approvedPermissions").arg(pluginId);
+}
+
+QString withoutSandboxKey(const QString &pluginId)
+{
+    return QStringLiteral("plugins/%1/approvedWithoutSandbox").arg(pluginId);
+}
+
 } // namespace
 
 PluginHost::PluginHost(HostServices *services, QObject *parent)
@@ -141,13 +151,15 @@ bool PluginHost::startPlugin(const QString &id, QWidget *dialogParent)
         }
         return false;
     }
-    const std::optional<QStringList> confirmed = confirmedRights(manifest, dialogParent);
+    // Asked once, so that the plugin starts as the dialog said.
+    const bool sandboxed = PluginSandbox::available();
+    const std::optional<QStringList> confirmed = confirmedRights(manifest, sandboxed, dialogParent);
     if (!confirmed)
         return false;
 
     auto *plugin = new PluginProcess(manifest, this);
     plugin->setProjectRoot(projectRoot());
-    if (PluginSandbox::available()) {
+    if (sandboxed) {
         PluginSandbox::createAppFolders();
         const QString error = plugin->useSandbox(PluginSandbox::userExtraPaths());
         if (!error.isEmpty()) {
@@ -231,23 +243,34 @@ QString PluginHost::projectRoot() const
     return m_services ? m_services->projectRootPath() : QString();
 }
 
+void PluginHost::storeApproval(const PluginManifest &manifest, bool sandboxed)
+{
+    QSettings settings;
+    settings.setValue(approvedRightsKey(manifest.id), manifest.grants());
+    settings.setValue(withoutSandboxKey(manifest.id), !sandboxed);
+}
+
 std::optional<QStringList> PluginHost::confirmedRights(const PluginManifest &manifest,
-                                                       QWidget *dialogParent)
+                                                       bool sandboxed, QWidget *dialogParent)
 {
     const QStringList grants = manifest.grants();
-    QSettings settings;
-    const QString key = QStringLiteral("plugins/%1/approvedPermissions").arg(manifest.id);
-    const QStringList approved = settings.value(key).toStringList();
+    const QSettings settings;
+    const QStringList approved = settings.value(approvedRightsKey(manifest.id)).toStringList();
     const bool allApproved =
         std::all_of(grants.cbegin(), grants.cend(),
                     [&approved](const QString &grant) { return approved.contains(grant); });
-    if (allApproved)
+    // Without a sandbox the plugin can reach everything, so only an approval given with
+    // that warning counts. An older one has no entry and was given with a sandbox.
+    const bool warned = settings.value(withoutSandboxKey(manifest.id), false).toBool();
+    if (allApproved && (sandboxed || warned))
         return grants;
 
-    PermissionDialog dialog(manifest, approved, PluginSandbox::available(), dialogParent);
+    // If only the sandbox is missing, no right is new: ask as on a first start.
+    PermissionDialog dialog(manifest, allApproved ? QStringList() : approved, sandboxed,
+                            dialogParent);
     if (dialog.exec() != QDialog::Accepted)
         return std::nullopt;
-    settings.setValue(key, grants);
+    storeApproval(manifest, sandboxed);
     return grants;
 }
 

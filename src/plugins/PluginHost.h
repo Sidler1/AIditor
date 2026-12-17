@@ -50,8 +50,9 @@ public:
         return m_running.value(id);
     }
 
-    // Asks the user to confirm the manifest's rights on the first start and
-    // whenever it asks for more (PermissionDialog). False if they decline.
+    // Asks the user to confirm the manifest's rights on the first start, whenever
+    // it asks for more, and if the sandbox is missing but was there when they
+    // confirmed (PermissionDialog). False if they decline.
     // A successful start marks the plugin enabled (persisted); stopPlugin
     // marks it disabled. startEnabledPlugins restores the set on launch.
     // stopPlugin does not wait: the plugin counts as running until pluginStopped.
@@ -59,6 +60,8 @@ public:
     bool startPlugin(const QString &id, QWidget *dialogParent);
     void stopPlugin(const QString &id);
     void startEnabledPlugins(QWidget *dialogParent);
+    // Stores that the user allowed all rights of the manifest, with or without a sandbox.
+    static void storeApproval(const PluginManifest &manifest, bool sandboxed);
 
     // To be called when HostServices::projectRootPath() has changed. Ends all runs.
     // A sandbox keeps the folder it was started with, so the running plugins are
@@ -165,9 +168,10 @@ private:
     void deliverMemory(const QString &runId, const QString &callId, MemoryProposal proposal);
     void endRunsOf(const QString &pluginId);
     QString projectRoot() const;
-    // The manifest's rights if the user confirmed all of them, now or earlier.
+    // The manifest's rights if the user confirmed all of them, now or earlier. The only
+    // place that decides whether an earlier approval counts.
     static std::optional<QStringList> confirmedRights(const PluginManifest &manifest,
-                                                      QWidget *dialogParent);
+                                                      bool sandboxed, QWidget *dialogParent);
     // Answers the request with an error unless the user confirmed the right.
     bool checkRight(PluginProcess *plugin, const QJsonValue &id, const QString &permission) const;
 

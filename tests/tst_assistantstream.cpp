@@ -340,6 +340,7 @@ private slots:
             qunsetenv("AIDITOR_PLUGIN_PATH");
         });
         qputenv("PATH", QFile::encodeName(bin));
+        QSettings().setValue(QStringLiteral("plugins/stream/approvedWithoutSandbox"), true);
         qputenv("AIDITOR_PLUGIN_PATH",
                 QFile::encodeName(folder.filePath(QStringLiteral("plugins"))));
 

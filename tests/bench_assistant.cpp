@@ -264,6 +264,7 @@ private slots:
         QVERIFY(QDir().mkpath(bin));
         QVERIFY(QFile::link(python, bin + QStringLiteral("/python3")));
         qputenv("PATH", QFile::encodeName(bin));
+        QSettings().setValue(QStringLiteral("plugins/stream/approvedWithoutSandbox"), true);
 
         const QString plugins = m_environment.filePath(QStringLiteral("plugins"));
         const QString folder = plugins + QLatin1Char('/') + kPlugin;
