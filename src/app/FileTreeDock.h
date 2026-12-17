@@ -6,6 +6,7 @@ class DockTitleBar;
 class GitFileSystemModel;
 class GitStatus;
 class QModelIndex;
+class QSortFilterProxyModel;
 class QTreeView;
 
 class FileTreeDock : public QDockWidget {
@@ -37,7 +38,9 @@ private:
     void renameEntry(const QModelIndex &index);
     void deleteEntry(const QModelIndex &index);
 
+    // The helpers above take indexes of m_model; the view shows m_filter.
     GitFileSystemModel *m_model;
+    QSortFilterProxyModel *m_filter; // hides .git
     GitStatus *m_git;
     QTreeView *m_view;
     DockTitleBar *m_titleBar = nullptr;
