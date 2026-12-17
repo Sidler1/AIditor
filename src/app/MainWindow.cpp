@@ -2026,10 +2026,15 @@ void MainWindow::positionDockSwitcherHide()
 void MainWindow::hideFindBar()
 {
     m_findBar->hide();
-    if (auto *editor = currentEditor()) {
-        editor->setSearchTerm(QString(), false);
-        editor->setFocus();
+    // No group keeps marks; the bar still remembers the term for F3.
+    for (QTabWidget *group : std::as_const(m_groups)) {
+        if (auto *editor = qobject_cast<EditorWidget *>(group->currentWidget()))
+            editor->setSearchTerm(QString(), false);
     }
+    if (m_searchEditor)
+        m_searchEditor->setSearchTerm(QString(), false);
+    if (auto *editor = currentEditor())
+        editor->setFocus();
 }
 
 void MainWindow::gotoLine()
@@ -2301,8 +2306,13 @@ void MainWindow::syncToCurrentEditor()
     updateReadOnlyLabel();
     updatePathLabel();
     updateCodeActions();
-    // Carry an open search over to the newly focused editor.
-    if (auto *editor = currentEditor()) {
+    // Carry an open search over to the newly focused editor. Only that editor
+    // shows matches, so the one that is left drops its search.
+    auto *current = currentEditor();
+    if (m_searchEditor && m_searchEditor != current)
+        m_searchEditor->setSearchTerm(QString(), false);
+    m_searchEditor = current;
+    if (auto *editor = current) {
         editor->setSearchTerm(m_findBar->isVisible() ? m_findBar->searchTerm() : QString(),
                               m_findBar->caseSensitive(), m_findBar->wholeWord(),
                               m_findBar->regex());
