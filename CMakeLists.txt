@@ -108,6 +108,8 @@ qt_add_library(aiditor_lib STATIC
     src/plugins/PermissionDialog.h
     src/plugins/PluginHost.cpp
     src/plugins/PluginHost.h
+    src/plugins/PluginInstaller.cpp
+    src/plugins/PluginInstaller.h
     src/plugins/PluginManifest.cpp
     src/plugins/PluginManifest.h
     src/plugins/PluginProcess.cpp
