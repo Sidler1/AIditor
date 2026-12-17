@@ -475,6 +475,76 @@ LanguageRegistry::LanguageRegistry()
         };
         m_languages.append(css); // only block comments: no line comment marker
     }
+
+    {
+        // Strings, chars, lifetimes and comments may contain each other's
+        // markers. Each of their rules skips the others with (*SKIP)(*F).
+        const QString str = QStringLiteral(R"re((?:\b[bc]?r(?<hashes>#*)".*?"\k<hashes>)re"
+                                           R"re(|(?:\b[bc])?"(?:[^"\\]|\\.)*"))re");
+        const QString chr = QStringLiteral(R"re((?:\bb)?'(?:\\(?:u\{[0-9a-fA-F_]{1,8}\}|)re"
+                                           R"re(x[0-9a-fA-F]{2}|.)|[^'\\])')re");
+        const QString lifetime = QStringLiteral(R"('[A-Za-z_]\w*+(?!'))");
+        const QString lineComment = QStringLiteral("//.*");
+        const QString blockComment = QStringLiteral(R"(/\*.*?\*/)");
+        const auto skipping = [](const QStringList &skip, const QString &match) {
+            return QStringLiteral("(?:%1)(*SKIP)(*F)|%2")
+                .arg(skip.join(QLatin1Char('|')), match);
+        };
+
+        Language rust;
+        rust.id = QStringLiteral("rust");
+        rust.name = QStringLiteral("Rust");
+        rust.extensions = {QStringLiteral("rs")};
+        rust.rules = {
+            rule(kCall, TokenKind::Function),
+            rule(QStringLiteral(R"(\b[A-Za-z_]\w*!(?=\s*[(\[{]))"), TokenKind::Function), // macro
+            words({QStringLiteral("as"),     QStringLiteral("async"),  QStringLiteral("await"),
+                   QStringLiteral("break"),  QStringLiteral("const"),  QStringLiteral("continue"),
+                   QStringLiteral("crate"),  QStringLiteral("dyn"),    QStringLiteral("else"),
+                   QStringLiteral("enum"),   QStringLiteral("extern"), QStringLiteral("false"),
+                   QStringLiteral("fn"),     QStringLiteral("for"),    QStringLiteral("if"),
+                   QStringLiteral("impl"),   QStringLiteral("in"),     QStringLiteral("let"),
+                   QStringLiteral("loop"),   QStringLiteral("match"),  QStringLiteral("mod"),
+                   QStringLiteral("move"),   QStringLiteral("mut"),    QStringLiteral("pub"),
+                   QStringLiteral("ref"),    QStringLiteral("return"), QStringLiteral("self"),
+                   QStringLiteral("Self"),   QStringLiteral("static"), QStringLiteral("struct"),
+                   QStringLiteral("super"),  QStringLiteral("trait"),  QStringLiteral("true"),
+                   QStringLiteral("type"),   QStringLiteral("union"),  QStringLiteral("unsafe"),
+                   QStringLiteral("use"),    QStringLiteral("where"),  QStringLiteral("while"),
+                   QStringLiteral("yield")},
+                  TokenKind::Keyword),
+            words({QStringLiteral("bool"),   QStringLiteral("char"),   QStringLiteral("str"),
+                   QStringLiteral("i8"),     QStringLiteral("i16"),    QStringLiteral("i32"),
+                   QStringLiteral("i64"),    QStringLiteral("i128"),   QStringLiteral("isize"),
+                   QStringLiteral("u8"),     QStringLiteral("u16"),    QStringLiteral("u32"),
+                   QStringLiteral("u64"),    QStringLiteral("u128"),   QStringLiteral("usize"),
+                   QStringLiteral("f32"),    QStringLiteral("f64"),    QStringLiteral("String"),
+                   QStringLiteral("Vec"),    QStringLiteral("Box"),    QStringLiteral("Option"),
+                   QStringLiteral("Result"), QStringLiteral("Some"),   QStringLiteral("None"),
+                   QStringLiteral("Ok"),     QStringLiteral("Err")},
+                  TokenKind::Builtin),
+            rule(QStringLiteral(R"(\b(?:0x[0-9a-fA-F_]+|0o[0-7_]+|0b[01_]+|)"
+                                R"(\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?[\d_]+)?))"
+                                R"((?:[iu](?:8|16|32|64|128|size)|f32|f64)?\b)"),
+                 TokenKind::Number),
+            // #[...] and #![...], up to the first "]" outside a string or the line end.
+            rule(QStringLiteral(R"(#!?\[(?:[^\]"]|"(?:[^"\\]|\\.)*")*(?:\]|$))"),
+                 TokenKind::Preprocessor),
+            rule(skipping({str, chr, lineComment, blockComment}, lifetime), TokenKind::Builtin),
+            rule(skipping({str, lineComment, blockComment}, chr), TokenKind::String),
+            rule(skipping({chr, lineComment, blockComment}, str), TokenKind::String),
+            rule(skipping({str, chr, blockComment}, lineComment), TokenKind::Comment),
+        };
+        // Raw strings with one or two "#" may span lines. A nested /* */ ends
+        // at its first "*/": the state between lines has no depth.
+        rust.blockRules = {
+            {QStringLiteral("/*"), QStringLiteral("*/"), TokenKind::Comment},
+            {QStringLiteral("r#\""), QStringLiteral("\"#"), TokenKind::String},
+            {QStringLiteral("r##\""), QStringLiteral("\"##"), TokenKind::String},
+        };
+        rust.lineComment = QStringLiteral("//");
+        m_languages.append(rust);
+    }
 }
 
 const Language *LanguageRegistry::byId(const QString &id) const

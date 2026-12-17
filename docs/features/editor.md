@@ -43,7 +43,7 @@ Edit → Toggle line comment (Ctrl+/, also in the command palette and on the Key
 settings) comments out the line of the cursor or every line of the selection. A selection that ends at
 the start of a line leaves that line out.
 
-- The marker is `//` for C, C++, JavaScript and TypeScript and `#` for Python, CMake and YAML. JSON,
+- The marker is `//` for C, C++, JavaScript, TypeScript and Rust and `#` for Python, CMake and YAML. JSON,
   Markdown, HTML, CSS and plain text have none; there the entry is disabled. It follows the language of the current tab, also after
   a change in the language box.
 - If every non-empty line already starts with the marker (after its indent), the marker and one space
