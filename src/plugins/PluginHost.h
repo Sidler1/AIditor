@@ -3,6 +3,7 @@
 #include <QHash>
 #include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <QThreadPool>
 
@@ -53,6 +54,8 @@ public:
     // whenever it asks for more (PermissionDialog). False if they decline.
     // A successful start marks the plugin enabled (persisted); stopPlugin
     // marks it disabled. startEnabledPlugins restores the set on launch.
+    // stopPlugin does not wait: the plugin counts as running until pluginStopped.
+    // If it is started before that, it starts after it.
     bool startPlugin(const QString &id, QWidget *dialogParent);
     void stopPlugin(const QString &id);
     void startEnabledPlugins(QWidget *dialogParent);
@@ -166,6 +169,8 @@ private:
     HostServices *m_services;
     QList<PluginManifest> m_manifests;
     QHash<QString, PluginProcess *> m_running;
+    // Started again while still stopping, each with the parent for a dialog.
+    QHash<QString, QPointer<QWidget>> m_startAfterStop;
     // What the user confirmed when the plugin started. Requests are checked
     // against this and never against the manifest.
     QHash<const PluginProcess *, QStringList> m_confirmed;

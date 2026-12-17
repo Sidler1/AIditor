@@ -52,7 +52,7 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 | `tst_pathconfinement` | `tests/tst_pathconfinement.cpp` | Keeping plugin paths inside the project |
 | `tst_networkproxy` | `tests/tst_networkproxy.cpp` | The [proxy for host lists](features/plugin-permissions.md#network-proxy): listed and unlisted hosts, names that lead to local addresses, malformed requests, and the tunnel |
 | `tst_pluginsandbox` | `tests/tst_pluginsandbox.cpp` | The [way of a plugin to the network](features/plugin-permissions.md#from-the-plugin-to-the-proxy): arguments for `bwrap`, the relay `aiditor-netbridge`, and the proxy that starts and ends with a plugin. Also that [refused paths](features/plugin-permissions.md#refused-paths) from the manifest or the settings keep a plugin from starting |
-| `tst_pluginhost` | `tests/tst_pluginhost.cpp` | The assistant API of the plugin host (`assistant.toolCall`) and the rights the user confirms |
+| `tst_pluginhost` | `tests/tst_pluginhost.cpp` | The assistant API of the plugin host (`assistant.toolCall`), [stopping](features/plugins.md#stopping-a-plugin) a plugin and starting it again, and the rights the user confirms |
 | `tst_editapproval` | `tests/tst_editapproval.cpp` | Holding, accepting and rejecting suggested changes, conflicts, and the line diff |
 | `tst_diffpreview` | `tests/tst_diffpreview.cpp` | The panel for suggested changes and the way of an accepted change into the editor |
 | `tst_assistantstream` | `tests/tst_assistantstream.cpp` | [Streamed answers](features/ai-actions.md#streamed-answers): pieces of any size look like the whole text, finished blocks stay, updates at most every 50 ms, and all text is shown when a turn ends, fails or is stopped |
@@ -60,7 +60,7 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 | `bench_assistant` | `tests/bench_assistant.cpp` | Time limits for typing in a 200,000-line file while a plugin streams an answer of 64 KiB ([limits](features/ai-actions.md#guardrails)) |
 | `tst_treesitter` | `tests/tst_treesitter.cpp` | The [syntax layer](features/syntax.md): highlighting, functions and classes, parsing after a change and on a worker thread |
 | `tst_editorsyntax` | `tests/tst_editorsyntax.cpp` | [Colors in the editor](features/syntax.md#colors-in-the-editor): before and after a parse, after changes, only in visible lines, and without a grammar |
-| `tst_pluginprocess` | `tests/tst_pluginprocess.cpp` | JSON-RPC between the host and a plugin process, the limit for a line, and many lines at once, also when the plugin ends |
+| `tst_pluginprocess` | `tests/tst_pluginprocess.cpp` | JSON-RPC between the host and a plugin process, the limit for a line, many lines at once, also when the plugin ends, and [stopping](features/plugins.md#stopping-a-plugin) without blocking |
 | `tst_lspclient` | `tests/tst_lspclient.cpp` | The [client for language servers](features/lsp.md): message framing, requests, diagnostics, sandbox arguments and servers that fail |
 | `tst_codemarks` | `tests/tst_codemarks.cpp` | [Language features](features/lsp.md) without a server: UTF-16 positions, problems that move with the text, tooltips, and the choice of a server |
 | `tst_languagefeatures` | `tests/tst_languagefeatures.cpp` | [Language features](features/lsp.md) in the main window: problems, hover, definition, references, late answers, and the editor without a server or with a failed one |
@@ -123,7 +123,8 @@ skipped if the C++ or the Python grammar is missing.
   arrive, that open requests fail when the plugin exits, and that incomplete
   lines are buffered, also when one line comes in many pieces. With a lowered limit
   it checks that oversized lines are dropped without filling the buffer, and that
-  three in a row stop the plugin.
+  three in a row stop the plugin. With a shorter time limit it checks that `stop()` returns at
+  once and that a plugin that ignores SIGTERM is killed.
 - `tst_gitstatus` creates its repositories in a temporary folder and ignores the git settings of
   the user.
 - `tst_lspclient` starts `tests/fixtures/fake_lsp_server.py`, a small language
