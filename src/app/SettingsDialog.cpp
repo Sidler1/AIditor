@@ -1,5 +1,6 @@
 #include "SettingsDialog.h"
 
+#include "FindInFilesDock.h"
 #include "SettingsJson.h"
 #include "editor/Language.h"
 #include "lsp/LspServers.h"
@@ -219,6 +220,16 @@ QWidget *SettingsDialog::createAppearancePage()
     form->addRow(tr("Font size:"), m_fontSize);
     form->addRow(tr("Tab width:"), m_tabWidth);
     form->addRow(QString(), m_trimTrailingWs);
+    form->addRow(sectionHeader(tr("Search"), page));
+    m_excludeFolders =
+        new QLineEdit(FindInFilesDock::excludedFolders().join(QStringLiteral(", ")), page);
+    m_excludeFolders->setObjectName(QStringLiteral("searchExcludeFolders"));
+    m_excludeFolders->setPlaceholderText(QStringLiteral("node_modules, build"));
+    form->addRow(tr("Excluded folders:"), m_excludeFolders);
+    form->addRow(QString(),
+                 mutedCaption(tr("Folder names, separated by commas. Project search does not "
+                                 "enter them unless \"Include excluded folders\" is checked."),
+                              page));
     layout->addLayout(form);
 
     layout->addStretch(1);
@@ -670,6 +681,7 @@ void SettingsDialog::applySettings(bool close)
     settings.setValue(QStringLiteral("editor/tabWidth"), m_tabWidth->value());
     settings.setValue(QStringLiteral("editor/trimTrailingWhitespace"),
                       m_trimTrailingWs->isChecked());
+    FindInFilesDock::setExcludedFolders({m_excludeFolders->text()});
     saveAdvancedJson(); // may override the editor/* keys just written above
     saveShortcuts();
     saveLanguageServers();

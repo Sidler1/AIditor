@@ -65,7 +65,7 @@ Step 4 shows `SKIP` if `git` or Unix sockets are missing.
 | `tst_manifest` | `tests/tst_manifest.cpp` | Which plugin ids are safe to install, which rights and [paths](features/plugin-permissions.md#refused-paths) a manifest may ask for, and that no right shares the network of the host |
 | `tst_encoding` | `tests/tst_encoding.cpp` | Encodings, line endings and large files in the editor |
 | `tst_search` | `tests/tst_search.cpp` | Find and replace in the editor |
-| `tst_findinfiles` | `tests/tst_findinfiles.cpp` | Search across project files |
+| `tst_findinfiles` | `tests/tst_findinfiles.cpp` | [Search across project files](features/search.md): binary and `.git` files skipped, case, a sorted and stable order, [excluded folders](features/search.md#excluded-folders) not entered (counted folders), the toggle of the panel and its summary, and the list in the settings and the settings dialog |
 | `tst_settings` | `tests/tst_settings.cpp` | Saved keyboard shortcut overrides |
 | `tst_settingsjson` | `tests/tst_settingsjson.cpp` | The [JSON of the settings](features/dialogs.md#settings-as-json): what is refused and at which line and column, and that the dialog stays open and saves nothing until the text is valid |
 | `tst_gitstatus` | `tests/tst_gitstatus.cpp` | [Git status](features/git-status.md): parsing of fixed `git status` output (names, renames, branch), with a real git the colors and the branch of the Explorer, also for a subfolder or a link, and the sandbox: its arguments, no git without it, and filters of a hostile project |

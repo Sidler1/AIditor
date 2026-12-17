@@ -1,0 +1,30 @@
+# Project search
+
+The Search panel (Ctrl+Shift+F) finds a text in all files of the opened folder. `SearchWorker` in
+`src/app/FindInFilesDock.cpp` reads the files on its own thread, so the window never waits. It skips
+binary files, files over 2 MB and links, and stops after 5000 matches.
+
+## Order
+
+Results always come in the same order. In each folder the names are sorted by their characters
+(UTF-16 code units), not by the language of the desktop: upper case comes before lower case, and
+`dir/x.txt` before `dir.txt`. Hidden files and folders are searched too.
+
+## Excluded folders
+
+Generated folders would bury the real hits, so the search does not enter them at all:
+
+- `.git` is never searched, neither the folder nor the `.git` file of a worktree or submodule.
+- The folder names in the setting `search/excludeFolders` are left out at any depth. The default is
+  `node_modules`, `build`, `dist`, `target`, `.venv` and `__pycache__`.
+
+Change the list under Settings → Appearance → Search → Excluded folders: names separated by commas.
+An empty field leaves nothing out. The setting is a list; one text with commas also works in a
+hand-edited settings file. Names must match exactly, including upper and lower case. The project
+folder itself is never left out.
+
+When folders were left out, the summary under the query names them, for example
+`1 results in 1 files (excluded: build, node_modules)`. Check **Include excluded folders** in the
+panel to search them as well. `.git` stays out.
+
+`tst_findinfiles` tests this, see [testing](../testing.md).
