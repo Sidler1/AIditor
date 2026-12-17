@@ -889,13 +889,16 @@ void AssistantDock::startRun(PluginProcess *plugin, PackageInput input, const QS
     const QString path = input.context.filePath;
     if (!package->params.value(QStringLiteral("context")).toArray().isEmpty() &&
         AssistantTools::mayContainSecrets(path)) {
-        const auto choice = QMessageBox::question(
-            this, tr("Send file?"),
+        QMessageBox box(
+            QMessageBox::Question, tr("Send file?"),
             tr("\"%1\" may contain secrets. Send it to %2?")
                 .arg(TemplateRenderer::shownPath(input.context), plugin->manifest().name),
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+            QMessageBox::Cancel, this);
+        const QPushButton *send = box.addButton(tr("Send"), QMessageBox::AcceptRole);
+        box.setDefaultButton(QMessageBox::Cancel);
+        box.exec();
         // The plugin may have stopped while the question was open.
-        if (choice != QMessageBox::Yes || m_host->runningPlugin(pluginId) != plugin)
+        if (box.clickedButton() != send || m_host->runningPlugin(pluginId) != plugin)
             return;
     }
 

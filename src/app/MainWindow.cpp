@@ -1028,10 +1028,12 @@ void MainWindow::installPlugin()
     const QString destination = PluginHost::installRoot() + QLatin1Char('/') + manifest.id;
     const bool wasRunning = m_pluginHost->runningPlugin(manifest.id) != nullptr;
     if (QDir(destination).exists()) {
-        const auto choice = QMessageBox::question(
-            this, tr("AIditor"),
-            tr("Plugin \"%1\" is already installed. Replace it?").arg(manifest.name));
-        if (choice != QMessageBox::Yes)
+        QMessageBox box(QMessageBox::Question, tr("AIditor"),
+                        tr("Plugin \"%1\" is already installed. Replace it?").arg(manifest.name),
+                        QMessageBox::Cancel, this);
+        const QPushButton *replace = box.addButton(tr("Replace"), QMessageBox::AcceptRole);
+        box.exec();
+        if (box.clickedButton() != replace)
             return;
         m_pluginHost->stopPlugin(manifest.id);
         QDir(destination).removeRecursively();
@@ -1548,13 +1550,16 @@ void MainWindow::insertEditorTab(EditorWidget *editor)
     connect(editor, &EditorWidget::externalChangeConflict, this, [this, editor] {
         setActiveGroup(groupOf(editor));
         m_tabs->setCurrentWidget(editor);
-        const auto choice = QMessageBox::warning(
-            this, tr("File changed on disk"),
-            tr("\"%1\" changed on disk but has unsaved changes in the editor.\n\n"
-               "Reload from disk and lose your edits?")
-                .arg(editor->displayName()),
-            QMessageBox::Yes | QMessageBox::No);
-        if (choice == QMessageBox::Yes)
+        QMessageBox box(QMessageBox::Warning, tr("File changed on disk"),
+                        tr("\"%1\" changed on disk but has unsaved changes in the editor.\n\n"
+                           "Reload from disk and lose your edits?")
+                            .arg(editor->displayName()),
+                        QMessageBox::NoButton, this);
+        const QPushButton *reload = box.addButton(tr("Reload"), QMessageBox::DestructiveRole);
+        // The box may open while the user types: Enter must not lose the edits.
+        box.setDefaultButton(box.addButton(tr("Keep my edits"), QMessageBox::RejectRole));
+        box.exec();
+        if (box.clickedButton() == reload)
             editor->reloadFromDisk();
     });
     connect(editor->document(), &QTextDocument::modificationChanged, this,

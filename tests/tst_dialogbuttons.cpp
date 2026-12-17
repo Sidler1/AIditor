@@ -1,0 +1,342 @@
+// Standard buttons stay English on a German desktop, and questions name what
+// their buttons do. A translator stands in for the platform theme: both give a
+// standard button its text before the dialog is shown.
+#include <QtTest>
+
+#include <QDialogButtonBox>
+#include <QFileDialog>
+#include <QInputDialog>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSettings>
+#include <QTreeView>
+
+#include <memory>
+
+#include "app/DialogButtonLocalizer.h"
+#include "app/FileTreeDock.h"
+#include "app/MainWindow.h"
+#include "app/SettingsDialog.h"
+#include "editor/EditorWidget.h"
+#include "plugins/PluginHost.h"
+
+namespace {
+
+using Box = QDialogButtonBox;
+
+class GermanTranslator : public QTranslator {
+public:
+    QString translate(const char *context, const char *source, const char *, int) const override
+    {
+        static const QHash<QString, QString> texts{
+            {"OK", "&OK"},
+            {"Save", "Speichern"},
+            {"Save All", "Alles speichern"},
+            {"Open", "Öffnen"},
+            {"&Yes", "&Ja"},
+            {"Yes to &All", "Ja, &alle"},
+            {"&No", "&Nein"},
+            {"N&o to All", "N&ein, keine"},
+            {"Abort", "Abbruch"},
+            {"Retry", "Wiederholen"},
+            {"Ignore", "Ignorieren"},
+            {"Close", "Schließen"},
+            {"Cancel", "Abbrechen"},
+            {"Discard", "Verwerfen"},
+            {"Help", "Hilfe"},
+            {"Apply", "Anwenden"},
+            {"Reset", "Zurücksetzen"},
+            {"Restore Defaults", "Voreinstellungen"},
+        };
+        return qstrcmp(context, "QPlatformTheme") == 0 ? texts.value(source) : QString();
+    }
+    bool isEmpty() const override
+    {
+        return false;
+    }
+};
+
+// Sorted, because the order of the buttons depends on the platform.
+QStringList buttonTexts(const QWidget *dialog)
+{
+    QStringList texts;
+    for (const QAbstractButton *button : dialog->findChild<Box *>()->buttons())
+        texts << button->text();
+    texts.sort();
+    return texts;
+}
+
+void clickButton(const QWidget *dialog, const QString &text)
+{
+    for (QAbstractButton *button : dialog->findChild<Box *>()->buttons()) {
+        if (button->text() == text) {
+            button->click();
+            return;
+        }
+    }
+    QFAIL(qPrintable(QStringLiteral("No button ") + text));
+}
+
+// Calls use with the next modal dialog of this type. A failed check in use must
+// not leave it open.
+template <typename Dialog, typename Use>
+void withDialog(QObject *context, const Use &use)
+{
+    auto *timer = new QTimer(context);
+    QObject::connect(timer, &QTimer::timeout, context, [timer, use] {
+        auto *dialog = qobject_cast<Dialog *>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        timer->stop();
+        timer->deleteLater();
+        use(dialog);
+        if (dialog->isVisible())
+            dialog->reject();
+    });
+    timer->start(5);
+}
+
+void writeFile(const QString &path, const QByteArray &content)
+{
+    QVERIFY(QDir().mkpath(QFileInfo(path).path()));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write(content), content.size());
+}
+
+QByteArray readFile(const QString &path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+} // namespace
+
+class TstDialogButtons : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase()
+    {
+        // Neither read nor change the settings and plugins of the user.
+        QVERIFY(m_environment.isValid());
+        qputenv("XDG_CONFIG_HOME", QFile::encodeName(m_environment.path()));
+        qputenv("XDG_DATA_HOME", QFile::encodeName(m_environment.path()));
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, m_environment.path());
+        QCoreApplication::setOrganizationName(QStringLiteral("AIditorTest"));
+        QCoreApplication::setApplicationName(QStringLiteral("tst_dialogbuttons"));
+
+        QVERIFY(QCoreApplication::installTranslator(&m_german));
+        new DialogButtonLocalizer(qApp);
+    }
+
+    void init()
+    {
+        QSettings().clear();
+        m_dir = std::make_unique<QTemporaryDir>();
+        QVERIFY(m_dir->isValid());
+        m_root = QFileInfo(m_dir->path()).canonicalFilePath();
+    }
+
+    void standardButtons_data()
+    {
+        QTest::addColumn<Box::StandardButton>("button");
+        QTest::addColumn<QString>("german");
+        QTest::addColumn<QString>("english");
+        QTest::newRow("ok") << Box::Ok << "&OK" << "OK";
+        QTest::newRow("save") << Box::Save << "Speichern" << "Save";
+        QTest::newRow("save all") << Box::SaveAll << "Alles speichern" << "Save All";
+        QTest::newRow("open") << Box::Open << "Öffnen" << "Open";
+        QTest::newRow("yes") << Box::Yes << "&Ja" << "&Yes";
+        QTest::newRow("yes to all") << Box::YesToAll << "Ja, &alle" << "Yes to &All";
+        QTest::newRow("no") << Box::No << "&Nein" << "&No";
+        QTest::newRow("no to all") << Box::NoToAll << "N&ein, keine" << "N&o to All";
+        QTest::newRow("abort") << Box::Abort << "Abbruch" << "Abort";
+        QTest::newRow("retry") << Box::Retry << "Wiederholen" << "Retry";
+        QTest::newRow("ignore") << Box::Ignore << "Ignorieren" << "Ignore";
+        QTest::newRow("close") << Box::Close << "Schließen" << "Close";
+        QTest::newRow("cancel") << Box::Cancel << "Abbrechen" << "Cancel";
+        QTest::newRow("discard") << Box::Discard << "Verwerfen" << "Discard";
+        QTest::newRow("help") << Box::Help << "Hilfe" << "Help";
+        QTest::newRow("apply") << Box::Apply << "Anwenden" << "Apply";
+        QTest::newRow("reset") << Box::Reset << "Zurücksetzen" << "Reset";
+        QTest::newRow("restore defaults")
+            << Box::RestoreDefaults << "Voreinstellungen" << "Restore Defaults";
+    }
+
+    void standardButtons()
+    {
+        QFETCH(const Box::StandardButton, button);
+        QFETCH(const QString, german);
+        QFETCH(const QString, english);
+        Box box(button);
+        QCOMPARE(box.button(button)->text(), german);
+        box.show();
+        QCOMPARE(box.button(button)->text(), english);
+    }
+
+    void messageBoxKeepsOwnTexts()
+    {
+        QMessageBox box(QMessageBox::Question, "Title", "Text",
+                        QMessageBox::Ok | QMessageBox::Cancel);
+        box.addButton("Nur hier", QMessageBox::ActionRole);
+        QCOMPARE(buttonTexts(&box), QStringList({"&OK", "Abbrechen", "Nur hier"}));
+        box.show();
+        QCOMPARE(buttonTexts(&box), QStringList({"Cancel", "Nur hier", "OK"}));
+    }
+
+    void inputDialog()
+    {
+        QInputDialog dialog;
+        dialog.show();
+        QCOMPARE(buttonTexts(&dialog), QStringList({"Cancel", "OK"}));
+    }
+
+    void settingsDialog()
+    {
+        SettingsDialog dialog;
+        auto *box = dialog.findChild<QWidget *>("settingsFooter");
+        QVERIFY(box);
+        QCOMPARE(buttonTexts(box), QStringList({"&OK", "Abbrechen", "Anwenden"}));
+        dialog.show();
+        QCOMPARE(buttonTexts(box), QStringList({"Apply", "Cancel", "OK"}));
+    }
+
+    void changedOnDisk()
+    {
+        const QString path = m_root + "/notes.txt";
+        writeFile(path, "old\n");
+        MainWindow window;
+        window.show();
+        window.openFile(path);
+        auto *editor = window.findChild<EditorWidget *>();
+        QVERIFY(editor);
+
+        // Wait for the question, as the watcher of the file raises it.
+        const auto change = [&](const QByteArray &onDisk, const auto &answer) {
+            editor->setPlainText("my edits");
+            editor->document()->setModified(true);
+            bool asked = false;
+            withDialog<QMessageBox>(&window, [&](QMessageBox *box) {
+                asked = true;
+                QCOMPARE(buttonTexts(box), QStringList({"Keep my edits", "Reload"}));
+                answer(box);
+            });
+            writeFile(path, onDisk);
+            QTRY_VERIFY(asked);
+        };
+        change("first\n", [](QMessageBox *box) { QTest::keyClick(box, Qt::Key_Return); });
+        QCOMPARE(editor->toPlainText(), "my edits");
+        change("second\n", [](QMessageBox *box) { QTest::keyClick(box, Qt::Key_Escape); });
+        QCOMPARE(editor->toPlainText(), "my edits");
+        change("third\n", [](QMessageBox *box) { clickButton(box, "Reload"); });
+        QTRY_COMPARE(editor->toPlainText(), "third\n");
+    }
+
+    void unsavedChanges()
+    {
+        const QString path = m_root + "/notes.txt";
+        writeFile(path, "old\n");
+        MainWindow window;
+        window.show();
+        window.openFile(path);
+        const auto close = [&](const QString &answer) {
+            bool asked = false;
+            withDialog<QMessageBox>(&window, [&](QMessageBox *box) {
+                asked = true;
+                QCOMPARE(buttonTexts(box), QStringList({"Cancel", "Discard", "Save"}));
+                clickButton(box, answer);
+            });
+            QMetaObject::invokeMethod(&window, "closeTab", 0);
+            QVERIFY(asked);
+        };
+        auto *editor = window.findChild<EditorWidget *>();
+        editor->setPlainText("new\n");
+        editor->document()->setModified(true);
+        close("Cancel");
+        QCOMPARE(window.tabCount(), 1);
+        close("Save");
+        QCOMPARE(window.tabCount(), 0);
+        QCOMPARE(readFile(path), "new\n");
+    }
+
+    void deleteFile()
+    {
+        const QString path = m_root + "/notes.txt";
+        writeFile(path, "old\n");
+        FileTreeDock dock;
+        dock.setRootPath(m_root);
+        dock.resize(300, 300);
+        dock.show();
+        auto *view = dock.findChild<QTreeView *>();
+        QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 1);
+
+        const auto remove = [&](const auto &answer) {
+            bool asked = false;
+            QTimer::singleShot(0, &dock, [&] {
+                auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+                QVERIFY(menu);
+                withDialog<QMessageBox>(&dock, [&](QMessageBox *box) {
+                    asked = true;
+                    QCOMPARE(buttonTexts(box), QStringList({"Cancel", "Delete"}));
+                    answer(box);
+                });
+                QAction *entry = menu->actions().constLast();
+                QCOMPARE(entry->text(), "Delete…");
+                menu->close();
+                entry->trigger();
+            });
+            const QModelIndex index = view->model()->index(0, 0, view->rootIndex());
+            emit view->customContextMenuRequested(view->visualRect(index).center());
+            QVERIFY(asked);
+        };
+        remove([](QMessageBox *box) { QTest::keyClick(box, Qt::Key_Return); });
+        QVERIFY(QFile::exists(path));
+        remove([](QMessageBox *box) { clickButton(box, "Delete"); });
+        QVERIFY(!QFile::exists(path));
+    }
+
+    // Also shows that a file dialog drawn by Qt keeps its own "Choose".
+    void replacePlugin()
+    {
+        const QString source = m_root + "/plugin";
+        const QString installed = PluginHost::installRoot() + "/demo/plugin.json";
+        const QByteArray manifest =
+            R"({"id": "demo", "name": "Demo", "version": "%1", "command": ["true"]})";
+        const QByteArray before = QByteArray(manifest).replace("%1", "1");
+        const QByteArray after = QByteArray(manifest).replace("%1", "2");
+        writeFile(installed, before);
+        writeFile(source + "/plugin.json", after);
+        MainWindow window;
+        window.show();
+
+        const auto install = [&](const QString &answer) {
+            bool asked = false;
+            withDialog<QFileDialog>(&window, [&](QFileDialog *dialog) {
+                withDialog<QMessageBox>(&window, [&](QMessageBox *box) {
+                    asked = true;
+                    QCOMPARE(buttonTexts(box), QStringList({"Cancel", "Replace"}));
+                    clickButton(box, answer);
+                });
+                dialog->findChild<QLineEdit *>("fileNameEdit")->setText(source);
+                clickButton(dialog, "&Choose");
+            });
+            QMetaObject::invokeMethod(&window, "installPlugin");
+            QVERIFY(asked);
+        };
+        install("Cancel");
+        QCOMPARE(readFile(installed), before);
+        install("Replace");
+        QCOMPARE(readFile(installed), after);
+    }
+
+private:
+    QTemporaryDir m_environment;
+    GermanTranslator m_german;
+    std::unique_ptr<QTemporaryDir> m_dir;
+    QString m_root;
+};
+
+QTEST_MAIN(TstDialogButtons)
+#include "tst_dialogbuttons.moc"
