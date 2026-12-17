@@ -44,6 +44,9 @@ private slots:
     void deletedFileIsSkipped();
     void deletedFolderIsSkipped();
     void deletingCurrentPlaceKeepsBothWays();
+    void deletingCurrentPlaceKeepsNextForward();
+    void deletingFirstCurrentPlaceKeepsForward();
+    void recordAfterDeletingCurrentPlaceDropsForward();
     void renamedFileIsFollowed();
     void renamedFolderIsFollowed();
     void positionsFollowEdits();
@@ -191,6 +194,65 @@ void TstNavigationHistory::deletingCurrentPlaceKeepsBothWays()
     QCOMPARE(history.back(at("/p/e.cpp", 0)), at("/p/a.cpp", 10));
     QCOMPARE(history.forward(at("/p/a.cpp", 10)), at("/p/c.cpp", 30));
     QCOMPARE(history.forward(at("/p/c.cpp", 30)), at("/p/d.cpp", 40));
+}
+
+void TstNavigationHistory::deletingCurrentPlaceKeepsNextForward()
+{
+    NavigationHistory history;
+    history.record(at("/p/a.cpp", 10));
+    history.record(at("/p/b.cpp", 20));
+    history.record(at("/p/c.cpp", 30));
+    QCOMPARE(history.back(at("/p/d.cpp", 40)), at("/p/c.cpp", 30));
+    QCOMPARE(history.back(at("/p/c.cpp", 30)), at("/p/b.cpp", 20));
+
+    // The user is in b, which is deleted, and goes forward first.
+    history.removeFile(QStringLiteral("/p/b.cpp"));
+
+    QCOMPARE(history.forward(at("/p/e.cpp", 0)), at("/p/c.cpp", 30));
+    QCOMPARE(history.forward(at("/p/c.cpp", 30)), at("/p/d.cpp", 40));
+    QCOMPARE(history.back(at("/p/d.cpp", 40)), at("/p/c.cpp", 30));
+    QCOMPARE(history.back(at("/p/c.cpp", 30)), at("/p/a.cpp", 10));
+}
+
+void TstNavigationHistory::deletingFirstCurrentPlaceKeepsForward()
+{
+    NavigationHistory history;
+    history.record(at("/p/a.cpp", 10));
+    history.record(at("/p/b.cpp", 20));
+    history.record(at("/p/c.cpp", 30));
+    QCOMPARE(history.back(at("/p/d.cpp", 40)), at("/p/c.cpp", 30));
+    QCOMPARE(history.back(at("/p/c.cpp", 30)), at("/p/b.cpp", 20));
+    QCOMPARE(history.back(at("/p/b.cpp", 20)), at("/p/a.cpp", 10));
+
+    // The user is in a, the oldest place, which is deleted.
+    history.removeFile(QStringLiteral("/p/a.cpp"));
+    QVERIFY(!history.canGoBack());
+    QVERIFY(history.canGoForward());
+    QCOMPARE(history.back(at("/p/x.cpp", 0)), std::nullopt);
+
+    QCOMPARE(history.forward(at("/p/x.cpp", 0)), at("/p/b.cpp", 20));
+    QCOMPARE(history.forward(at("/p/b.cpp", 20)), at("/p/c.cpp", 30));
+    QCOMPARE(history.forward(at("/p/c.cpp", 30)), at("/p/d.cpp", 40));
+    QCOMPARE(history.back(at("/p/d.cpp", 40)), at("/p/c.cpp", 30));
+    QCOMPARE(history.back(at("/p/c.cpp", 30)), at("/p/b.cpp", 20));
+}
+
+void TstNavigationHistory::recordAfterDeletingCurrentPlaceDropsForward()
+{
+    NavigationHistory history;
+    history.record(at("/p/a.cpp", 10));
+    history.record(at("/p/b.cpp", 20));
+    history.record(at("/p/c.cpp", 30));
+    QCOMPARE(history.back(at("/p/d.cpp", 40)), at("/p/c.cpp", 30));
+    QCOMPARE(history.back(at("/p/c.cpp", 30)), at("/p/b.cpp", 20));
+    history.removeFile(QStringLiteral("/p/b.cpp"));
+
+    // A jump from x to y.
+    history.record(at("/p/x.cpp", 5));
+    QVERIFY(!history.canGoForward());
+    QCOMPARE(history.back(at("/p/y.cpp", 0)), at("/p/x.cpp", 5));
+    QCOMPARE(history.back(at("/p/x.cpp", 5)), at("/p/a.cpp", 10));
+    QCOMPARE(history.back(at("/p/a.cpp", 10)), std::nullopt);
 }
 
 void TstNavigationHistory::renamedFileIsFollowed()

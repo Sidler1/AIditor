@@ -55,6 +55,9 @@ private:
     void trim();
 
     QList<NavigationPlace> m_places;
-    // The entry the user is at; m_places.size() when at a place not stored yet.
+    // With m_onPlace, the entry the user is at. Without it, the user stands
+    // before this entry: at the end at a place not stored yet, else between
+    // two entries because the one the user was at was removed.
     int m_index = 0;
+    bool m_onPlace = false;
 };
