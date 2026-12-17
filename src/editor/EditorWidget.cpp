@@ -625,7 +625,8 @@ void EditorWidget::handleExternalChange()
     }
 
     if (edited) {
-        emit externalChangeConflict();
+        if (onDisk != m_askedDiskContent) // else the Save question asked already
+            emit externalChangeConflict();
     } else {
         reloadFromDisk();
         emit reloadedFromDisk();
@@ -642,6 +643,8 @@ void EditorWidget::reloadFromDisk()
     const int scrollValue = verticalScrollBar()->value();
     const bool wasPlain = m_degraded || m_decodeError;
     m_diskContent = file.readAll();
+    m_askedDiskContent.reset();
+    clearMissingOnDisk();
     m_degraded = exceedsDegradedThreshold(m_diskContent);
     applyDegradedMode(); // a file that grew past the threshold drops highlighting
     const QString text = decodeDiskContent();
@@ -738,6 +741,7 @@ void EditorWidget::loadContent(const QString &path, const QByteArray &content)
 {
     clearMissingOnDisk();
     m_diskContent = content;
+    m_askedDiskContent.reset();
     m_degraded = exceedsDegradedThreshold(m_diskContent);
     // Pick the language before inserting text: setPlainText runs a full
     // highlight pass, and detection in setFilePath() would run a second one.
@@ -861,7 +865,27 @@ void EditorWidget::trimTrailingWhitespace()
     edit.endEditBlock();
 }
 
-bool EditorWidget::saveFile(const QString &path)
+bool EditorWidget::diskChangedSinceSync() const
+{
+    if (m_filePath.isEmpty())
+        return false;
+    QFile file(m_filePath);
+    if (!file.exists())
+        return false;
+    if (m_missingOnDisk)
+        return true;
+    // An unreadable file is left to the save itself.
+    return file.open(QIODevice::ReadOnly) && file.readAll() != m_diskContent;
+}
+
+void EditorWidget::noteDiskChangeAsked()
+{
+    QFile file(m_filePath);
+    if (file.open(QIODevice::ReadOnly))
+        m_askedDiskContent = file.readAll();
+}
+
+bool EditorWidget::saveFile(const QString &path, DiskChange diskChange)
 {
     const QString target = path.isEmpty() ? m_filePath : path;
     if (target.isEmpty())
@@ -869,6 +893,10 @@ bool EditorWidget::saveFile(const QString &path)
     // The buffer holds U+FFFD where the original had undecodable bytes;
     // writing it back would permanently corrupt the file.
     if (m_decodeError)
+        return false;
+    // Never write over a change on disk that the tab has not taken in.
+    if (diskChange == DiskChange::Refuse && QFileInfo(target).absoluteFilePath() == m_filePath &&
+        diskChangedSinceSync())
         return false;
     if (m_saveCheck && !m_saveCheck(target))
         return false;
@@ -889,6 +917,7 @@ bool EditorWidget::saveFile(const QString &path)
         return false;
 
     m_diskContent = content;
+    m_askedDiskContent.reset();
     clearMissingOnDisk();
     document()->setModified(false);
     setFilePath(QFileInfo(target).absoluteFilePath());

@@ -6,6 +6,7 @@
 #include <QTextEdit>
 
 #include <functional>
+#include <optional>
 
 #include "DiagnosticMarks.h"
 
@@ -44,8 +45,17 @@ public:
     // (title, language, file watch) without reading it, so unsaved edits and
     // the undo history stay.
     void setPathAfterRename(const QString &path);
-    // Saves to the given path, or to the current file path if empty.
-    bool saveFile(const QString &path = {});
+    // Saves to the given path, or to the current file path if empty. Over its
+    // own file it refuses if diskChangedSinceSync(), unless told to overwrite.
+    enum class DiskChange { Refuse, Overwrite };
+    bool saveFile(const QString &path = {}, DiskChange diskChange = DiskChange::Refuse);
+    // True if the file at its own path is not what the tab last loaded or saved:
+    // other bytes, or the file is back after it was deleted. A missing file is
+    // no change.
+    bool diskChangedSinceSync() const;
+    // The user is asked about the file as it is on disk now: the watcher does
+    // not ask about the same bytes again. Saving over them still asks.
+    void noteDiskChangeAsked();
     // Asked with the target right before each save; false cancels it.
     using SaveCheck = std::function<bool(const QString &target)>;
     void setSaveCheck(SaveCheck check)
@@ -291,6 +301,8 @@ private:
     // Raw bytes as last synced with disk; distinguishes real external edits
     // from our own atomic saves and spurious watcher events.
     QByteArray m_diskContent;
+    // Bytes on disk the user was asked about on Save; none until then.
+    std::optional<QByteArray> m_askedDiskContent;
     SaveCheck m_saveCheck;
     QFont m_baseFont;
     qreal m_gutterAscent = 0; // of the font of the gutter, which is the code font
