@@ -87,7 +87,8 @@ refusal is a line in the log.
   [usual folders](#refused-paths) for sockets. It does not look for sockets elsewhere, for example
   in `/tmp` or in the home folder. The project folder and the folder of the plugin are not checked.
 - The proxy sees names, not content: a listed host can still receive whatever the plugin can read.
-- The check in a real sandbox is still open, see [Testing](../testing.md#skipped-cases).
+
+CI [enforces the check in a real sandbox](../testing.md#sandbox-in-ci).
 
 ## Refused paths
 

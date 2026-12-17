@@ -21,19 +21,39 @@ ctest --test-dir build -R tst_pluginprocess --output-on-failure -V
 ## CI
 
 `.github/workflows/ci.yml` runs on every push and pull request, on Ubuntu 26.04. Ubuntu 24.04 has
-only Qt 6.4. The workflow installs the packages, configures and builds as above, and then runs:
+only Qt 6.4. The workflow installs the packages, checks the [sandbox](#sandbox-in-ci), configures and
+builds as above, and then runs:
 
 ```sh
 QT_QPA_PLATFORM=offscreen ./build/AIditor --version
-QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+AIDITOR_REQUIRE_SANDBOX=1 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
 
 - The first command checks that the app starts without a display. It is not a `ctest` test.
 - The second one runs all [registered tests](#registered-tests). `tst_codeclaude`, the Python test
   of the plugin, is one of them, so it has no step of its own.
 - `libtree-sitter-dev` and `pkg-config` are installed for the tests that need a grammar, and
-  `bubblewrap` for those that use a real sandbox. If the runner does not allow a sandbox, these
-  cases are [skipped](#skipped-cases) and CI still passes.
+  `bubblewrap` for those that use a real sandbox.
+
+### Sandbox in CI
+
+Four cases use a real sandbox. `realSandboxHidesMemoryAndSettings` in `tst_memorymodes` and
+`realSandboxReachesOnlyListedHosts` in `tst_pluginsandbox` start a plugin in it,
+`realSandboxKeepsFiltersIn` and `realSandboxFollowsGitFile` in `tst_gitstatus` start git. CI does not
+pass without a sandbox:
+
+1. If Ubuntu restricts user namespaces, the workflow turns `kernel.apparmor_restrict_unprivileged_userns`
+   off. This affects only the runner.
+2. A step of its own runs `bwrap --unshare-all --ro-bind / / true`. If that fails, the job ends
+   with an error before it builds.
+3. `AIDITOR_REQUIRE_SANDBOX=1` is set for `ctest`. With this variable (any value but an empty one) the four
+   cases fail with the reason if `bwrap` is missing or may not create a sandbox. Without it they are
+   [skipped](#skipped-cases). The check is `NEEDS_REAL_SANDBOX()` in `tests/RealSandbox.h`.
+4. After the tests, a step prints the result lines of the four cases, because `ctest` does not show
+   them for a test that passed.
+
+The variable does not change skips for another reason, such as no Python 3, no `git` or no Unix sockets.
+Step 4 shows `SKIP` if `git` or Unix sockets are missing.
 
 ## Registered tests
 
@@ -95,7 +115,7 @@ without a sandbox.
 `realSandboxHidesMemoryAndSettings` in `tst_memorymodes`, `realSandboxReachesOnlyListedHosts` in
 `tst_pluginsandbox`, and `realSandboxKeepsFiltersIn` and `realSandboxFollowsGitFile` in
 `tst_gitstatus` are skipped where `bwrap` is missing or may
-not create a sandbox, for example inside of another one.
+not create a sandbox, for example inside of another one. In CI they [fail instead](#sandbox-in-ci).
 
 A plugin with a network right needs a Unix socket for its proxy. Where these are not allowed, as in the
 sandbox of some coding agents, these cases are skipped:
@@ -107,13 +127,10 @@ sandbox of some coding agents, these cases are skipped:
 | `tst_memorymodes` | `pageWarnsAboutCloudPlugins` |
 | `tst_refactorflow` | the three rows with `codeclaude` |
 
-**Open for QA:** `realSandboxReachesOnlyListedHosts` and the two cases of `tst_gitstatus` were
-skipped where they were written, so the network of a plugin and git status have not been checked in
-a real sandbox yet. On a machine where `bwrap` may create a sandbox, this must show `PASS` for them
-and no `SKIP`:
+To check the four cases with a real sandbox on your own machine:
 
 ```sh
-ctest --test-dir build -R 'tst_pluginsandbox|tst_gitstatus' -V
+AIDITOR_REQUIRE_SANDBOX=1 ctest --test-dir build -R 'tst_pluginsandbox|tst_memorymodes|tst_gitstatus' -V
 ```
 
 Without tree-sitter grammars, `tst_treesitter` only checks that the syntax layer

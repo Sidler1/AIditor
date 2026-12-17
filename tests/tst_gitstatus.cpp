@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 
+#include "RealSandbox.h"
 #include "app/FileTreeDock.h"
 #include "app/GitStatus.h"
 
@@ -272,8 +273,8 @@ private slots:
         QVERIFY(git(project, {"--no-optional-locks", "status", "--short"}));
         QVERIFY(QFile::remove(hostile + "/PWNED"));
 
-        if (!useRealSandbox())
-            QSKIP("bubblewrap is missing or may not create a sandbox here");
+        qputenv("PATH", m_realPath); // without the script
+        NEEDS_REAL_SANDBOX();
         GitStatus status;
         const std::optional<GitStatus::Result> result = query(status, project);
         QVERIFY(!QFile::exists(hostile + "/PWNED"));
@@ -300,8 +301,8 @@ private slots:
     {
         if (!hasGit())
             QSKIP("git is missing");
-        if (!useRealSandbox())
-            QSKIP("bubblewrap is missing or may not create a sandbox here");
+        qputenv("PATH", m_realPath); // without the script
+        NEEDS_REAL_SANDBOX();
         QFETCH(const QString, gitFolder);
         QTemporaryDir dir;
         const QDir root(QFileInfo(dir.path()).canonicalFilePath());
@@ -326,13 +327,6 @@ private:
         const QString path = m_bin->filePath(name);
         return write(path, script) &&
                QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-    }
-
-    // Takes the script away. False if the real bwrap cannot create a sandbox.
-    bool useRealSandbox() const
-    {
-        qputenv("PATH", m_realPath);
-        return QProcess::execute("bwrap", {"--unshare-all", "--ro-bind", "/", "/", "true"}) == 0;
     }
 
     static std::optional<GitStatus::Result> query(GitStatus &status, const QString &folder)

@@ -3,6 +3,7 @@
 // paths that would lead around the proxy, and for the project folder a plugin gets at
 // launch and after a change. Only realSandboxReachesOnlyListedHosts uses the real bwrap.
 #include "GrantedFolder.h"
+#include "RealSandbox.h"
 #include "UnixSockets.h"
 #include "app/MainWindow.h"
 #include "plugins/HostServices.h"
@@ -619,11 +620,7 @@ void TstPluginSandbox::failedProxyKeepsThePluginFromStarting()
 // Needs a system where bwrap may create a sandbox with a network of its own.
 void TstPluginSandbox::realSandboxReachesOnlyListedHosts()
 {
-    QProcess probe;
-    probe.start("bwrap", {"--unshare-all", "--ro-bind", "/", "/", "true"});
-    if (!probe.waitForFinished() || probe.exitStatus() != QProcess::NormalExit ||
-        probe.exitCode() != 0)
-        QSKIP("bubblewrap is missing or may not create a sandbox here");
+    NEEDS_REAL_SANDBOX();
     if (!mayCreateUnixSockets())
         QSKIP("Unix sockets are not allowed here");
 
