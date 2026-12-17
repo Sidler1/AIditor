@@ -148,9 +148,11 @@ fixes stop being one edit away from regressing. Spans versions; seed it now.
       to add at the `handleRequest` dispatch point
 - [ ] Resource limits on plugins (CPU/memory/PID/disk via cgroups/rlimit or
       `systemd-run --scope`) + bounded JSON-RPC line/rate limits — bwrap alone can't cap these
-- [ ] Crash-safe autosave & local file history — **promoted from v1.0**: with AI plugins
-      writing the working tree (this milestone's theme) and a save path that can lose data,
-      an editor that drops buffer contents on a crash is too risky to defer to v1.0
+- [x] Crash-safe autosave — **promoted from v1.0**: with AI plugins writing the working tree
+      (this milestone's theme) and a save path that can lose data, an editor that drops
+      buffer contents on a crash is too risky to defer to v1.0. Built: recovery copies of unsaved tabs, offered after a crash
+      (`docs/features/recovery.md`)
+- [ ] Local file history (older versions of saved files); not part of crash recovery
 - [x] Restart plugins when the project folder changes
 - [ ] Plugin lifecycle robustness (from the 2026-06-10 review): `PluginProcess::sendRequest`
       on a not-running process leaves the handler pending forever, and `start()` doesn't
