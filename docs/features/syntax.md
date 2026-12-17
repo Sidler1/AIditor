@@ -5,6 +5,33 @@ The editor colors all languages with the regex rules in
 [tree-sitter](https://tree-sitter.github.io/) syntax tree replace them. `.h` files
 count as C++. C (`.c`) has no grammar.
 
+## Languages
+
+The editor picks the language from the file name, then from the extension (any case). Other
+files are plain text. The line marker is the one Toggle line comment uses; block comments are
+only colored.
+
+| Language | Files | Line marker | Block comments | Tree-sitter |
+|---|---|---|---|---|
+| Plain Text | `.txt`, `.log`, all other files | none | none | no |
+| C | `.c` | `//` | `/* */` | no |
+| C++ | `.cpp`, `.cxx`, `.cc`, `.hpp`, `.hxx`, `.hh`, `.h`, `.ipp`, `.tpp` | `//` | `/* */` | yes |
+| Python | `.py`, `.pyw`, `.pyi` | `#` | none | yes |
+| JavaScript | `.js`, `.mjs`, `.cjs`, `.jsx` | `//` | `/* */` | no |
+| TypeScript | `.ts`, `.tsx`, `.mts`, `.cts` | `//` | `/* */` | no |
+| JSON | `.json`, `.jsonc` | none | `/* */` | no |
+| CMake | `CMakeLists.txt`, `.cmake` | `#` | none | no |
+| Markdown | `.md`, `.markdown` | none | `<!-- -->` | no |
+| YAML | `.yml`, `.yaml` | `#` | none | no |
+| HTML | `.html`, `.htm` | none | `<!-- -->` | no |
+| CSS | `.css` | none | `/* */` | no |
+| Rust | `.rs` | `//` | `/* */` | no |
+
+"yes" holds only in a build with that grammar, see [Build](#build).
+
+Markdown, YAML, HTML, CSS and Rust use regex rules only, described below. AIditor has no
+tree-sitter grammars for them yet; they may follow.
+
 ## Colors in the editor
 
 `EditorWidget` reports each change to a `SyntaxService` and gives the finished
@@ -22,6 +49,43 @@ parses. Both ways of coloring use the same colors, set in
 
 The regex rules always run too, because they color the text until a tree is
 ready. Code blocks in the assistant panel only use the regex rules.
+
+### Markdown, YAML, HTML and CSS
+
+All four use regex rules only.
+
+- **Markdown** (`.md`, `.markdown`): headings, `*em*` and `_em_`, `**strong**`, inline code,
+  links, list markers, quotes and `<!-- -->` comments. Fenced code (```` ``` ```` or `~~~`) spans
+  lines and is shown as code, with nothing inside colored. A fence closes at the next fence
+  marker, even one in the middle of a line. There is no line comment marker.
+- **YAML** (`.yml`, `.yaml`): keys, quoted strings, `true`/`false`/`null`, numbers, anchors,
+  aliases, tags, `---`/`...` and `%` directives. A `#` is a comment at the start or after a
+  space, not inside a quoted string. The line comment marker is `#`. Block scalars (`|`, `>`)
+  and strings over several lines are not recognized.
+- **HTML** (`.html`, `.htm`): tag names, attribute names and values (only those with `=`),
+  entities such as `&amp;`, the doctype, and `<!-- -->` comments over several lines. The
+  contents of `<script>` and `<style>` are not colored as JavaScript or CSS.
+- **CSS** (`.css`): selectors (the text before `{` on a line), properties, numbers with units,
+  `#rgb` colors, strings, at-rules such as `@media`, `!important`, and `/* */` comments over
+  several lines. A selector over several lines is colored on its last line only.
+
+HTML and CSS have only block comments. Toggle line comment knows line markers only, so neither
+has a marker and the entry is disabled for them.
+
+### Rust
+
+Rust (`.rs`) uses regex rules only. Colored are keywords, primitive types (`i32`, `str` ...) and
+`String`, `Vec`, `Option`, `Result`, `Some`, `None`, `Ok`, `Err`, function calls and macros
+such as `println!`, numbers with `_` and suffixes (`1_000u32`, `0xff_u8`, `2.5e-3_f64`),
+attributes `#[...]` and `#![...]`, strings, byte strings, raw strings (`r"..."`, `r#"..."#`),
+char literals and lifetimes. `'a` and `'static` are lifetimes, `'a'` and `'\''` are chars.
+Strings, chars, lifetimes and `//` comments skip each other, so `"http://x"` and `'/'` are no
+comment and `"it's"` has no lifetime. The line comment marker is `//`.
+
+- `/* */` comments and raw strings with one or two `#` (`r#"..."#`, `r##"..."##`) span lines.
+- Rust nests block comments. Here a comment ends at its first `*/`, so in `/* a /* b */ c */`
+  the part ` c */` is not colored. Comments without nesting are colored correctly.
+- Normal strings and `r"..."` without `#` are colored only when they end on the same line.
 
 ## Syntax layer
 
