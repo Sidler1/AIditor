@@ -107,7 +107,8 @@ private slots:
     void updateIndentButton();
     void updateEncodingLabel();
     void updateReadOnlyLabel();
-    void updatePathLabel();
+    void updatePathLabel(); // text and tooltip of the current tab's path
+    void updatePathLabelVisibility();
 
 private:
     // Steps of the constructor, in this order. Later ones use what earlier ones create.

@@ -1,9 +1,12 @@
 // The indent item in the status bar of the real window: it shows the style of
 // the current editor ("Spaces: 4" / "Tabs"), follows tab changes and the
 // editor's indentStyleChanged(), and its menu sets the style for that file.
+// Also the path label, which gives way to status messages.
 #include <QtTest>
 
+#include <QLabel>
 #include <QMenu>
+#include <QStatusBar>
 #include <QSettings>
 #include <QTabWidget>
 #include <QToolButton>
@@ -192,7 +195,67 @@ private slots:
         QCOMPARE(checkedChoices(button), QStringList()); // the menu offers no 3
     }
 
+    // The path label and a status message share the left of the status bar:
+    // the label gives way to the message and comes back when it ends.
+    void pathLabelGivesWayToAStatusMessage()
+    {
+        const QString first = m_root + "/first.txt";
+        const QString second = m_root + "/second.txt";
+        writeFile(first, "one\n");
+        writeFile(second, "two\n");
+        startWindow();
+        QLabel *label = pathLabel();
+        QVERIFY(label);
+        QVERIFY(!label->isVisible()); // welcome page
+        m_window->openFile(first);
+        m_window->openFile(second);
+        QVERIFY(label->isVisible());
+        QVERIFY(label->text().endsWith("second.txt"));
+
+        // A file changed on disk is reloaded with a message.
+        writeFile(second, "two, changed\n");
+        QTRY_COMPARE(m_window->statusBar()->currentMessage(),
+                     "second.txt was changed on disk — reloaded");
+        QVERIFY(!label->isVisible());
+
+        // Changing tabs keeps the message readable.
+        auto *tabs = m_window->findChild<QTabWidget *>();
+        QVERIFY(tabs);
+        tabs->setCurrentWidget(editorAt(*m_window, first));
+        QVERIFY(!label->isVisible());
+
+        // A message that replaces it keeps the label hidden too.
+        m_window->statusBar()->showMessage("Saved 1 file(s)");
+        QVERIFY(!label->isVisible());
+
+        // When the message ends, the path of the current tab is back.
+        m_window->statusBar()->clearMessage();
+        QVERIFY(label->isVisible());
+        QVERIFY(label->text().endsWith("first.txt"));
+        QCOMPARE(label->toolTip(), first);
+
+        // Back on the welcome page the label stays hidden, also after a message.
+        QAction *closeTab = nullptr;
+        for (QAction *action : m_window->findChildren<QAction *>()) {
+            if (action->text() == "&Close tab")
+                closeTab = action;
+        }
+        QVERIFY(closeTab);
+        m_window->statusBar()->showMessage("Closing");
+        closeTab->trigger();
+        closeTab->trigger();
+        QCOMPARE(tabs->count(), 0);
+        QVERIFY(!label->isVisible());
+        m_window->statusBar()->clearMessage();
+        QVERIFY(!label->isVisible());
+    }
+
 private:
+    QLabel *pathLabel() const
+    {
+        return m_window->findChild<QLabel *>(QStringLiteral("statusPathLabel"));
+    }
+
     QToolButton *indentButton() const
     {
         return m_window->findChild<QToolButton *>(QStringLiteral("statusIndentButton"));
