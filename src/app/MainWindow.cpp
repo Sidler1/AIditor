@@ -1993,14 +1993,24 @@ void MainWindow::positionFindBar()
     // bar — where IntelliJ/VSCode attach the search widget. isHidden(), not
     // isVisible(): this also runs from resize events delivered while the
     // window itself is still becoming visible.
-    if (m_findBar->isHidden())
-        return;
     auto *group = qobject_cast<QTabWidget *>(m_findBar->parentWidget());
-    if (!group)
-        return;
-    const int top = group->tabBar()->isHidden() ? 0 : group->tabBar()->height();
-    m_findBar->setGeometry(0, top, group->width(), m_findBar->sizeHint().height());
-    m_findBar->raise();
+    if (!m_findBar->isHidden() && group) {
+        const int top = group->tabBar()->isHidden() ? 0 : group->tabBar()->height();
+        m_findBar->setGeometry(0, top, group->width(), m_findBar->sizeHint().height());
+        m_findBar->raise();
+    }
+    updateFindBarMargins(); // the height changes with Replace
+}
+
+void MainWindow::updateFindBarMargins()
+{
+    if (!m_findBar)
+        return; // the first group is configured before the bar exists
+    const auto *group =
+        m_findBar->isHidden() ? nullptr : qobject_cast<QTabWidget *>(m_findBar->parentWidget());
+    const auto *covered = group ? qobject_cast<EditorWidget *>(group->currentWidget()) : nullptr;
+    for (EditorWidget *editor : allEditors())
+        editor->setTopMargin(editor == covered ? m_findBar->height() : 0);
 }
 
 void MainWindow::positionDockSwitcherHide()
@@ -2045,6 +2055,7 @@ void MainWindow::positionDockSwitcherHide()
 void MainWindow::hideFindBar()
 {
     m_findBar->hide();
+    updateFindBarMargins(); // no editor keeps room for the bar
     // No group keeps marks; the bar still remembers the term for F3.
     for (QTabWidget *group : std::as_const(m_groups)) {
         if (auto *editor = qobject_cast<EditorWidget *>(group->currentWidget()))
@@ -2320,6 +2331,7 @@ void MainWindow::setActiveGroup(QTabWidget *group)
         positionFindBar();
     }
     syncToCurrentEditor();
+    updateFindBarMargins(); // a tab change moves the room to the new current editor
 }
 
 void MainWindow::syncToCurrentEditor()

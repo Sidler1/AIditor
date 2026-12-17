@@ -850,7 +850,43 @@ int EditorWidget::lineNumberAreaWidth() const
 void EditorWidget::updateLineNumberAreaWidth()
 {
     // 8px right margin so unwrapped text never touches the island edge.
-    setViewportMargins(lineNumberAreaWidth(), 0, 8, 0);
+    setViewportMargins(lineNumberAreaWidth(), m_topMargin, 8, 0);
+}
+
+void EditorWidget::updateLineNumberAreaGeometry()
+{
+    // Beside the viewport: it starts below the top margin too, so the numbers
+    // stay on the lines of their code.
+    const QRect cr = contentsRect();
+    m_lineNumberArea->setGeometry(QRect(cr.left(), cr.top() + m_topMargin, lineNumberAreaWidth(),
+                                        qMax(0, cr.height() - m_topMargin)));
+}
+
+void EditorWidget::setTopMargin(int pixels)
+{
+    pixels = qMax(0, pixels);
+    if (pixels == m_topMargin)
+        return;
+    QScrollBar *bar = verticalScrollBar();
+    const int value = bar->value();
+    const bool cursorShown = viewport()->rect().contains(cursorRect());
+    const int delta = pixels - m_topMargin;
+    m_topMargin = pixels;
+    updateLineNumberAreaWidth();
+    updateLineNumberAreaGeometry();
+    // The viewport moved by delta. Scrolled text keeps its place on screen:
+    // scroll by as many lines (the scroll bar of a plain text edit counts
+    // lines, so a rest of less than half a line remains). At the top of the
+    // file the text moves down instead, so the first line is not hidden.
+    if (value > 0) {
+        const QTextBlock first = firstVisibleBlock();
+        const qreal lineHeight = blockBoundingRect(first).height() / qMax(1, first.lineCount());
+        const int lines = qRound(delta / qMax(qreal(1), lineHeight));
+        bar->setValue(qMax(0, value + lines));
+    }
+    // A cursor that was on screen stays on screen.
+    if (cursorShown && !viewport()->rect().contains(cursorRect()))
+        ensureCursorVisible();
 }
 
 void EditorWidget::updateLineNumberArea(const QRect &rect, int dy)
@@ -867,8 +903,7 @@ void EditorWidget::updateLineNumberArea(const QRect &rect, int dy)
 void EditorWidget::resizeEvent(QResizeEvent *event)
 {
     QPlainTextEdit::resizeEvent(event);
-    const QRect cr = contentsRect();
-    m_lineNumberArea->setGeometry(QRect(cr.left(), cr.top(), lineNumberAreaWidth(), cr.height()));
+    updateLineNumberAreaGeometry();
     updateVisibleMarks();
 }
 

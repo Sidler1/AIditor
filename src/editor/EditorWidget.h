@@ -155,6 +155,16 @@ public:
     // The answer to hoverRequested(); ignored if the mouse has moved on.
     void showHover(int offset, const LspHover &hover);
 
+    // Free space in pixels above the text and the line numbers, for a bar the
+    // window lays over the top of the editor (the find bar). Scrolled text
+    // stays where it is on screen; at the top of the file it moves down, so
+    // the first line shows below the bar.
+    void setTopMargin(int pixels);
+    int topMargin() const
+    {
+        return m_topMargin;
+    }
+
     int lineNumberAreaWidth() const;
     void lineNumberAreaPaintEvent(QPaintEvent *event);
 
@@ -206,6 +216,7 @@ private:
     static bool exceedsDegradedThreshold(const QByteArray &bytes);
     void trimTrailingWhitespace();
     void updateLineNumberAreaWidth();
+    void updateLineNumberAreaGeometry();
     void updateLineNumberArea(const QRect &rect, int dy);
     QTextBlock lastVisibleBlock() const;
     void updateSyntaxText(int position, int removed, int added);
@@ -238,6 +249,7 @@ private:
 
     QString m_filePath;
     QWidget *m_lineNumberArea;
+    int m_topMargin = 0;
     SyntaxHighlighter *m_highlighter;
     SyntaxService *m_syntax = nullptr; // created for the first language with a grammar
     int m_syntaxLength = -1;           // of the text m_syntax knows; -1: no grammar
