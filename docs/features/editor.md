@@ -141,39 +141,5 @@ ends, the path of the current tab comes back. With no file open (the welcome pag
 ## Recovery copies
 
 Unsaved text survives a crash. Three seconds after the last change, the window keeps a copy of each
-tab with unsaved changes, also of untitled tabs. The copy goes when the tab is saved, when undo takes it
-back to the file, when its changes are discarded or the tab is closed, and when the window closes
-normally.
-
-At the next start, after the window is shown, a question names the kept files and untitled tabs:
-
-- **Restore** (the default, also Enter and Escape) opens each as unsaved changes. A file opens with the
-  kept text, one undo step away from the text on disk; an untitled tab stays untitled. Nothing is
-  saved until you save. The status bar says how many were restored.
-- **Discard** deletes the copies.
-
-If a file changed on disk since the copy was made (another time or size, or it was created or
-deleted), the question marks it "(changed on disk since)" and the status bar names it. The file is not
-written: its tab shows the kept text as unsaved changes, and undo shows what is on disk now. Saving is
-up to you.
-
-In code: `MainWindow::writeRecoveryCopies()` on a single-shot timer that each change restarts, so the
-text is copied only when it fires, never per key; `MainWindow::offerRecovery()`, called from
-`src/main.cpp`; the time and size of the file at load, reload and save from
-`EditorWidget::diskModifiedAtSync()` and `diskSizeAtSync()`.
-
-`RecoveryStore` (`src/editor/RecoveryStore.h`) keeps the copies:
-
-- The copies lie in `recovery` in the app data folder, `~/.local/share/AIditor/AIditor/recovery`.
-  Folders are made with mode 0700, copies are 0600. One JSON file per buffer holds the text, the
-  path of the file (empty for an untitled buffer), the time and size of the file on disk when it
-  was opened, and the name of an untitled buffer.
-- `write()` replaces the last copy of a buffer. A worker thread of its own writes it with
-  `QSaveFile`, in the order the copies were asked for. A text over 5 MB (UTF-8) is not written, and
-  an older copy of that buffer is removed. `remove()` drops a copy, `clear()` all of them.
-- Each window owns a folder of its own, with a lock file beside it (`QLockFile`). While the window
-  runs, no other window or process lists its copies. `list()` offers only folders whose lock is
-  stale, because the process that wrote them is gone; it takes them over, so a second window does
-  not offer them as well. Closing a window without `clear()` keeps its copies for the next start.
-- The plugin sandbox hides the folder like the memory and the settings, also if a folder around it
-  was granted.
+tab with unsaved changes, also of untitled tabs, and the next start offers Restore or Discard. What is
+kept, where, when it goes, and how a file changed on disk is handled: [Crash recovery](recovery.md).
