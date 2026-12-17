@@ -3,9 +3,10 @@
 ## Indentation
 
 Tab, Enter after an opener (`{`, `(`, `[`, and `:` in Python) and Tab on a selection of several lines
-insert the same indent: one tab, or spaces. With spaces, Tab fills up to the next tab stop, so `ab` and
-Tab gives `ab` and two spaces at a tab width of 4. Enter copies the indent as it is, but only the part
-before the cursor: Enter at the start of a line or inside its indent leaves that line's indent unchanged.
+insert the same indent: one tab, or spaces. With spaces, Tab fills up to the next level (see the width
+below), so `ab` and Tab gives `ab` and two spaces at a width of 4. Enter copies the indent as it is,
+but only the part before the cursor: Enter at the start of a line or inside its indent leaves that
+line's indent unchanged.
 Shift+Tab removes one tab or up to one level of spaces. Tab and Shift+Tab on a selection leave out a last
 line that the selection reaches only at its start, as when whole lines are selected.
 
@@ -21,12 +22,22 @@ Which of the two a file uses is decided in this order:
 4. The setting "Indent with spaces" (Settings → Appearance, next to "Tab width"; `indentWithSpaces`
    in the JSON, on by default).
 
-One level of spaces is as wide as the width of the choice for the file. Without a choice, a file that
-indents with spaces uses the width it clearly uses most: over the same lines, each step in from one
-non-empty line to the next votes for its size, from 2 to 8 columns, and one size must get more votes
-than any other. Blank lines, lines indented with tabs and the lines of a block comment after its `/*`
-line do not vote; continuation lines aligned under a bracket are outvoted. Otherwise a level is as
-wide as the tab width. The editor sends `indentStyleChanged()` when the style or this width changes.
+The width of one level of spaces, used by Tab, Shift+Tab and Enter after an opener, is decided in
+this order:
+
+1. The width of a choice for the file in the status bar.
+2. The width of the file, if the style found in the file is spaces: on load and on a reload from disk,
+   each step in from one non-empty line to the next over the same lines votes for its size, from 2 to
+   8 columns. The size with more votes than any other is the width. Blank lines, lines indented with
+   tabs and the lines of a block comment after its `/*` line do not vote. Steps of one column (the
+   ` * ` of a comment) and of more than 8 do not vote either, and continuation lines aligned under a
+   bracket are outvoted by the real levels. So a file indented by 2 spaces gets levels of 2, and
+   Enter after `  if (a) {` gives 4 spaces.
+3. The tab width setting (Settings → Appearance), if no size gets more votes than all others (no
+   steps, or a tie at the top), or if the style found in the file is not spaces. Changing the setting
+   does not change a width found in the file.
+
+The editor sends `indentStyleChanged()` when the style or this width changes.
 
 ### Indent in the status bar
 
@@ -37,9 +48,9 @@ no file open it is hidden.
 
 Click it for a menu with `Tabs`, `Spaces: 2`, `Spaces: 4` and `Spaces: 8`. The current style is
 checked; a width the menu does not offer, such as a tab width of 3, checks none. A choice applies to
-that file only, wins over the setting, the style of the file and the Makefile rule, and lasts while
-its tab is open. It changes how new indents are typed, not the text that is already there, and it does
-not mark the file as changed.
+that file only, wins over the setting, the style and width of the file and the Makefile rule, and lasts
+while its tab is open, also over a reload from disk. It changes how new indents are typed, not the
+text that is already there, and it does not mark the file as changed.
 
 ## Line comments
 
