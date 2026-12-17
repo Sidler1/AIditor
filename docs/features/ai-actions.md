@@ -288,8 +288,9 @@ lines takes longer than this:
 | Keystroke, and jump to other lines, with syntax colors | 50 ms each |
 | Keystroke and painting with 2000 problems | 50 ms |
 
-It tests the editor alone. **Nothing measures typing while an answer is streamed.** The design measured
-stalls there, and the rules against them are [not built yet](../design/ai-threat-model-budget-guardrails.md#8-what-is-built).
+It tests the editor alone. `bench_assistant` types while an answer of 64 KiB is streamed. Of all keys,
+95 % must be painted within 50 ms and the slowest within 100 ms. **This does not hold yet:** the rules
+against stalls are [not built](../design/ai-threat-model-budget-guardrails.md#8-what-is-built).
 
 ## Tests
 
@@ -301,6 +302,6 @@ stalls there, and the rules against them are [not built yet](../design/ai-threat
 | `tst_aipackage` | Package, rights, and its way through both transports |
 | `tst_refactorflow` | From the selection to the accepted change, and editing and saving without an assistant |
 | `tst_aieval` | What the budget loses, see [offline eval](ai-eval.md) |
-| `bench_editor` | The limits above |
+| `bench_editor`, `bench_assistant` | The limits above |
 
 How to run them: [testing](../testing.md).
