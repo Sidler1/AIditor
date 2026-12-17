@@ -42,6 +42,7 @@ Language cFamily(const QString &id, const QString &name, const QStringList &exte
     lang.blockRules = {
         {QStringLiteral("/*"), QStringLiteral("*/"), TokenKind::Comment},
     };
+    lang.lineComment = QStringLiteral("//");
     return lang;
 }
 
@@ -94,6 +95,7 @@ Language ecmaScript(const QString &id, const QString &name, const QStringList &e
         {QStringLiteral("/*"), QStringLiteral("*/"), TokenKind::Comment},
         {QStringLiteral("`"), QStringLiteral("`"), TokenKind::String},
     };
+    lang.lineComment = QStringLiteral("//");
     return lang;
 }
 
@@ -296,6 +298,7 @@ LanguageRegistry::LanguageRegistry()
             {QStringLiteral("\"\"\""), QStringLiteral("\"\"\""), TokenKind::String},
             {QStringLiteral("'''"), QStringLiteral("'''"), TokenKind::String},
         };
+        python.lineComment = QStringLiteral("#");
         m_languages.append(python);
     }
 
@@ -356,6 +359,7 @@ LanguageRegistry::LanguageRegistry()
             rule(kDoubleQuoted, TokenKind::String),
             rule(QStringLiteral("#[^\n]*"), TokenKind::Comment),
         };
+        cmake.lineComment = QStringLiteral("#");
         m_languages.append(cmake);
     }
 }

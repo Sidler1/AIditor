@@ -32,8 +32,19 @@
 #include <QtMath>
 
 #include <algorithm>
+#include <limits>
 
 namespace {
+
+// Spaces and tabs at the start of text.
+int leadingWhitespace(const QString &text)
+{
+    int length = 0;
+    while (length < text.size() &&
+           (text.at(length) == QLatin1Char(' ') || text.at(length) == QLatin1Char('\t')))
+        ++length;
+    return length;
+}
 
 class LineNumberArea : public QWidget {
 public:
@@ -1226,6 +1237,75 @@ void EditorWidget::indentSelection(bool outdent)
         }
     }
     cursor.endEditBlock();
+}
+
+void EditorWidget::toggleLineComment()
+{
+    if (isReadOnly() || !m_language || m_language->lineComment.isEmpty())
+        return;
+    const QString marker = m_language->lineComment;
+
+    QTextCursor selection = textCursor(); // the document moves it along with the edits
+    const QTextBlock first = document()->findBlock(selection.selectionStart());
+    QTextBlock last = document()->findBlock(selection.selectionEnd());
+    // A selection that ends at the start of a line does not take that line.
+    if (last != first && selection.selectionEnd() == last.position())
+        last = last.previous();
+
+    QList<QTextBlock> lines; // the non-empty ones
+    bool allCommented = true;
+    int column = std::numeric_limits<int>::max(); // the smallest indent
+    for (QTextBlock block = first; block.isValid(); block = block.next()) {
+        const QString text = block.text();
+        const int indent = leadingWhitespace(text);
+        if (indent < text.size()) {
+            lines.append(block);
+            allCommented = allCommented && text.mid(indent).startsWith(marker);
+            column = qMin(column, columnAfter(text.left(indent)));
+        }
+        if (block == last)
+            break;
+    }
+    if (lines.isEmpty())
+        return;
+
+    // Ends of the selection at the start of a line stay there.
+    const bool anchorAtStart =
+        selection.anchor() == document()->findBlock(selection.anchor()).position();
+    const bool positionAtStart = selection.positionInBlock() == 0;
+
+    QTextCursor edit(document());
+    edit.beginEditBlock();
+    for (const QTextBlock &block : std::as_const(lines)) {
+        const QString text = block.text();
+        const int indent = leadingWhitespace(text);
+        if (allCommented) {
+            int length = marker.size();
+            if (text.mid(indent + length, 1) == QLatin1String(" "))
+                ++length;
+            edit.setPosition(block.position() + indent);
+            edit.setPosition(block.position() + indent + length, QTextCursor::KeepAnchor);
+            edit.removeSelectedText();
+        } else {
+            // The longest part of the indent that does not reach past the
+            // column, so a tab wider than the smallest indent stays behind.
+            int at = 0;
+            while (at < indent && columnAfter(text.left(at + 1)) <= column)
+                ++at;
+            edit.setPosition(block.position() + at);
+            edit.insertText(marker + QLatin1Char(' '));
+        }
+    }
+    edit.endEditBlock();
+
+    const auto lineStart = [this](int position) {
+        return document()->findBlock(position).position();
+    };
+    const int anchor = anchorAtStart ? lineStart(selection.anchor()) : selection.anchor();
+    const int position = positionAtStart ? lineStart(selection.position()) : selection.position();
+    selection.setPosition(anchor);
+    selection.setPosition(position, QTextCursor::KeepAnchor);
+    setTextCursor(selection);
 }
 
 bool EditorWidget::canInsertFromMimeData(const QMimeData *source) const

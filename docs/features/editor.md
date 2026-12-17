@@ -35,6 +35,24 @@ that file only, wins over the setting, the style of the file and the Makefile ru
 its tab is open. It changes how new indents are typed, not the text that is already there, and it does
 not mark the file as changed.
 
+## Line comments
+
+Edit → Toggle line comment (Ctrl+/, also in the command palette and on the Keyboard page of the
+settings) comments out the line of the cursor or every line of the selection. A selection that ends at
+the start of a line leaves that line out.
+
+- The marker is `//` for C, C++, JavaScript and TypeScript and `#` for Python and CMake. JSON and plain
+  text have none; there the entry is disabled. It follows the language of the current tab, also after
+  a change in the language box.
+- If every non-empty line already starts with the marker (after its indent), the marker and one space
+  after it are removed. Otherwise each non-empty line gets the marker and a space, all in the same
+  column: the smallest indent of these lines, with tabs as wide as on screen. A tab wider than that
+  indent stays behind the marker.
+- Empty lines, and lines of only spaces or tabs, stay as they are.
+- It is one undo step, and the same lines stay selected. A read-only file is not changed.
+
+In code: `EditorWidget::toggleLineComment()`, with the marker in `Language::lineComment`.
+
 ## Path in the status bar
 
 The left of the status bar shows the path of the current file, relative to the open folder if it lies

@@ -163,6 +163,7 @@ private:
     void startAiAction(const Action &action);
     void updateAiAvailability();
     void updateCodeActions();
+    void updateCommentAction(); // enabled when the current language has a line comment
     void saveSession();
     void recordRecent(const QString &key, const QString &path);
     void rebuildRecentMenus();
@@ -239,6 +240,7 @@ private:
     QMenu *m_pluginsMenu = nullptr;
     QMenu *m_recentFilesMenu = nullptr;
     QMenu *m_recentFoldersMenu = nullptr;
+    QAction *m_actionToggleComment = nullptr;
     QAction *m_actionOpenFolder = nullptr;
     QAction *m_actionSettings = nullptr;
     QAction *m_actionInstallPlugin = nullptr;

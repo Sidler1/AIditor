@@ -451,6 +451,13 @@ QMenu *MainWindow::createEditMenu()
     auto *actionSelectAll =
         editorAction(tr("Select &all"), &QPlainTextEdit::selectAll, QKeySequence::SelectAll);
 
+    m_actionToggleComment = new QAction(tr("Toggle line co&mment"), this);
+    m_actionToggleComment->setShortcut(QKeySequence(QStringLiteral("Ctrl+/")));
+    connect(m_actionToggleComment, &QAction::triggered, this, [this] {
+        if (auto *editor = currentEditor())
+            editor->toggleLineComment();
+    });
+
     auto *actionFind = new QAction(tr("&Find…"), this);
     actionFind->setShortcut(QKeySequence::Find);
     connect(actionFind, &QAction::triggered, this, [this] { showFindBar(false); });
@@ -494,6 +501,8 @@ QMenu *MainWindow::createEditMenu()
     editMenu->addActions({actionUndo, actionRedo});
     editMenu->addSeparator();
     editMenu->addActions({actionCut, actionCopy, actionPaste, actionSelectAll});
+    editMenu->addSeparator();
+    editMenu->addAction(m_actionToggleComment);
     editMenu->addSeparator();
     editMenu->addActions({actionFind, actionReplace, actionFindNext, actionFindPrevious});
     editMenu->addAction(actionFindInFiles);
@@ -1446,6 +1455,12 @@ void MainWindow::updateCodeActions()
         action->setEnabled(available);
 }
 
+void MainWindow::updateCommentAction()
+{
+    const EditorWidget *editor = currentEditor();
+    m_actionToggleComment->setEnabled(editor && !editor->language()->lineComment.isEmpty());
+}
+
 void MainWindow::recordRecent(const QString &key, const QString &path)
 {
     QSettings settings;
@@ -1675,8 +1690,10 @@ void MainWindow::insertEditorTab(EditorWidget *editor)
         }
     });
     connect(editor, &EditorWidget::languageChanged, this, [this, editor] {
-        if (editor == currentEditor())
+        if (editor == currentEditor()) {
             updateLanguageBox();
+            updateCommentAction();
+        }
     });
     connect(editor, &EditorWidget::zoomRequested, this, [this](int steps) {
         m_zoom = qMax(1 - SettingsDialog::editorFont().pointSize(), m_zoom + steps);
@@ -2316,6 +2333,7 @@ void MainWindow::syncToCurrentEditor()
     updateReadOnlyLabel();
     updatePathLabel();
     updateCodeActions();
+    updateCommentAction();
     // Carry an open search over to the newly focused editor. Only that editor
     // shows matches, so the one that is left drops its search.
     auto *current = currentEditor();

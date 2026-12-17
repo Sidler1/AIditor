@@ -38,6 +38,7 @@ struct Language {
     QStringList fileNames;  // exact matches, e.g. "CMakeLists.txt"
     QList<HighlightRule> rules;
     QList<BlockRule> blockRules;
+    QString lineComment; // starts a line comment, such as "//"; empty: the language has none
 };
 
 class LanguageRegistry {
