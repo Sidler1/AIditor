@@ -35,7 +35,7 @@ class PluginProcess;
 //
 // The transcript renders one widget per message (role caption + markdown body
 // + syntax-highlighted code blocks) inside a scroll area; streamed deltas only
-// update the last message, never rebuild the transcript.
+// update the last message, see AssistantMessageWidget.
 class AssistantDock : public QDockWidget {
     Q_OBJECT
 
