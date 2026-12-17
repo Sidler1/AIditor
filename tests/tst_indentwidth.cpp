@@ -101,6 +101,22 @@ private slots:
             << "ci.yml" << QByteArray("jobs:\n  build:\n    steps:\n      - run: make\n") << 2;
         QTest::newRow("text, 8 spaces")
             << "notes.txt" << QByteArray("Notes\n        one\n                two\n") << 8;
+        // Lines of only whitespace, also the last one, neither vote nor
+        // break the step between the lines around them.
+        QTest::newRow("whitespace-only lines")
+            << "notes.txt"
+            << QByteArray("a\n"
+                          "   \n"
+                          "  b\n"
+                          "     \n"
+                          "  \t \n"
+                          "\t\n"
+                          "  \xc2\xa0 \n" // a no-break space
+                          "    c\n"
+                          "       \n"
+                          "      d\n"
+                          "         ")
+            << 2;
     }
 
     void detectsTheWidth()

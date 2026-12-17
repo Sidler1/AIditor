@@ -1544,10 +1544,13 @@ void EditorWidget::detectIndentStyle()
             inComment = !text.contains(QLatin1String("*/"));
             continue;
         }
+        // Lines of only whitespace were skipped above; the bounds stay checked.
         int indent = 0;
-        while (text.at(indent) == QLatin1Char(' '))
+        while (indent < text.size() && text.at(indent) == QLatin1Char(' '))
             ++indent;
         const QStringView rest = QStringView(text).mid(indent);
+        if (rest.isEmpty())
+            continue;
         if (rest.front() == QLatin1Char('\t')) {
             previous = -1; // indented with tabs
             continue;
