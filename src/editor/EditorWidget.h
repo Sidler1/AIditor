@@ -119,6 +119,12 @@ public:
     // to the next multiple of indentWidth().
     QString indentText(int column = 0) const;
 
+    // Comments out the cursor line or the selected lines with the line comment
+    // marker of the language, or, if all non-empty ones are commented, removes
+    // the marker and one space after it. One undo step; does nothing in a
+    // read-only file or a language without a marker.
+    void toggleLineComment();
+
     // Zoom is a window-wide point-size delta over the configured base font;
     // the window owns the level and applies it to every editor.
     void setBaseFont(const QFont &font);
