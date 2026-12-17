@@ -36,6 +36,12 @@ public:
     // Expands a leading "~" and strips a ":ro" suffix (reported via readOnly).
     static QString expandPath(QString path, bool *readOnly = nullptr);
 
+    // Why no plugin may get this entry of "paths" or of the user's paths, or an empty
+    // string. Refuses /run, /var/run and XDG_RUNTIME_DIR, what lies in them, every
+    // folder around them and links to all of these: a socket there leads around the
+    // proxy. wrap() leaves such an entry out, but a plugin should not start with one.
+    static QString pathProblem(const QString &entry);
+
     // User-configured paths granted to all plugins (settings).
     static QStringList userExtraPaths();
     static void setUserExtraPaths(const QStringList &paths);

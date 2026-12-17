@@ -43,6 +43,19 @@ PluginProcess::~PluginProcess()
 
 QString PluginProcess::useSandbox(const QStringList &extraPaths)
 {
+    // Again, since a path can have become a link after the manifest was read.
+    for (const QString &path : std::as_const(m_manifest.sandboxPaths)) {
+        const QString problem = PluginSandbox::pathProblem(path);
+        if (!problem.isEmpty())
+            return problem;
+    }
+    for (const QString &path : extraPaths) {
+        const QString problem = PluginSandbox::pathProblem(path);
+        if (!problem.isEmpty())
+            return tr("%1 (Settings > Plugins > Additional allowed paths)").arg(problem);
+    }
+
+    const QString proxyFailed = tr("no network proxy: %1");
     QString socket;
     if (m_manifest.usesNetwork()) {
         // Not in /tmp, which a user may open to other plugins.
@@ -50,12 +63,12 @@ QString PluginProcess::useSandbox(const QStringList &extraPaths)
             QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) +
             QStringLiteral("/aiditor-XXXXXX"));
         if (!m_proxyFolder->isValid())
-            return m_proxyFolder->errorString();
+            return proxyFailed.arg(m_proxyFolder->errorString());
         socket = m_proxyFolder->filePath(QStringLiteral("proxy"));
         m_proxy = std::make_unique<NetworkProxy>(m_manifest);
         const QString error = m_proxy->listen(socket);
         if (!error.isEmpty())
-            return error;
+            return proxyFailed.arg(error);
     }
     m_launchCommand = PluginSandbox::wrap(m_manifest, m_projectRoot, extraPaths, socket);
     return {};
