@@ -221,7 +221,7 @@ itself (`PathConfinement`, `AssistantTools`):
 - The sandbox keeps the folder it was started with. After another project was
   opened, restart the plugin.
 - Folders the user adds under **Settings > Plugins > Additional allowed paths** are
-  open to all plugins.
+  open to all plugins. Some folders are [refused](plugin-permissions.md#refused-paths).
 - Without `bwrap` there is no sandbox at all, and the dialog warns about it.
 
 ## Rights and approval
@@ -242,8 +242,8 @@ cmake --build build && ctest --test-dir build
 
 | Test | Covers here |
 |---|---|
-| `tst_manifest` | Valid and invalid rights, and that no right shares the network of the host |
-| `tst_pluginsandbox` | The way of a plugin to the network: arguments for `bwrap`, relay and proxy |
+| `tst_manifest` | Valid and invalid rights, refused paths, and that no right shares the network of the host |
+| `tst_pluginsandbox` | The way of a plugin to the network: arguments for `bwrap`, relay and proxy. That a refused path keeps a plugin from starting |
 | `tst_networkproxy` | Which hosts the proxy lets through |
 | `tst_pathconfinement` | Links, `..`, absolute paths and other ways out of the project |
 | `tst_pluginhost` | Tools, errors, limits, runs and the dialog for rights |

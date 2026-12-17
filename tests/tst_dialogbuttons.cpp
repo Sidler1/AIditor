@@ -331,6 +331,24 @@ private slots:
         QCOMPARE(readFile(installed), after);
     }
 
+    void refusedPluginNamesTheReason()
+    {
+        const QString source = m_root + "/plugin";
+        writeFile(source + "/plugin.json",
+                  R"({"id": "refused", "name": "R", "command": ["true"], "paths": ["/run"]})");
+        MainWindow window;
+        window.show();
+        QString text;
+        withDialog<QFileDialog>(&window, [&](QFileDialog *dialog) {
+            withDialog<QMessageBox>(&window, [&](QMessageBox *box) { text = box->text(); });
+            dialog->findChild<QLineEdit *>("fileNameEdit")->setText(source);
+            clickButton(dialog, "&Choose");
+        });
+        QMetaObject::invokeMethod(&window, "installPlugin");
+        QVERIFY2(text.contains("path '/run' is not allowed"), qPrintable(text));
+        QVERIFY(!QFile::exists(PluginHost::installRoot() + "/refused"));
+    }
+
 private:
     QTemporaryDir m_environment;
     GermanTranslator m_german;

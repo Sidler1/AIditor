@@ -147,12 +147,10 @@ bool PluginHost::startPlugin(const QString &id, QWidget *dialogParent)
         PluginSandbox::createAppFolders();
         const QString error = plugin->useSandbox(PluginSandbox::userExtraPaths());
         if (!error.isEmpty()) {
-            // Never with the open network instead.
-            qWarning("[plugin %s] no network proxy: %s", qPrintable(id), qPrintable(error));
-            if (m_services) {
-                m_services->showMessage(
-                    tr("%1 cannot start: its network proxy failed.").arg(manifest.name));
-            }
+            // Never with the open network or without the sandbox instead.
+            qWarning("[plugin %s] %s", qPrintable(id), qPrintable(error));
+            if (m_services)
+                m_services->showMessage(tr("%1 cannot start: %2").arg(manifest.name, error));
             delete plugin;
             return false;
         }
