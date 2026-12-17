@@ -23,6 +23,19 @@ parses. Both ways of coloring use the same colors, set in
 The regex rules always run too, because they color the text until a tree is
 ready. Code blocks in the assistant panel only use the regex rules.
 
+### Markdown and YAML
+
+Both use regex rules only.
+
+- **Markdown** (`.md`, `.markdown`): headings, `*em*` and `_em_`, `**strong**`, inline code,
+  links, list markers, quotes and `<!-- -->` comments. Fenced code (```` ``` ```` or `~~~`) spans
+  lines and is shown as code, with nothing inside colored. A fence closes at the next fence
+  marker, even one in the middle of a line. There is no line comment marker.
+- **YAML** (`.yml`, `.yaml`): keys, quoted strings, `true`/`false`/`null`, numbers, anchors,
+  aliases, tags, `---`/`...` and `%` directives. A `#` is a comment at the start or after a
+  space, not inside a quoted string. The line comment marker is `#`. Block scalars (`|`, `>`)
+  and strings over several lines are not recognized.
+
 ## Syntax layer
 
 `src/syntax/` needs only Qt Core and shows no tree-sitter types in its API.
