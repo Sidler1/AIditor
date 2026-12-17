@@ -15,6 +15,7 @@ target_compile_definitions(tst_manifest PRIVATE
 aiditor_test(tst_encoding)
 aiditor_test(tst_search)
 aiditor_test(tst_findinfiles)
+aiditor_test(tst_projectfileindex)
 aiditor_test(tst_explorerrename)
 aiditor_test(tst_explorerdelete)
 aiditor_test(tst_explorerhidden)
