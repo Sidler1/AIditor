@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <optional>
 
 // Plain values the LSP client hands to the rest of the app. Paths are absolute
 // and local.
@@ -36,6 +37,60 @@ struct LspHover {
     bool markdown = false;
 
     bool operator==(const LspHover &) const = default;
+};
+
+// Plain text only: snippets, additional edits and commands are not used.
+struct LspCompletionItem {
+    enum class Kind : std::uint8_t {
+        None, // not sent or unknown
+        Text,
+        Method,
+        Function,
+        Constructor,
+        Field,
+        Variable,
+        Class,
+        Interface,
+        Module,
+        Property,
+        Unit,
+        Value,
+        Enum,
+        Keyword,
+        Snippet,
+        Color,
+        File,
+        Reference,
+        Folder,
+        EnumMember,
+        Constant,
+        Struct,
+        Event,
+        Operator,
+        TypeParameter,
+    };
+
+    QString label;
+    QString filterText; // the label if the server sent none
+    QString sortText;   // the label if the server sent none
+    QString insertText; // what replaces range
+    // The range to replace, on the line of the request. nullopt: the word
+    // before the position.
+    std::optional<LspRange> range;
+    Kind kind = Kind::None;
+
+    bool operator==(const LspCompletionItem &) const = default;
+};
+
+struct LspCompletion {
+    QList<LspCompletionItem> items; // sorted by sortText
+    // Typing on should ask again: the server said so, or items were cut.
+    bool incomplete = false;
+    // Of the document when the request was sent; compare with
+    // LspClient::documentVersion() to drop a late answer.
+    int documentVersion = 0;
+
+    bool operator==(const LspCompletion &) const = default;
 };
 
 struct LspDiagnostic {

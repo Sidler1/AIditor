@@ -6,6 +6,11 @@ It serves the text of open documents, so the answers show what the client sent:
   definition   the first occurrence of the word under the cursor
   references   all occurrences of that word
   diagnostics  one for each line with the word "error", on open and change
+  completion   nothing, except on these lines:
+                 !items    a list of items with every kind of text and range
+                 !many     a CompletionList of 250 items, sortText in reverse
+                 !partial  a CompletionList with isIncomplete
+                 !defer    answer with the next !flush hover
 
 A hover over one of these lines does something else. Nothing here sleeps.
   !defer     answer later
@@ -27,6 +32,8 @@ Options:
   --mute           never answer "initialize"
   --ignore-exit    stay alive after "shutdown" and "exit"
   --sync JSON      the textDocumentSync capability, default 1 (full text)
+  --completion JSON
+                   the completionProvider capability, null for none
 """
 
 import argparse
@@ -41,6 +48,8 @@ parser.add_argument("--log")
 parser.add_argument("--mute", action="store_true")
 parser.add_argument("--ignore-exit", action="store_true")
 parser.add_argument("--sync", type=json.loads, default=1)
+parser.add_argument("--completion", type=json.loads,
+                    default={"triggerCharacters": [".", "->", "", 5]})
 options = parser.parse_args()
 
 documents = {}  # uri -> text
@@ -124,6 +133,35 @@ def hover(request_id, uri, line):
             answer(*deferred.pop())
 
 
+def complete(request_id, line):
+    if line == "!items":
+        result = [
+            {"label": "grün", "kind": 6, "filterText": "gr", "sortText": "b",
+             "textEdit": {"range": span(0, 1, 6), "newText": "grün()"}},
+            {"label": "plain"},
+            {"label": "ins", "insertText": "inserted", "kind": 99},
+            {"label": "snip", "insertText": "f(${1:x})", "insertTextFormat": 2},
+            {"label": "both", "kind": 3,
+             "textEdit": {"newText": "replaced", "insert": span(0, 1, 3),
+                          "replace": span(0, 1, 6)},
+             "additionalTextEdits": [{"range": span(0, 0, 0), "newText": "#include <x>\n"}],
+             "command": {"title": "run", "command": "fake.run"}},
+            {"kind": 1, "insertText": "no label"},
+        ]
+    elif line == "!many":
+        result = {"isIncomplete": False,
+                  "items": [{"label": "item%03d" % i, "sortText": "%03d" % (249 - i)}
+                            for i in range(250)]}
+    elif line == "!partial":
+        result = {"isIncomplete": True, "items": [{"label": "a"}]}
+    elif line == "!defer":
+        deferred.append((request_id, [{"label": "late"}]))
+        return
+    else:
+        result = None
+    answer(request_id, result)
+
+
 def handle(message):
     global rest
     write(rest)
@@ -137,7 +175,10 @@ def handle(message):
                                            "value": str(message["error"]["code"])}})
     elif method == "initialize":
         if not options.mute:
-            answer(request_id, {"capabilities": {"textDocumentSync": options.sync}})
+            capabilities = {"textDocumentSync": options.sync}
+            if options.completion is not None:
+                capabilities["completionProvider"] = options.completion
+            answer(request_id, {"capabilities": capabilities})
     elif method == "shutdown":
         answer(request_id, None)
     elif method == "exit":
@@ -156,6 +197,9 @@ def handle(message):
         line = documents.get(uri, "").split("\n")[position["line"]]
         if method == "textDocument/hover":
             hover(request_id, uri, line)
+            return
+        if method == "textDocument/completion":
+            complete(request_id, line)
             return
         at = position["character"]
         word = next(found.group() for found in re.finditer(r"\w+", line)
