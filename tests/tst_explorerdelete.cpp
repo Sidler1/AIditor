@@ -43,9 +43,26 @@ QStringList deleteInExplorer(FileTreeDock *dock, const QString &path, QList<Answ
     auto *model = qobject_cast<QFileSystemModel *>(view->model());
     if (!model)
         return {};
-    if (!QTest::qWaitFor([&] { return view->visualRect(model->index(path)).isValid(); }))
+    // Wait until the model lists the item itself. model->index(path) would add
+    // it at once, and a listing of the folder from before the item existed could
+    // then remove that row while the menu is open.
+    const auto listed = [&] {
+        const QModelIndex parent = view->rootIndex();
+        for (int row = 0; row < model->rowCount(parent); ++row) {
+            const QModelIndex child = model->index(row, 0, parent);
+            if (model->filePath(child) == path)
+                return child;
+        }
+        return QModelIndex();
+    };
+    if (!QTest::qWaitFor([&] { return view->visualRect(listed()).isValid(); }))
         return {QStringLiteral("<not in the tree>")};
-    const QModelIndex index = model->index(path);
+    const QModelIndex index = listed();
+    view->setCurrentIndex(index);
+    if (!QTest::qWaitFor([&] {
+            return view->currentIndex() == index && view->selectionModel()->isSelected(index);
+        }))
+        return {QStringLiteral("<not selected>")};
 
     QStringList asked;
     auto *timer = new QTimer(dock);
