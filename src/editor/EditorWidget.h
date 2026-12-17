@@ -40,6 +40,10 @@ public:
     bool loadFile(const QString &path);
     // Shows content as the file at path, which is not read and may be missing.
     void loadContent(const QString &path, const QByteArray &content);
+    // The file was renamed or moved on disk to path: shows it under the new path
+    // (title, language, file watch) without reading it, so unsaved edits and
+    // the undo history stay.
+    void setPathAfterRename(const QString &path);
     // Saves to the given path, or to the current file path if empty.
     bool saveFile(const QString &path = {});
     // Asked with the target right before each save; false cancels it.

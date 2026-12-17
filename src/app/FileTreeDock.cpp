@@ -161,14 +161,17 @@ void FileTreeDock::renameEntry(const QModelIndex &index)
         QInputDialog::getText(this, tr("Rename"), tr("New name:"), QLineEdit::Normal, oldName, &ok);
     if (!ok || newName.isEmpty() || newName == oldName)
         return;
-    const QString dir = QFileInfo(m_model->filePath(index)).absolutePath();
-    const QString target = QDir(dir).filePath(newName);
+    const QString source = m_model->filePath(index);
+    const QString target = QDir(QFileInfo(source).absolutePath()).filePath(newName);
     if (QFileInfo::exists(target)) {
         QMessageBox::warning(this, tr("Rename"), tr("\"%1\" already exists.").arg(newName));
         return;
     }
-    if (!QFile::rename(m_model->filePath(index), target))
+    if (!QFile::rename(source, target)) {
         QMessageBox::warning(this, tr("Rename"), tr("Could not rename to \"%1\".").arg(newName));
+        return;
+    }
+    emit renamed(source, target);
 }
 
 void FileTreeDock::deleteEntry(const QModelIndex &index)

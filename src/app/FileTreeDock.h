@@ -24,6 +24,8 @@ signals:
     void fileActivated(const QString &path);
     // Current git branch of the open folder ("" when not a repo).
     void branchChanged(const QString &branch);
+    // A file or folder was renamed on disk from oldPath to newPath (both absolute).
+    void renamed(const QString &oldPath, const QString &newPath);
 
 private:
     void showContextMenu(const QPoint &pos);
