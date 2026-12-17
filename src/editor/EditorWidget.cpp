@@ -1,6 +1,7 @@
 #include "EditorWidget.h"
 
 #include "CodeTooltip.h"
+#include "CompletionPopup.h"
 #include "Language.h"
 #include "OverlayScrollBar.h"
 #include "SyntaxHighlighter.h"
@@ -149,6 +150,7 @@ EditorWidget::EditorWidget(QWidget *parent)
             m_lastCursorBlock = block;
             m_lineNumberArea->update();
         }
+        updateCompletion();
         updateBracketMatch();
         // With a search open, moving the cursor moves the *current* match —
         // re-mark it (visible region only; calls applyExtraSelections itself).
@@ -978,9 +980,11 @@ void EditorWidget::setTopMargin(int pixels)
 
 void EditorWidget::updateLineNumberArea(const QRect &rect, int dy)
 {
-    if (dy != 0)
+    if (dy != 0) {
         m_lineNumberArea->scroll(0, dy);
-    else
+        if (m_completion && m_completion->isVisible())
+            placeCompletion(); // stays at its word
+    } else
         m_lineNumberArea->update(0, rect.y(), m_lineNumberArea->width(), rect.height());
 
     if (rect.contains(viewport()->rect()))
@@ -1052,8 +1056,10 @@ void EditorWidget::setCodeNavigation(bool available)
         return;
     m_codeNavigation = available;
     viewport()->setMouseTracking(available);
-    if (!available)
+    if (!available) {
         viewport()->setCursor(Qt::IBeamCursor);
+        cancelCompletion();
+    }
 }
 
 // The character that is drawn at a point of the viewport, or -1.
@@ -1171,6 +1177,8 @@ void EditorWidget::keyReleaseEvent(QKeyEvent *event)
 
 void EditorWidget::keyPressEvent(QKeyEvent *event)
 {
+    if (handleCompletionKey(event))
+        return;
     if (event->key() == Qt::Key_Control)
         updateLinkCursor(viewport()->mapFromGlobal(QCursor::pos()), Qt::ControlModifier);
     // Escape from the editor closes the find bar (the window decides whether
@@ -1179,9 +1187,199 @@ void EditorWidget::keyPressEvent(QKeyEvent *event)
         emit escapePressed();
         return;
     }
-    if (handleIndent(event) || handleAutoPair(event) || handleAutoIndent(event))
+    if (!handleIndent(event) && !handleAutoPair(event) && !handleAutoIndent(event))
+        QPlainTextEdit::keyPressEvent(event);
+    requestCompletionAfter(event->text());
+}
+
+void EditorWidget::focusOutEvent(QFocusEvent *event)
+{
+    QPlainTextEdit::focusOutEvent(event);
+    if (event->reason() != Qt::PopupFocusReason)
+        cancelCompletion();
+}
+
+// --- Completion --------------------------------------------------------------
+
+void EditorWidget::setCompletionTriggers(const QStringList &triggers)
+{
+    m_completionTriggers = triggers;
+    m_completionTriggers.removeAll(QString());
+}
+
+void EditorWidget::requestCompletion()
+{
+    if (!m_codeNavigation || isReadOnly())
         return;
-    QPlainTextEdit::keyPressEvent(event);
+    const QTextCursor cursor = textCursor();
+    if (cursor.hasSelection())
+        return;
+    const QString line = cursor.block().text();
+    int column = cursor.positionInBlock();
+    while (column > 0 && TextPositions::isWordCharacter(line.at(column - 1)))
+        --column;
+    m_completionStart = cursor.block().position() + column;
+    m_completionAsked = cursor.position();
+    if (m_completion)
+        m_completion->hide(); // until the answer is there
+    emit completionRequested(m_completionAsked);
+}
+
+// After a key that typed text: a trigger character asks for completions.
+void EditorWidget::requestCompletionAfter(const QString &typed)
+{
+    if (typed.isEmpty() || m_completionTriggers.isEmpty() || !m_codeNavigation)
+        return;
+    const QTextCursor cursor = textCursor();
+    QString before; // the line up to the caret, only read for a possible trigger
+    for (const QString &trigger : std::as_const(m_completionTriggers)) {
+        if (trigger.back() != typed.back())
+            continue;
+        if (before.isNull())
+            before = cursor.block().text().left(cursor.positionInBlock());
+        if (before.endsWith(trigger)) {
+            requestCompletion();
+            return;
+        }
+    }
+}
+
+void EditorWidget::showCompletion(int offset, const LspCompletion &completion)
+{
+    if (m_completionStart < 0 || offset != m_completionAsked)
+        return;
+    m_completionAsked = -1;
+    if (completion.items.isEmpty()) {
+        cancelCompletion();
+        return;
+    }
+    if (!m_completion) {
+        m_completion = new CompletionPopup(viewport());
+        connect(m_completion, &CompletionPopup::chosen, this, &EditorWidget::acceptCompletion);
+    }
+    const QTextCursor cursor = textCursor();
+    m_completionLine = cursor.block().length();
+    m_completionCaret = cursor.position();
+    m_completion->setItems(completion.items);
+    updateCompletion();
+}
+
+void EditorWidget::retryCompletion(int offset)
+{
+    if (m_completionStart >= 0 && offset == m_completionAsked)
+        requestCompletion();
+}
+
+// Ends completion once the caret leaves the word, and filters the list.
+void EditorWidget::updateCompletion()
+{
+    if (m_completionStart < 0)
+        return;
+    const QTextCursor cursor = textCursor();
+    const QTextBlock block = cursor.block();
+    const int caret = cursor.position();
+    if (cursor.hasSelection() || caret < m_completionStart ||
+        m_completionStart < block.position()) {
+        cancelCompletion();
+        return;
+    }
+    const QString typed =
+        block.text().mid(m_completionStart - block.position(), caret - m_completionStart);
+    if (!std::ranges::all_of(typed, TextPositions::isWordCharacter)) {
+        cancelCompletion();
+        return;
+    }
+    if (!m_completion || m_completionAsked >= 0)
+        return; // no answer yet
+    if (m_completion->filter(typed) == 0) {
+        m_completion->hide(); // typing back can show it again
+        return;
+    }
+    placeCompletion();
+    m_completion->show();
+}
+
+void EditorWidget::placeCompletion()
+{
+    QTextCursor start(document());
+    start.setPosition(m_completionStart);
+    m_completion->place(cursorRect(start));
+}
+
+bool EditorWidget::handleCompletionKey(QKeyEvent *event)
+{
+    if (m_completionStart < 0)
+        return false;
+    const bool shown = m_completion && m_completion->isVisible();
+    if (event->key() == Qt::Key_Escape) {
+        cancelCompletion();
+        return shown; // else Escape does what it does without completion
+    }
+    if (!shown || (event->modifiers() & ~Qt::KeypadModifier) != Qt::NoModifier)
+        return false;
+    switch (event->key()) {
+    case Qt::Key_Up:
+        m_completion->moveCurrent(-1);
+        return true;
+    case Qt::Key_Down:
+        m_completion->moveCurrent(1);
+        return true;
+    case Qt::Key_PageUp:
+        m_completion->moveCurrent(1 - CompletionPopup::kVisibleRows);
+        return true;
+    case Qt::Key_PageDown:
+        m_completion->moveCurrent(CompletionPopup::kVisibleRows - 1);
+        return true;
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+    case Qt::Key_Tab:
+        acceptCompletion();
+        return true;
+    default:
+        return false;
+    }
+}
+
+// Replaces the range the server named, or else the typed word, in one undo step.
+void EditorWidget::acceptCompletion()
+{
+    const LspCompletionItem *item = m_completion ? m_completion->currentCompletion() : nullptr;
+    if (m_completionStart < 0 || !item)
+        return;
+    const QString text = item->insertText;
+    const std::optional<LspRange> range = item->range;
+    const QTextCursor caret = textCursor();
+    const QTextBlock block = caret.block();
+    int start = m_completionStart;
+    int end = caret.position();
+    if (range && range->start.line == block.blockNumber() && range->end.line == range->start.line) {
+        // The server counted on the line as it was; typing since moved its end.
+        const int shift = block.length() - m_completionLine;
+        const int from = block.position() + range->start.character;
+        int to = block.position() + range->end.character;
+        if (to >= m_completionCaret)
+            to += shift;
+        if (from <= caret.position() && from <= to && to < block.position() + block.length()) {
+            start = from;
+            end = to;
+        }
+    }
+    cancelCompletion();
+    QTextCursor cursor(document());
+    cursor.setPosition(start);
+    cursor.setPosition(end, QTextCursor::KeepAnchor);
+    cursor.beginEditBlock();
+    cursor.insertText(text);
+    cursor.endEditBlock();
+    setTextCursor(cursor);
+}
+
+void EditorWidget::cancelCompletion()
+{
+    m_completionStart = -1;
+    m_completionAsked = -1;
+    if (m_completion)
+        m_completion->hide();
 }
 
 void EditorWidget::wheelEvent(QWheelEvent *event)

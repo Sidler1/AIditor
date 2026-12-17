@@ -5,15 +5,11 @@
 
 #include <algorithm>
 
-namespace {
-
-bool isWordCharacter(QChar c)
+bool TextPositions::isWordCharacter(QChar c)
 {
     // Surrogates: letters outside of the basic plane are rare but valid.
     return c.isLetterOrNumber() || c == QLatin1Char('_') || c.isSurrogate();
 }
-
-} // namespace
 
 LspPosition TextPositions::fromOffset(const QTextDocument *document, int offset)
 {

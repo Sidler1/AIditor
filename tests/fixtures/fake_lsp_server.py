@@ -11,6 +11,9 @@ It serves the text of open documents, so the answers show what the client sent:
                  !many     a CompletionList of 250 items, sortText in reverse
                  !partial  a CompletionList with isIncomplete
                  !defer    answer with the next !flush hover
+                 !words…   every word of the document but "words", sorted
+                 !edit…    one item whose edit replaces the line up to the
+                           caret with "done"
 
 A hover over one of these lines does something else. Nothing here sleeps.
   !defer     answer later
@@ -133,8 +136,15 @@ def hover(request_id, uri, line):
             answer(*deferred.pop())
 
 
-def complete(request_id, line):
-    if line == "!items":
+def complete(request_id, uri, line, position):
+    if line.startswith("!words"):
+        words = set(re.findall(r"\w+", documents[uri])) - {"words"}
+        result = [{"label": word} for word in sorted(words)]
+    elif line.startswith("!edit"):
+        result = [{"label": "<b>edited</b>", "filterText": "edited",
+                   "textEdit": {"range": span(position["line"], 0, position["character"]),
+                                "newText": "done"}}]
+    elif line == "!items":
         result = [
             {"label": "grün", "kind": 6, "filterText": "gr", "sortText": "b",
              "textEdit": {"range": span(0, 1, 6), "newText": "grün()"}},
@@ -199,7 +209,7 @@ def handle(message):
             hover(request_id, uri, line)
             return
         if method == "textDocument/completion":
-            complete(request_id, line)
+            complete(request_id, uri, line, position)
             return
         at = position["character"]
         word = next(found.group() for found in re.finditer(r"\w+", line)

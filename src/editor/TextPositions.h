@@ -20,6 +20,8 @@ LspPosition fromOffset(const QTextDocument *document, int offset);
 // one between the two halves of a character its start.
 int toOffset(const QTextDocument *document, LspPosition position);
 
+// A character of an identifier.
+bool isWordCharacter(QChar c);
 // The identifier that contains the character at offset, else just the character.
 Range wordAt(const QTextDocument *document, int offset);
 // The offset to ask a server about for a caret: a caret right behind an

@@ -542,7 +542,13 @@ void MainWindow::createCodeActions()
         statusBar()->showMessage(problem.isEmpty() ? tr("No problems in this file") : problem,
                                  8000);
     });
-    m_codeActions = {actionDefinition, actionReferences, actionNextProblem};
+    auto *actionComplete = new QAction(tr("Show &completions"), this);
+    actionComplete->setShortcut(QKeySequence(QStringLiteral("Ctrl+Space")));
+    connect(actionComplete, &QAction::triggered, this, [this] {
+        if (auto *editor = currentEditor())
+            editor->requestCompletion();
+    });
+    m_codeActions = {actionComplete, actionDefinition, actionReferences, actionNextProblem};
 }
 
 void MainWindow::createAssistant()
