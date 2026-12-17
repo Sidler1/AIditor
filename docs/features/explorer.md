@@ -26,3 +26,15 @@ Only renames in the Explorer are followed. A file renamed outside of AIditor cou
 deleted: its tab keeps the text and the old path.
 
 `tst_explorerrename` and `tst_languagefeatures` test this, see [testing](../testing.md).
+
+## Deleting
+
+**Delete…** asks whether to move the file or folder to the trash, and moves it there with
+**Move to Trash**. It can be restored from the trash of the desktop.
+
+If the move fails, for example because there is no trash on that drive, a second question
+asks whether to delete it permanently. Only **Delete Permanently** removes it for good,
+with everything inside a folder. In both questions Cancel is the default button, so Enter
+deletes nothing.
+
+`tst_explorerdelete` tests this with a trash in a temporary folder, see [testing](../testing.md).

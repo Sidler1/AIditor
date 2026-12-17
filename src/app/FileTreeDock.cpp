@@ -179,14 +179,23 @@ void FileTreeDock::deleteEntry(const QModelIndex &index)
     const QString path = m_model->filePath(index);
     const QString name = m_model->fileName(index);
     const bool isDir = m_model->isDir(index);
-    QMessageBox box(QMessageBox::Warning, tr("Delete"),
-                    tr("Permanently delete \"%1\"%2?")
-                        .arg(name, isDir ? tr(" and everything inside it") : QString()),
-                    QMessageBox::Cancel, this);
-    const QPushButton *confirm = box.addButton(tr("Delete"), QMessageBox::AcceptRole);
-    box.setDefaultButton(QMessageBox::Cancel);
-    box.exec();
-    if (box.clickedButton() != confirm)
+    const QString inside = isDir ? tr(" and everything inside it") : QString();
+    // Cancel stays the default button, so Enter never deletes.
+    const auto ask = [this](const QString &question, const QString &verb) {
+        QMessageBox box(QMessageBox::Warning, tr("Delete"), question, QMessageBox::Cancel, this);
+        const QPushButton *confirm = box.addButton(verb, QMessageBox::AcceptRole);
+        box.setDefaultButton(QMessageBox::Cancel);
+        box.exec();
+        return box.clickedButton() == confirm;
+    };
+    if (!ask(tr("Move \"%1\"%2 to the trash?").arg(name, inside), tr("Move to Trash")))
+        return;
+    if (QFile::moveToTrash(path))
+        return;
+    if (!ask(tr("\"%1\" could not be moved to the trash. Delete it%2 permanently? "
+                "This cannot be undone.")
+                 .arg(name, inside),
+             tr("Delete Permanently")))
         return;
     const bool removed = isDir ? QDir(path).removeRecursively() : QFile::remove(path);
     if (!removed)
