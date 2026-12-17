@@ -212,8 +212,7 @@ QWidget *SettingsDialog::createAppearancePage()
     form->addRow(tr("Theme:"), themeBox);
     // Empty label: the caption belongs under the field column, aligned with
     // the control it annotates, not under the label column.
-    form->addRow(QString(),
-                 mutedCaption(tr("Custom and VSCode themes are planned — see ROADMAP.md"), page));
+    form->addRow(QString(), mutedCaption(tr("Custom and VSCode themes are planned."), page));
     form->addRow(sectionHeader(tr("Editor"), page));
     form->addRow(tr("Font:"), m_fontBox);
     form->addRow(tr("Font size:"), m_fontSize);

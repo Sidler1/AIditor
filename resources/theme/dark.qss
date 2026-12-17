@@ -17,7 +17,8 @@
  *   #2f3142  section hairlines, hover on the editor surface
  *   #44475a  selection
  *   #bd93f9  accent (active tab, focus, checked, primary button) — sparingly
- *   #f8f8f2  foreground, #6272a4 muted/comment, #8be9fd links
+ *   #f8f8f2  foreground, #b4b4b4 hints (one rule, see "Hint text")
+ *   #6272a4  code comments and decoration, never text; #8be9fd links only
  */
 
 QMainWindow {
@@ -29,6 +30,30 @@ QToolTip {
     color: #e8e8e2;
     border: 1px solid #44475a;
     padding: 4px 8px;
+}
+
+/* ---------- Hint text ---------- */
+
+/* The one color of explanations, counts and other side information. Neutral, so
+ * that it does not look like a link, and at least 4.5:1 on the dialog, on the
+ * panels and on a hovered plugin row. Sizes are set with each surface. */
+QLabel#mutedCaption,
+QLabel#emptyListHint,
+QLabel#pluginRowMeta,
+QLabel#actionNote,
+QLabel#memoryNotice,
+QLabel#memoryBefore,
+QLabel#memoryInfo,
+QLabel#permissionNote,
+QLabel#findMatches,
+QLabel#searchSummary,
+QLabel#diffPreviewMeta,
+QLabel#diffPreviewNote,
+QLabel#assistantEmptyBody,
+QLabel#assistantContextLabel,
+QLabel#assistantCostLabel,
+QPushButton#actionOrigin:disabled {
+    color: #b4b4b4;
 }
 
 /* ---------- Menu bar & menus ---------- */
@@ -267,7 +292,6 @@ QWidget#findBar QPushButton:pressed {
 }
 
 QLabel#findMatches {
-    color: #6272a4;
     font-size: 12px;
     padding: 0 4px;
 }
@@ -459,9 +483,8 @@ QStatusBar QLabel {
     padding: 1px 6px;
 }
 
-/* Active file's project-relative path, muted, on the left. */
+/* Active file's project-relative path, on the left. */
 QStatusBar QLabel#statusPathLabel {
-    color: #6272a4;
     font-size: 12px;
     padding: 1px 8px;
 }
@@ -944,9 +967,8 @@ QDockWidget#FindInFilesDock QLineEdit {
     min-height: 18px;
 }
 
-/* Summary line: a small muted caption beneath the query. */
+/* Summary line: a small caption beneath the query. */
 QLabel#searchSummary {
-    color: #6272a4;
     font-size: 12px;
     padding: 2px 0;
 }
@@ -1174,7 +1196,6 @@ QWidget#assistantStatusBar {
 
 QLabel#assistantContextLabel,
 QLabel#assistantCostLabel {
-    color: #6272a4;
     font-size: 11px;
     padding: 1px 6px;
 }
@@ -1191,7 +1212,6 @@ QLabel#assistantEmptyTitle {
 }
 
 QLabel#assistantEmptyBody {
-    color: #6272a4;
     font-size: 12px;
 }
 
@@ -1400,13 +1420,11 @@ QFrame#settingsSectionLine {
 }
 
 QLabel#mutedCaption {
-    color: #6272a4;
     font-size: 12px;
 }
 
 /* Centered placeholder shown inside an empty list (e.g. allowed paths). */
 QLabel#emptyListHint {
-    color: #545771;
     font-size: 12px;
     background: transparent;
 }
@@ -1429,7 +1447,6 @@ QLabel#pluginRowName {
 }
 
 QLabel#pluginRowMeta {
-    color: #6272a4;
     font-size: 12px;
 }
 
@@ -1485,7 +1502,6 @@ QPushButton#actionOrigin:focus {
 QPushButton#actionOrigin:disabled {
     background: transparent;
     border-color: transparent;
-    color: #6272a4;
 }
 
 QLabel#memoryProblem,
@@ -1496,7 +1512,6 @@ QLabel#actionProblem {
 
 QLabel#memoryNotice,
 QLabel#actionNote {
-    color: #9a9db2;
     font-size: 12px;
 }
 
@@ -1547,7 +1562,6 @@ QLabel#memoryAutoText {
 
 QLabel#memoryBefore,
 QLabel#memoryInfo {
-    color: #9a9db2;
     font-size: 12px;
 }
 
@@ -1587,7 +1601,6 @@ QLabel#permissionRow {
 }
 
 QLabel#permissionNote {
-    color: #9a9db2;
     font-size: 12px;
 }
 
@@ -1617,12 +1630,10 @@ QLabel#diffPreviewPath {
 }
 
 QLabel#diffPreviewMeta {
-    color: #6272a4;
     font-size: 12px;
 }
 
 QLabel#diffPreviewNote {
-    color: #9a9db2;
     font-size: 12px;
 }
 
