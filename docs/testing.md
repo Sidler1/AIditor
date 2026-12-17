@@ -80,6 +80,7 @@ Step 4 shows `SKIP` if `git` or Unix sockets are missing.
 | `bench_assistant` | `tests/bench_assistant.cpp` | Time limits for typing in a 200,000-line file while a plugin streams an answer of 64 KiB ([limits](features/ai-actions.md#guardrails)) |
 | `tst_treesitter` | `tests/tst_treesitter.cpp` | The [syntax layer](features/syntax.md): highlighting, functions and classes, parsing after a change and on a worker thread |
 | `tst_editorsyntax` | `tests/tst_editorsyntax.cpp` | [Colors in the editor](features/syntax.md#colors-in-the-editor): before and after a parse, after changes, only in visible lines, and without a grammar |
+| `tst_editorgutter` | `tests/tst_editorgutter.cpp` | [Line numbers](../DESIGN.md#83-editor-island) with the real stylesheet, on the painted pixels: on the baseline of their code line and in its size at zoom 0 and +14, and five digits not cut |
 | `tst_pluginprocess` | `tests/tst_pluginprocess.cpp` | JSON-RPC between the host and a plugin process, the limit for a line, many lines at once, also when the plugin ends, and [stopping](features/plugins.md#stopping-a-plugin) without blocking |
 | `tst_lspclient` | `tests/tst_lspclient.cpp` | The [client for language servers](features/lsp.md): message framing, requests, diagnostics, sandbox arguments and servers that fail |
 | `tst_codemarks` | `tests/tst_codemarks.cpp` | [Language features](features/lsp.md) without a server: UTF-16 positions, problems that move with the text, tooltips, and the choice of a server |

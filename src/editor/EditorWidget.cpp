@@ -26,8 +26,10 @@
 #include <QSaveFile>
 #include <QStringConverter>
 #include <QTextBlock>
+#include <QTextLayout>
 #include <QTimer>
 #include <QToolTip>
+#include <QtMath>
 
 #include <algorithm>
 
@@ -797,7 +799,8 @@ int EditorWidget::lineNumberAreaWidth() const
     int digits = 1;
     for (int max = qMax(1, blockCount()); max >= 10; max /= 10)
         ++digits;
-    return 12 + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits;
+    const qreal digit = QFontMetricsF(m_lineNumberArea->font()).horizontalAdvance(QLatin1Char('9'));
+    return 12 + qCeil(digit * digits);
 }
 
 void EditorWidget::updateLineNumberAreaWidth()
@@ -1129,6 +1132,10 @@ void EditorWidget::changeEvent(QEvent *event)
     if (event->type() == QEvent::FontChange) {
         applyTabStopDistance();
         updateVisibleMarks();
+        // Set, not inherited: under the app stylesheet the gutter keeps the app font.
+        m_lineNumberArea->setFont(font());
+        m_gutterAscent = QFontMetricsF(font()).ascent();
+        updateLineNumberAreaWidth();
     }
 }
 
@@ -1375,10 +1382,12 @@ void EditorWidget::lineNumberAreaPaintEvent(QPaintEvent *event)
     painter.fillRect(event->rect(), palette().color(QPalette::Base));
     painter.setPen(palette().color(QPalette::PlaceholderText));
 
+    // Not rounded per block: the error would add up down the page.
     QTextBlock block = firstVisibleBlock();
     int blockNumber = block.blockNumber();
-    int top = qRound(blockBoundingGeometry(block).translated(contentOffset()).top());
-    int bottom = top + qRound(blockBoundingRect(block).height());
+    qreal top = blockBoundingGeometry(block).translated(contentOffset()).top();
+    qreal bottom = top + blockBoundingRect(block).height();
+    const qreal right = m_lineNumberArea->width() - 6;
 
     const int currentBlock = textCursor().blockNumber();
     const QList<DiagnosticMarks::Mark> &marks = m_diagnostics.all();
@@ -1394,24 +1403,31 @@ void EditorWidget::lineNumberAreaPaintEvent(QPaintEvent *event)
                 worst = mark;
         }
         if (block.isVisible() && bottom >= event->rect().top()) {
+            // The number sits on the baseline of the block's first line, as the code does.
+            // The gutter has the code font, so its top is that baseline minus the ascent.
+            const QTextLine line = block.layout()->lineAt(0);
+            const qreal lineTop = line.isValid() ? top + line.y() : top;
+            const qreal lineHeight = line.isValid() ? line.height() : bottom - top;
+            const qreal baseline = line.isValid() ? lineTop + line.ascent() : top + m_gutterAscent;
+            const QRectF numberRect(0, baseline - m_gutterAscent, right, lineHeight);
             if (worst != mark)
-                painter.fillRect(1, top, 3, fontMetrics().height(),
+                painter.fillRect(QRectF(1, lineTop, 3, lineHeight),
                                  diagnosticColor(worst->severity));
             // The active line's number steps up to the chrome text color
             // (WindowText) so the gutter tracks the caret at a glance.
             if (blockNumber == currentBlock) {
                 painter.setPen(palette().color(QPalette::WindowText));
-                painter.drawText(0, top, m_lineNumberArea->width() - 6, fontMetrics().height(),
-                                 Qt::AlignRight, QString::number(blockNumber + 1));
+                painter.drawText(numberRect, Qt::AlignRight | Qt::AlignTop,
+                                 QString::number(blockNumber + 1));
                 painter.setPen(palette().color(QPalette::PlaceholderText));
             } else {
-                painter.drawText(0, top, m_lineNumberArea->width() - 6, fontMetrics().height(),
-                                 Qt::AlignRight, QString::number(blockNumber + 1));
+                painter.drawText(numberRect, Qt::AlignRight | Qt::AlignTop,
+                                 QString::number(blockNumber + 1));
             }
         }
         block = block.next();
         top = bottom;
-        bottom = top + qRound(blockBoundingRect(block).height());
+        bottom = top + blockBoundingRect(block).height();
         ++blockNumber;
     }
 }

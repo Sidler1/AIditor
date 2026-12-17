@@ -346,6 +346,8 @@ that doubles as the **modified indicator** (dot when dirty, dim ✕ on the activ
 on clean unselected tabs, full ✕ on hover) — never a text suffix. Top-right corner widget:
 split-editor button. Editor: 8px right document margin; caret-row highlight from
 `AlternateBase`; selection color swaps to the match-orange only while `searchActive` is set.
+Line numbers use the code font at the current zoom, in the same size, on the baseline of the
+first row of their line. The gutter fits the largest number with 6px on each side.
 Problems from a language server: a wavy underline, plus a 3px bar at the left edge of the
 gutter in the line where they start, in the color of the worst one (error `#ff5555`, warning
 `#ffb86c`, information `QPalette::Link`, hint `PlaceholderText`). The gutter does not get wider.
