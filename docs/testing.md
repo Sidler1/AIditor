@@ -47,6 +47,7 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 | `tst_search` | `tests/tst_search.cpp` | Find and replace in the editor |
 | `tst_findinfiles` | `tests/tst_findinfiles.cpp` | Search across project files |
 | `tst_settings` | `tests/tst_settings.cpp` | Saved keyboard shortcut overrides |
+| `tst_gitstatus` | `tests/tst_gitstatus.cpp` | Git status: parsing of fixed `git status` output (names, renames, branch), and with a real git the colors and the branch of the Explorer, also for a subfolder or a link |
 | `tst_pathconfinement` | `tests/tst_pathconfinement.cpp` | Keeping plugin paths inside the project |
 | `tst_networkproxy` | `tests/tst_networkproxy.cpp` | The [proxy for host lists](features/plugin-permissions.md#network-proxy): listed and unlisted hosts, names that lead to local addresses, malformed requests, and the tunnel |
 | `tst_pluginsandbox` | `tests/tst_pluginsandbox.cpp` | The [way of a plugin to the network](features/plugin-permissions.md#from-the-plugin-to-the-proxy): arguments for `bwrap`, the relay `aiditor-netbridge`, and the proxy that starts and ends with a plugin |
@@ -85,6 +86,7 @@ registered on Linux only. `tst_pluginhost`,
 Without `python3` in the `PATH`, `tst_aipackage` skips what needs a plugin and the others skip
 everything. `tst_contextbuilder` skips its two cases with a language
 server if CMake found no Python 3.
+Without `git` in the `PATH`, `tst_gitstatus` only checks the parser.
 `realSandboxHidesMemoryAndSettings` in `tst_memorymodes` and `realSandboxReachesOnlyListedHosts` in
 `tst_pluginsandbox` are skipped where `bwrap` is missing or may
 not create a sandbox, for example inside of another one.
@@ -118,6 +120,8 @@ skipped if the C++ or the Python grammar is missing.
   lines are buffered, also when one line comes in many pieces. With a lowered limit
   it checks that oversized lines are dropped without filling the buffer, and that
   three in a row stop the plugin.
+- `tst_gitstatus` creates its repositories in a temporary folder and ignores the git settings of
+  the user.
 - `tst_lspclient` starts `tests/fixtures/fake_lsp_server.py`, a small language
   server that can also crash, stay silent or stop reading. It runs the server
   without `bwrap`. The sandbox test only checks the arguments for `bwrap`.
