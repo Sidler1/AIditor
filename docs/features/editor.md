@@ -53,6 +53,28 @@ the start of a line leaves that line out.
 
 In code: `EditorWidget::toggleLineComment()`, with the marker in `Language::lineComment`.
 
+## Back and forward
+
+Edit → Go back (Ctrl+Alt+Left or Alt+Left) returns to the place you were at before a jump, and
+Edit → Go forward (Ctrl+Alt+Right or Alt+Right) goes the way again. Both are also in the command
+palette and on the Keyboard page of the settings. Each entry is disabled while there is no place to go
+to.
+
+- These jumps record the place you leave: Go to definition, a place in the list of references or
+  definitions, Go to next problem, a hit of Search in files, and Go to line. A jump that leaves the
+  cursor where it was records nothing. Typing, clicking and moving the cursor with the keys record
+  nothing.
+- A jump within 5 lines of the last place in the same file replaces that place. A jump after going back
+  drops the places ahead, as in a browser.
+- At most 50 places are kept; the oldest go first.
+- A place in an open tab moves with lines inserted or removed above it. A reload from disk keeps the
+  line numbers.
+- A place in a closed file opens the file again. If the file no longer exists, the place is skipped.
+  A file or folder renamed in the Explorer keeps its places. In an untitled file, Go back leaves no
+  place to come forward to.
+
+In code: `NavigationHistory` holds the places, `MainWindow::recordJump()` and `navigate()` use it.
+
 ## Path in the status bar
 
 The left of the status bar shows the path of the current file, relative to the open folder if it lies
