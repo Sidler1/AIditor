@@ -624,8 +624,29 @@ The column "Build this" applies until somebody decides otherwise.
 | §3.3, §3.4 eval | 13 cases for `refactor` in `tests/eval/cases/` with stored answers, see [offline eval](../features/ai-eval.md). No `aiditor_eval`, no run with a model, so **no cut has passed §3.4**. |
 | §3.5 `--resume` | Kept. Not built: `unchanged` and both hints for long histories. |
 | §4.1 editor without AI | **Built** and tested by `tst_refactorflow` and `tst_actionsui`. All three gaps in the table are **still open**. "Stop" exists; a plugin that does not answer it blocks the assistant panel until it is stopped. |
-| §4.2 `bench_editor` | Its limits hold, and it now also covers syntax colors and diagnostics. **Not built:** `bench_assistant` and the streaming rules 1 to 3. |
+| §4.2 `bench_editor` | Its limits hold, and it now also covers syntax colors and diagnostics |
+| §4.2 `bench_assistant` | **Built** and registered with `ctest`: the keystroke including painting while 64 KiB stream. It passes, see [the numbers](#typing-while-an-answer-streams). **Not built:** the other checks in the table of §4.2. |
+| §4.2 rule 1, collect deltas | **Built** in `AssistantMessageWidget`, see [streamed answers](../features/ai-actions.md#streamed-answers), and tested by `tst_assistantstream`. The 20 ms include layout and painting. When a turn ends, the rest is shown at once. |
+| §4.2 rule 2, render only the end | **Built** in the same place, by Markdown block instead of paragraph: a whole list is one block. A finished block is rendered again only if the target of one of its links arrives later. |
+| §4.2 rule 3, plugin reader | **Built** in `PluginProcess` and tested by `tst_pluginprocess`. The time is checked after each line, so one slow line can take longer. When a plugin ends, its waiting lines are handled in one go. |
 | §4.3 contract test | **Built** as `tst_aipackage`, with `codeclaude` and a small test plugin. No second real vendor yet. |
 | §4.4 network per host; §6.2, cases 9 and 10 | **Built** for Linux with `bwrap`, see [plugin rights](../features/plugin-permissions.md#network). Tested by `tst_manifest`, `tst_networkproxy` and `tst_pluginsandbox`. CI [enforces](../testing.md#sandbox-in-ci) the part of case 10 in a real sandbox. Different: the proxy is a class on its own thread in AIditor, not a separate program, and needs `Qt6::Network`. The relay `aiditor-netbridge` starts the plugin and ends with it. `"network": true` goes through the same proxy, which refuses local addresses there too. Refusals go to the log of the app, one line each without a count. Point 6 is **built** and goes further: it also covers folders around these, links to them and the paths in the settings, see [refused paths](../features/plugin-permissions.md#refused-paths). Not built: hosts added by the user, the activity log and the message in the dock. |
 | §4.5 other systems | Not built. Without `bwrap` an assistant plugin starts on every system, and the dialog for its rights warns; its memory is Off. |
 | §2.4, X-H1; §5, line limit; §6.2, case 14 | **Built** with other values: a line over 16 MiB is dropped, and three in a row stop the plugin, see [limits](../features/plugins.md#limits). The rendering limit is not built. |
+
+### Typing while an answer streams
+
+Measured with `bench_assistant`: paragraphs and code blocks, 64 KiB in total, 20 characters every 2 ms. The plugin runs
+without a sandbox. How to run it: [testing](../testing.md).
+
+| State | p95 (limit 50 ms) | Worst (limit 100 ms) |
+|---|---|---|
+| Before the three rules, two runs | 698 and 714 ms | 821 and 837 ms |
+| Rule 3 only | 163 ms | 240 ms |
+| **Rules 1 to 3**, seven runs | **3 to 6 ms** | **6 to 15 ms** |
+| For comparison: no answer, rules 1 to 3, three runs | 0.7 ms | 1.5 ms |
+
+These numbers are not comparable with the table in §4.2, which comes from another program and a slower stream.
+
+**Limit:** a single list or paragraph of 64 KiB still breaks the budget: p95 82 ms and worst 132 ms for the list, 586 and
+937 ms for the paragraph. This was measured with changed copies of the bench; no registered test covers it.

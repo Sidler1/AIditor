@@ -2,13 +2,19 @@
 // process, the scriptable plugin in fixtures/echo_plugin.py.
 #include <QtTest>
 
+#include <QElapsedTimer>
 #include <QRegularExpression>
+#include <QTimer>
+
+#include <algorithm>
+#include <numeric>
 
 #include "plugins/PluginProcess.h"
 
 namespace {
 
 constexpr int kLineLimit = 64 * 1024;
+constexpr int kNumbers = 50; // fit into PIPE_BUF, so they arrive together
 
 struct Reply {
     QString request;
@@ -48,6 +54,28 @@ void sendLongLines(PluginProcess &plugin, int bytes, int count)
                             {{QStringLiteral("bytes"), bytes}, {QStringLiteral("count"), count}});
 }
 
+void sendNumbers(PluginProcess &plugin)
+{
+    plugin.sendNotification(QStringLiteral("numbers"), {{QStringLiteral("count"), kNumbers}});
+}
+
+QList<int> allNumbers()
+{
+    QList<int> numbers(kNumbers);
+    std::iota(numbers.begin(), numbers.end(), 0);
+    return numbers;
+}
+
+// Takes the number out of a notification and 1 ms of work, as a slow receiver does.
+int handleNumber(const QJsonObject &params)
+{
+    QElapsedTimer work;
+    work.start();
+    while (work.nsecsElapsed() < 1000000) {
+    }
+    return params.value(QStringLiteral("value")).toInt();
+}
+
 QStringList methods(const QSignalSpy &notifications)
 {
     QStringList names;
@@ -80,6 +108,9 @@ private slots:
     void oversizedLineKeepsTheBufferBounded();
     void oversizedLinesInARowStopThePlugin();
     void validLineForgivesOversizedLines();
+    void eventLoopRunsBetweenManyLines();
+    void waitingLinesAreHandledBeforeStopped_data();
+    void waitingLinesAreHandledBeforeStopped();
 };
 
 void TstPluginProcess::responsesMatchRequestsById()
@@ -457,6 +488,71 @@ void TstPluginProcess::validLineForgivesOversizedLines()
     const QString marker = QStringLiteral("marker");
     QTRY_COMPARE(methods(notifications), QStringList({marker, marker}));
     QVERIFY(plugin.isRunning());
+}
+
+void TstPluginProcess::eventLoopRunsBetweenManyLines()
+{
+    PluginProcess plugin(echoManifest());
+    QList<int> received;
+    int inARow = 0;
+    int mostInARow = 0;
+    QTimer eventLoop; // fires each time the event loop runs
+    connect(&eventLoop, &QTimer::timeout, this, [&inARow] { inARow = 0; });
+    connect(&plugin, &PluginProcess::notificationReceived, this,
+            [&](const QString &, const QJsonObject &params) {
+                received << handleNumber(params);
+                mostInARow = std::max(mostInARow, ++inARow);
+                if (received.size() == kNumbers)
+                    eventLoop.stop();
+            });
+    QVERIFY(startAndWait(plugin));
+    eventLoop.start(0);
+
+    sendNumbers(plugin);
+
+    QTRY_COMPARE(received.size(), kNumbers);
+    QCOMPARE(received, allNumbers());
+    // 5 ms are at most 5 lines. Two such slices can follow each other before the timer fires.
+    QVERIFY2(mostInARow <= 10, qPrintable(QStringLiteral("%1 lines in a row").arg(mostInARow)));
+}
+
+void TstPluginProcess::waitingLinesAreHandledBeforeStopped_data()
+{
+    QTest::addColumn<QString>("ending");
+
+    QTest::newRow("plugin exits") << QStringLiteral("exit");
+    QTest::newRow("plugin crashes") << QStringLiteral("crash");
+    QTest::newRow("stop between two slices") << QStringLiteral("stop");
+    QTest::newRow("stop in a handler") << QStringLiteral("stopInHandler");
+}
+
+void TstPluginProcess::waitingLinesAreHandledBeforeStopped()
+{
+    QFETCH(QString, ending);
+    PluginProcess plugin(echoManifest());
+    QList<int> received;
+    QList<int> receivedAtStop;
+    QSignalSpy stopped(&plugin, &PluginProcess::stopped);
+    connect(&plugin, &PluginProcess::stopped, this, [&] { receivedAtStop = received; });
+    connect(&plugin, &PluginProcess::notificationReceived, this,
+            [&](const QString &, const QJsonObject &params) {
+                received << handleNumber(params);
+                if (received.size() > 1)
+                    return;
+                if (ending == QLatin1String("stop"))
+                    QTimer::singleShot(0, &plugin, &PluginProcess::stop);
+                else if (ending == QLatin1String("stopInHandler"))
+                    plugin.stop();
+            });
+    QVERIFY(startAndWait(plugin));
+
+    sendNumbers(plugin);
+    plugin.sendNotification(ending, {}); // the plugin ignores what it does not know
+
+    QTRY_COMPARE(stopped.size(), 1);
+    QCOMPARE(receivedAtStop, allNumbers());
+    QCoreApplication::processEvents();
+    QCOMPARE(received, allNumbers()); // none comes twice or late
 }
 
 QTEST_GUILESS_MAIN(TstPluginProcess)

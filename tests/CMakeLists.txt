@@ -27,7 +27,11 @@ target_compile_definitions(tst_pluginhost PRIVATE
     AIDITOR_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 aiditor_test(tst_editapproval)
 aiditor_test(tst_diffpreview)
+aiditor_test(tst_assistantstream)
 aiditor_test(bench_editor)
+aiditor_test(bench_assistant)
+target_compile_definitions(bench_assistant PRIVATE
+    AIDITOR_THEME="${CMAKE_CURRENT_SOURCE_DIR}/../resources/theme/dark.qss")
 aiditor_test(tst_treesitter)
 aiditor_test(tst_editorsyntax)
 aiditor_test(tst_codemarks)

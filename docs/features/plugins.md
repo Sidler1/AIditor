@@ -248,7 +248,7 @@ cmake --build build && ctest --test-dir build
 | `tst_pathconfinement` | Links, `..`, absolute paths and other ways out of the project |
 | `tst_pluginhost` | Tools, errors, limits, runs and the dialog for rights |
 | `tst_editapproval`, `tst_diffpreview` | Approval of suggested changes |
-| `tst_pluginprocess` | The JSON-RPC connection and the limit for a line |
+| `tst_pluginprocess` | The JSON-RPC connection, the limit for a line, and many lines at once |
 | `tst_aipackage` | `assistant.run` from the panel to two transports and back |
 | `tst_memorymodes` | Memory tools in each mode, and what the sandbox hides |
 
