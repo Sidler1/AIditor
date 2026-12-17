@@ -26,6 +26,7 @@ target_compile_definitions(tst_settingsjson PRIVATE
     AIDITOR_THEME="${CMAKE_CURRENT_SOURCE_DIR}/../resources/theme/dark.qss")
 aiditor_test(tst_gitstatus)
 aiditor_test(tst_pathconfinement)
+aiditor_test(tst_plugininstaller)
 aiditor_test(tst_networkproxy)
 aiditor_test(tst_pluginhost)
 target_compile_definitions(tst_pluginhost PRIVATE
