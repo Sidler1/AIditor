@@ -188,7 +188,9 @@ private:
     void startAiAction(const Action &action);
     void updateAiAvailability();
     void updateCodeActions();
-    void updateCommentAction(); // enabled when the current language has a line comment
+    // Toggle comment: enabled when the current language has a line comment;
+    // the line commands: when there is an editor.
+    void updateCommentAction();
     void saveSession();
     // Recovery copies: written for the modified tabs whose text changed, a few
     // seconds after the last change; dropped when a tab is saved, its changes are
@@ -275,6 +277,7 @@ private:
     QMenu *m_recentFilesMenu = nullptr;
     QMenu *m_recentFoldersMenu = nullptr;
     QAction *m_actionToggleComment = nullptr;
+    QList<QAction *> m_lineActions; // move, duplicate, delete lines; need an editor
     QAction *m_actionBack = nullptr;
     QAction *m_actionForward = nullptr;
     NavigationHistory m_history;
