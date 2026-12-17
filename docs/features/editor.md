@@ -21,8 +21,12 @@ Which of the two a file uses is decided in this order:
 4. The setting "Indent with spaces" (Settings → Appearance, next to "Tab width"; `indentWithSpaces`
    in the JSON, on by default).
 
-One level of spaces is as wide as the tab width, or as the width of the choice for the file. The editor
-sends `indentStyleChanged()` when the style or this width changes.
+One level of spaces is as wide as the width of the choice for the file. Without a choice, a file that
+indents with spaces uses the width it clearly uses most: over the same lines, each step in from one
+non-empty line to the next votes for its size, from 2 to 8 columns, and one size must get more votes
+than any other. Blank lines, lines indented with tabs and the lines of a block comment after its `/*`
+line do not vote; continuation lines aligned under a bracket are outvoted. Otherwise a level is as
+wide as the tab width. The editor sends `indentStyleChanged()` when the style or this width changes.
 
 ### Indent in the status bar
 
