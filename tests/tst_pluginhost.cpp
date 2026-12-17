@@ -162,6 +162,8 @@ private slots:
     void oldApprovalAsksOnce();
     void generatedFilesDoNotAsk_data();
     void generatedFilesDoNotAsk();
+    void ignoredPathsAreStillChecked_data();
+    void ignoredPathsAreStillChecked();
     void currentFolderIsNotSearched();
 
 private:
@@ -1594,6 +1596,40 @@ void TstPluginHost::generatedFilesDoNotAsk()
     file.close();
     QVERIFY(startRightsPlugin(Answer::Cancel));
     QCOMPARE(m_dialogTexts, QStringList{});
+}
+
+void TstPluginHost::ignoredPathsAreStillChecked_data()
+{
+    QTest::addColumn<QString>("path");
+    QTest::addColumn<bool>("pipe"); // else a link out of the folder
+    QTest::newRow("link as __pycache__") << QStringLiteral("__pycache__") << false;
+    QTest::newRow("link in __pycache__") << QStringLiteral("__pycache__/helper.pyc") << false;
+    QTest::newRow("link as *.pyc") << QStringLiteral("lib/helper.pyc") << false;
+    QTest::newRow("pipe as *.pyc") << QStringLiteral("lib/helper.pyc") << true;
+    QTest::newRow("pipe in __pycache__") << QStringLiteral("__pycache__/helper") << true;
+}
+
+void TstPluginHost::ignoredPathsAreStillChecked()
+{
+    QFETCH(QString, path);
+    QFETCH(bool, pipe);
+    writeRightsPlugin({{"permissions", QJsonArray{"ui"}}});
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    stopRightsPlugin();
+
+    const QString entry = rightsFolder() + QLatin1Char('/') + path;
+    QVERIFY(QDir().mkpath(QFileInfo(entry).path()));
+    if (pipe)
+        QCOMPARE(::mkfifo(QFile::encodeName(entry).constData(), 0600), 0);
+    else
+        QVERIFY(QFile::link(m_environment.path(), entry));
+
+    const QString reason =
+        QStringLiteral("The code of this plugin cannot be checked, for example because a link "
+                       "leads out of its folder. AIditor asks at every start.");
+    QVERIFY(!startRightsPlugin(Answer::Cancel));
+    QVERIFY2(m_dialogTexts.contains(reason), qPrintable(m_dialogTexts.join(QLatin1Char('|'))));
+    QVERIFY(!m_host->runningPlugin(kRightsPlugin));
 }
 
 void TstPluginHost::currentFolderIsNotSearched()

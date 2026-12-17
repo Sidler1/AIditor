@@ -57,8 +57,8 @@ QString Fingerprint::ofFolder(const QString &folder, const QStringList &ignore)
     while (files.hasNext()) {
         const QFileInfo file = files.nextFileInfo();
         const QString relative = file.filePath().mid(root.size() + 1);
-        if (ignored(relative, patterns))
-            continue;
+        // An ignored entry still must not lead out of the folder or be a pipe.
+        const bool skip = ignored(relative, patterns);
         const QByteArray path = QFile::encodeName(relative);
         if (file.isSymLink()) {
             std::error_code error;
@@ -66,8 +66,11 @@ QString Fingerprint::ofFolder(const QString &folder, const QStringList &ignore)
                 std::filesystem::read_symlink(file.filesystemFilePath(), error);
             if (error || !file.canonicalFilePath().startsWith(root + QLatin1Char('/')))
                 return {};
-            add("link", path, {}, QByteArray::fromStdString(target.string()));
+            if (!skip)
+                add("link", path, {}, QByteArray::fromStdString(target.string()));
         } else if (file.isFile()) {
+            if (skip)
+                continue;
             const QByteArray hash = hashOf(file.filePath());
             if (hash.isEmpty())
                 return {};
