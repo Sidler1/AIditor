@@ -157,6 +157,20 @@ public:
     // read-only file or a language without a marker.
     void toggleLineComment();
 
+    // Line commands on the cursor line or all lines of the selection; a
+    // selection that ends at the start of a line leaves that line out. Each is
+    // one undo step, leaves the clipboard alone and does nothing in a read-only
+    // file. The empty end after a final line break is no line for them.
+    // Move: swap the lines with the one above or below, the selection moving
+    // along; nothing at the start or end of the file.
+    void moveLinesUp();
+    void moveLinesDown();
+    // Puts a copy of the lines below them; the selection moves to the copy.
+    void duplicateLines();
+    // Removes the lines; the cursor goes to the same column of the line below,
+    // or of the line above if they were the last.
+    void deleteLines();
+
     // Zoom is a window-wide point-size delta over the configured base font;
     // the window owns the level and applies it to every editor.
     void setBaseFont(const QFont &font);
@@ -290,6 +304,10 @@ private:
     bool handleAutoIndent(QKeyEvent *event);
     bool handleIndent(QKeyEvent *event);
     void indentSelection(bool outdent);
+    // The lines of the line commands; false if none or the file is read-only.
+    bool selectedLines(QTextBlock *first, QTextBlock *last) const;
+    // Replaces from..to with text in one undo step and moves the selection by shift.
+    void replaceLines(int from, int to, const QString &text, int shift);
     void updateBracketMatch();
     enum class IndentChoice { None, Spaces, Tabs };
     void detectIndentStyle();
