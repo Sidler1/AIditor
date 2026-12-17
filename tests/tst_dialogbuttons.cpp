@@ -222,6 +222,9 @@ private slots:
             bool asked = false;
             withDialog<QMessageBox>(&window, [&](QMessageBox *box) {
                 asked = true;
+                // Reload keeps the edits in the undo history: the question must not say they are lost.
+                QCOMPARE(box->text(), "\"notes.txt\" changed on disk but has unsaved changes in the "
+                                      "editor.\n\nReload from disk? Undo brings your edits back.");
                 QCOMPARE(buttonTexts(box), QStringList({"Keep my edits", "Reload"}));
                 answer(box);
             });
