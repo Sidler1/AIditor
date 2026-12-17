@@ -1642,6 +1642,136 @@ void EditorWidget::toggleLineComment()
     setTextCursor(selection);
 }
 
+namespace {
+
+// The empty line after a final line break, or of an empty document: no line
+// of its own for the line commands.
+bool isEndAfterLineBreak(const QTextBlock &block)
+{
+    return !block.next().isValid() && block.text().isEmpty();
+}
+
+// Where the text of block ends, before its line break.
+int textEnd(const QTextBlock &block)
+{
+    return block.position() + block.length() - 1;
+}
+
+// The text of the lines first to last, joined with "\n", without a line break
+// at the end.
+QString linesText(const QTextBlock &first, const QTextBlock &last)
+{
+    QStringList lines;
+    for (QTextBlock block = first; block.isValid(); block = block.next()) {
+        lines.append(block.text());
+        if (block == last)
+            break;
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
+} // namespace
+
+bool EditorWidget::selectedLines(QTextBlock *first, QTextBlock *last) const
+{
+    if (isReadOnly())
+        return false;
+    const QTextCursor selection = textCursor();
+    *first = document()->findBlock(selection.selectionStart());
+    *last = document()->findBlock(selection.selectionEnd());
+    // A selection that ends at the start of a line does not take that line.
+    if (*last != *first && selection.selectionEnd() == last->position())
+        *last = last->previous();
+    return !(*first == *last && isEndAfterLineBreak(*last));
+}
+
+void EditorWidget::replaceLines(int from, int to, const QString &text, int shift)
+{
+    QTextCursor selection = textCursor();
+    const int anchor = selection.anchor() + shift;
+    const int position = selection.position() + shift;
+
+    QTextCursor edit(document());
+    edit.beginEditBlock();
+    edit.setPosition(from);
+    edit.setPosition(to, QTextCursor::KeepAnchor);
+    edit.insertText(text);
+    edit.endEditBlock();
+
+    selection.setPosition(anchor);
+    selection.setPosition(position, QTextCursor::KeepAnchor);
+    setTextCursor(selection);
+}
+
+void EditorWidget::moveLinesUp()
+{
+    QTextBlock first, last;
+    if (!selectedLines(&first, &last))
+        return;
+    const QTextBlock above = first.previous();
+    if (!above.isValid())
+        return;
+    replaceLines(above.position(), textEnd(last),
+                 linesText(first, last) + QLatin1Char('\n') + above.text(), -above.length());
+}
+
+void EditorWidget::moveLinesDown()
+{
+    QTextBlock first, last;
+    if (!selectedLines(&first, &last))
+        return;
+    const QTextBlock below = last.next();
+    // The empty end after a final line break stays the end.
+    if (!below.isValid() || isEndAfterLineBreak(below))
+        return;
+    replaceLines(first.position(), textEnd(below),
+                 below.text() + QLatin1Char('\n') + linesText(first, last), below.length());
+}
+
+void EditorWidget::duplicateLines()
+{
+    QTextBlock first, last;
+    if (!selectedLines(&first, &last))
+        return;
+    const QString lines = linesText(first, last);
+    replaceLines(textEnd(last), textEnd(last), QLatin1Char('\n') + lines,
+                 int(lines.size()) + 1);
+}
+
+void EditorWidget::deleteLines()
+{
+    QTextBlock first, last;
+    if (!selectedLines(&first, &last))
+        return;
+    const int column = textCursor().positionInBlock();
+    const bool hasBelow = last.next().isValid();
+
+    // Takes one line break with the lines: the one after them, or, for the
+    // last line of the file, the one before them.
+    int from = first.position();
+    int to = textEnd(last);
+    if (hasBelow)
+        to = last.next().position();
+    else if (first.previous().isValid())
+        from = textEnd(first.previous());
+
+    QTextCursor edit(document());
+    edit.beginEditBlock();
+    edit.setPosition(from);
+    edit.setPosition(to, QTextCursor::KeepAnchor);
+    edit.removeSelectedText();
+    edit.endEditBlock();
+
+    // The cursor goes to the line below the deleted ones, or above if the
+    // deleted ones were the last.
+    QTextBlock target = document()->findBlock(from);
+    if (hasBelow && isEndAfterLineBreak(target) && target.previous().isValid())
+        target = target.previous();
+    QTextCursor cursor(target);
+    cursor.setPosition(target.position() + qMin(column, target.length() - 1));
+    setTextCursor(cursor);
+}
+
 bool EditorWidget::canInsertFromMimeData(const QMimeData *source) const
 {
     return source->hasUrls() || QPlainTextEdit::canInsertFromMimeData(source);
