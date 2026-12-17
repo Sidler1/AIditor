@@ -69,13 +69,29 @@ to.
 - A jump within 5 lines of the last place in the same file replaces that place. A jump after going back
   drops the places ahead, as in a browser.
 - At most 50 places are kept; the oldest go first.
-- A place in an open tab moves with lines inserted or removed above it. A reload from disk keeps the
-  line numbers.
+- A place in an open tab moves with lines inserted or removed above it, also by a
+  [reload from disk](#reload-from-disk). A reload that loads the text anew keeps the line numbers.
 - A place in a closed file opens the file again. If the file no longer exists, the place is skipped.
   A file or folder renamed in the Explorer keeps its places. In an untitled file, Go back leaves no
   place to come forward to.
 
 In code: `NavigationHistory` holds the places, `MainWindow::recordJump()` and `navigate()` use it.
+
+## Reload from disk
+
+A file changed by another program is reloaded by itself if its tab has no unsaved changes. With unsaved
+changes the editor asks first; "Reload" takes the text on disk.
+
+- A reload is one undo step. Only the part that differs is replaced, and the file is then unchanged.
+  Undo gives the text before the reload back, as an unsaved change: after "Reload", your edits.
+- The cursor moves with the text, so the cursor stays on its line when lines above or
+  below it change. A cursor inside the changed part goes to its end. The view moves with the cursor.
+- Line endings, a UTF-8 BOM, the indent style, the colors and the text the language server gets follow
+  the new text.
+- A file in large-file mode, or one that is not valid UTF-8, before or after the reload, is loaded anew
+  without an undo step. The cursor keeps its offset, clamped to the new text.
+
+In code: `EditorWidget::reloadFromDisk()`, which uses `replaceText()`.
 
 ## Path in the status bar
 

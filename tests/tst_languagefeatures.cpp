@@ -32,6 +32,7 @@ private slots:
 
     void diagnosticsAreUnderlined();
     void changesAreSentOnceAndBeforeQuestions();
+    void reloadSendsTheNewText();
     void positionsOnTheWireAreUtf16();
     void hoverShowsProblemsAndAnswer();
     void hoverAnswerForAnotherPlaceIsIgnored();
@@ -238,6 +239,18 @@ void TstLanguageFeatures::changesAreSentOnceAndBeforeQuestions()
     hover(editor, QStringLiteral("abcdx"));
     QTRY_VERIFY(QToolTip::text().contains(QStringLiteral("abcdx")));
     QCOMPARE(received(didChange).size(), 2);
+}
+
+void TstLanguageFeatures::reloadSendsTheNewText()
+{
+    const QString didChange = QStringLiteral("textDocument/didChange");
+    EditorWidget *editor = open(QStringLiteral("a.cpp"), QStringLiteral("x\ny\n"));
+    write(QStringLiteral("a.cpp"), QStringLiteral("x\nchanged on disk\n"));
+    QTRY_COMPARE(editor->exactText(), QStringLiteral("x\nchanged on disk\n"));
+    QTRY_COMPARE(received(didChange).size(), 1);
+    const QJsonObject params = received(didChange).constFirst();
+    QCOMPARE(params[QStringLiteral("contentChanges")][0][QStringLiteral("text")].toString(),
+             QStringLiteral("x\nchanged on disk\n"));
 }
 
 void TstLanguageFeatures::positionsOnTheWireAreUtf16()
