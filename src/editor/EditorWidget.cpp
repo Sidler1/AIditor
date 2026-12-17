@@ -339,7 +339,7 @@ void EditorWidget::updateSearchHighlights()
 QString EditorWidget::plainTextSnapshot()
 {
     if (!m_plainTextCacheValid) {
-        m_plainTextCache = toPlainText();
+        m_plainTextCache = exactText();
         m_plainTextCacheValid = true;
     }
     return m_plainTextCache; // implicitly shared — no copy
@@ -437,12 +437,36 @@ bool EditorWidget::findNextMatch(bool backward)
 QString EditorWidget::expandReplacement(const QRegularExpressionMatch &match,
                                         const QString &replacement) const
 {
-    // Regex mode honors \1..\9 backreferences (via QString::replace over the
-    // matched text); plain/whole-word modes insert the replacement verbatim.
+    // Plain/whole-word modes insert the replacement verbatim. Regex mode
+    // honors back references \1..\99 taken from this match, with the rules of
+    // QString::replace(QRegularExpression): a number above the capture count
+    // stays literal text, and \0 is not a reference.
     if (!m_searchRegex)
         return replacement;
-    QString out = match.captured(0);
-    out.replace(m_searchRe, replacement);
+    const int captures = m_searchRe.captureCount();
+    QString out;
+    out.reserve(replacement.size());
+    const qsizetype size = replacement.size();
+    for (qsizetype i = 0; i < size; ++i) {
+        const QChar ch = replacement.at(i);
+        if (ch == QLatin1Char('\\') && i + 1 < size) {
+            int no = replacement.at(i + 1).digitValue();
+            if (no > 0 && no <= captures) {
+                qsizetype len = 2;
+                if (i + 2 < size) {
+                    const int second = replacement.at(i + 2).digitValue();
+                    if (second != -1 && no * 10 + second <= captures) {
+                        no = no * 10 + second;
+                        len = 3;
+                    }
+                }
+                out += match.capturedView(no);
+                i += len - 1;
+                continue;
+            }
+        }
+        out += ch;
+    }
     return out;
 }
 
@@ -452,11 +476,13 @@ bool EditorWidget::replaceCurrent(const QString &replacement)
         return false;
     QTextCursor cursor = textCursor();
     if (cursor.hasSelection()) {
-        const QString selected = cursor.selectedText().replace(QChar(0x2029), QLatin1Char('\n'));
+        // Match in the document text at the selection, not in the selection
+        // alone, so lookbehind, lookahead, ^, $ and \b see the text around it.
         const QRegularExpressionMatch m =
-            m_searchRe.match(selected, 0, QRegularExpression::NormalMatch,
+            m_searchRe.match(plainTextSnapshot(), cursor.selectionStart(),
+                             QRegularExpression::NormalMatch,
                              QRegularExpression::AnchorAtOffsetMatchOption);
-        if (m.hasMatch() && m.capturedLength() == selected.size())
+        if (m.hasMatch() && m.capturedEnd() == cursor.selectionEnd())
             cursor.insertText(expandReplacement(m, replacement));
     }
     return findNextMatch();
@@ -466,41 +492,26 @@ int EditorWidget::replaceAll(const QString &replacement)
 {
     if (!searchActive() || isReadOnly())
         return 0;
-    const QString text = toPlainText();
+    // The exact text (U+00A0 kept), as find and count see it.
+    const QString text = plainTextSnapshot();
     QString replaced;
+    replaced.reserve(text.size());
     int count = 0;
-    if (m_searchRegex) {
-        auto it = m_searchRe.globalMatch(text);
-        while (it.hasNext()) {
-            it.next();
-            ++count;
-        }
-        if (count == 0)
-            return 0;
-        replaced = text;
-        replaced.replace(m_searchRe, replacement); // \1..\9 honored
-    } else {
-        // Plain / whole-word: insert the replacement verbatim (no backref
-        // interpretation), rebuilding the text in one pass.
-        replaced.reserve(text.size());
-        int last = 0;
-        auto it = m_searchRe.globalMatch(text);
-        while (it.hasNext()) {
-            const QRegularExpressionMatch m = it.next();
-            replaced += QStringView(text).mid(last, m.capturedStart() - last);
-            replaced += replacement;
-            last = m.capturedEnd();
-            ++count;
-        }
-        if (count == 0)
-            return 0;
-        replaced += QStringView(text).mid(last);
+    qsizetype last = 0;
+    auto it = m_searchRe.globalMatch(text);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch m = it.next();
+        replaced += QStringView(text).mid(last, m.capturedStart() - last);
+        replaced += expandReplacement(m, replacement);
+        last = m.capturedEnd();
+        ++count;
     }
+    if (count == 0)
+        return 0;
+    replaced += QStringView(text).mid(last);
 
-    // One select-all + insert keeps the whole pass a single undo step.
-    QTextCursor cursor(document());
-    cursor.select(QTextCursor::Document);
-    cursor.insertText(replaced);
+    // Changes only the differing part, in one edit block: one undo step.
+    replaceText(replaced);
     return count;
 }
 

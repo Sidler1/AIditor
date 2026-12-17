@@ -19,6 +19,11 @@ private slots:
     void invalidRegexNoMatches();
     void plainReplaceKeepsBackslashes();
     void zeroWidthRegexNavAdvances();
+    void replaceAllKeepsNoBreakSpace();
+    void countAndReplaceAllAgreeOnNoBreakSpace();
+    void replaceAllIsOneUndoStep();
+    void replaceCurrentLookbehind();
+    void replaceCurrentLookbehindBackrefs();
 };
 
 void TstSearch::matchCount()
@@ -148,6 +153,80 @@ void TstSearch::zeroWidthRegexNavAdvances()
     const int first = ed.textCursor().position();
     QVERIFY(ed.findNextMatch(false));
     QVERIFY(ed.textCursor().position() != first); // advanced, not stuck
+}
+
+static const QChar kNbsp(0x00A0);
+
+void TstSearch::replaceAllKeepsNoBreakSpace()
+{
+    // Line 1 has a match and a no-break space, line 2 only a no-break space.
+    // Both must keep U+00A0 (toPlainText() would turn them into spaces).
+    const QString original = QStringLiteral("foo") + kNbsp + QStringLiteral("bar\nx") + kNbsp +
+                             QStringLiteral("y");
+    EditorWidget ed;
+    ed.setPlainText(original);
+    QCOMPARE(ed.exactText(), original); // the fixture really holds U+00A0
+    ed.setSearchTerm(QStringLiteral("foo"), false);
+    QCOMPARE(ed.replaceAll(QStringLiteral("baz")), 1);
+    QCOMPARE(ed.exactText(), QStringLiteral("baz") + kNbsp + QStringLiteral("bar\nx") + kNbsp +
+                                 QStringLiteral("y"));
+}
+
+void TstSearch::countAndReplaceAllAgreeOnNoBreakSpace()
+{
+    // A plain space term matches the one real space, not the no-break space:
+    // the count and Replace all must see the same text.
+    EditorWidget ed;
+    ed.setPlainText(QStringLiteral("a") + kNbsp + QStringLiteral("b c"));
+    QSignalSpy spy(&ed, &EditorWidget::searchMatchesChanged);
+    ed.setSearchTerm(QStringLiteral(" "), false);
+    QVERIFY(spy.wait(2000));
+    QCOMPARE(spy.takeLast().at(1).toInt(), 1);
+    QCOMPARE(ed.replaceAll(QStringLiteral("_")), 1);
+    QCOMPARE(ed.exactText(), QStringLiteral("a") + kNbsp + QStringLiteral("b_c"));
+}
+
+void TstSearch::replaceAllIsOneUndoStep()
+{
+    const QString original = QStringLiteral("foo 1\nfoo 2\nbar foo");
+    EditorWidget ed;
+    ed.setPlainText(original); // starts with an empty undo stack
+    ed.setSearchTerm(QStringLiteral("foo"), false);
+    QCOMPARE(ed.replaceAll(QStringLiteral("x")), 3);
+    QCOMPARE(ed.exactText(), QStringLiteral("x 1\nx 2\nbar x"));
+    ed.document()->undo();
+    QCOMPARE(ed.exactText(), original);
+    QVERIFY(!ed.document()->isUndoAvailable());
+}
+
+void TstSearch::replaceCurrentLookbehind()
+{
+    // The selection "foo" alone has no "x" before it; the match must be made
+    // in the document text at the selection.
+    EditorWidget ed;
+    ed.setPlainText(QStringLiteral("xfoo"));
+    ed.setSearchTerm(QStringLiteral("(?<=x)foo"), false, false, /*regex=*/true);
+    QTextCursor c = ed.textCursor();
+    c.setPosition(0);
+    ed.setTextCursor(c);
+    QVERIFY(ed.findNextMatch(false));
+    QCOMPARE(ed.textCursor().selectionStart(), 1);
+    QCOMPARE(ed.textCursor().selectionEnd(), 4);
+    ed.replaceCurrent(QStringLiteral("bar"));
+    QCOMPARE(ed.exactText(), QStringLiteral("xbar"));
+}
+
+void TstSearch::replaceCurrentLookbehindBackrefs()
+{
+    EditorWidget ed;
+    ed.setPlainText(QStringLiteral("xfoo yfoo"));
+    ed.setSearchTerm(QStringLiteral("(?<=x)(f)(oo)"), false, false, /*regex=*/true);
+    QTextCursor c = ed.textCursor();
+    c.setPosition(0);
+    ed.setTextCursor(c);
+    QVERIFY(ed.findNextMatch(false));
+    ed.replaceCurrent(QStringLiteral("\\2-\\1"));
+    QCOMPARE(ed.exactText(), QStringLiteral("xoo-f yfoo"));
 }
 
 QTEST_MAIN(TstSearch)
