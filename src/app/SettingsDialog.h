@@ -4,6 +4,7 @@
 #include <QFont>
 #include <QHash>
 #include <QJsonObject>
+#include <QKeySequence>
 #include <QList>
 #include <QPointer>
 
@@ -15,6 +16,8 @@ class QKeySequenceEdit;
 class QLabel;
 class QListWidget;
 class QPlainTextEdit;
+class QPushButton;
+class QScrollArea;
 class QSpinBox;
 class QStackedWidget;
 class QVBoxLayout;
@@ -71,7 +74,13 @@ public:
     // Stable per-command key for persisting a shortcut override.
     static QString commandKey(const QAction *action);
     // Re-apply persisted shortcut overrides to live actions (call at startup).
+    // Remembers the keys the code gave each action first, for Reset.
     static void applyShortcutOverrides(const QList<QAction *> &commands);
+    // The keys the code gave the action, before any override.
+    static QList<QKeySequence> defaultShortcuts(QAction *action);
+    // Whether pressing one of them would also start or finish the other:
+    // equal, or one is the start of the other (Ctrl+K and Ctrl+K, Ctrl+C).
+    static bool shortcutsCollide(const QKeySequence &a, const QKeySequence &b);
 
 private:
     QWidget *createAppearancePage();
@@ -85,6 +94,11 @@ private:
     // while an AI action, a note or the JSON is not valid. Shared by Apply and OK.
     void applySettings(bool close);
     void saveShortcuts();
+    // The other command one of the row's keys collides with, or -1.
+    int shortcutConflict(int row) const;
+    // Shows or hides the conflict line of every changed row; false if one is left.
+    bool checkShortcuts();
+    void setShortcutKeys(int row, const QList<QKeySequence> &keys);
     // Fills the JSON pane and remembers its content, so that saving writes only edits.
     void showStoredJson();
     // Shows what is wrong with the JSON below its field, or removes the error.
@@ -108,7 +122,20 @@ private:
     // QPointer: a menu rebuild (e.g. installing a plugin from this dialog)
     // deletes menu-owned actions while the dialog is open; saveShortcuts()
     // must see them as null, not dangling.
-    QList<QPair<QPointer<QAction>, QKeySequenceEdit *>> m_shortcutEdits;
+    struct ShortcutRow {
+        QPointer<QAction> action;
+        QKeySequenceEdit *edit;
+        QList<QKeySequence> defaults; // what Reset brings back
+        QList<QKeySequence> initial;  // the action's keys when the page was filled
+        QList<QKeySequence> keys;     // what Apply sets; the field shows the first
+        QWidget *conflictLine;
+        QLabel *conflict;
+        QPushButton *takeOver;
+        QPushButton *reset;
+    };
+    QList<ShortcutRow> m_shortcutRows;
+    QScrollArea *m_keyboardScroll = nullptr;
+    bool m_settingShortcut = false; // a field changes because of setShortcutKeys
     struct ServerRow {
         QString languageId;
         QCheckBox *enabled;
