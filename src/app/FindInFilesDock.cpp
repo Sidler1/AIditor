@@ -1,6 +1,7 @@
 #include "FindInFilesDock.h"
 
 #include "DockTitleBar.h"
+#include "ProjectFileIndex.h"
 
 #include <QCheckBox>
 #include <QDir>
@@ -12,7 +13,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QSet>
-#include <QSettings>
 #include <QStringConverter>
 #include <QThread>
 #include <QTimer>
@@ -25,22 +25,6 @@
 namespace {
 constexpr int kMaxMatches = 5000;       // cap so a huge tree can't flood the UI
 constexpr qint64 kMaxFileBytes = 2 << 20; // skip files over 2 MB
-const QString kExcludeKey = QStringLiteral("search/excludeFolders");
-
-// Trimmed names without empty entries or repeats. An entry may hold several
-// names separated by commas, as in a hand-edited settings file.
-QStringList folderNames(const QStringList &entries)
-{
-    QStringList names;
-    for (const QString &entry : entries) {
-        for (const QString &name : entry.split(QLatin1Char(','))) {
-            if (!name.trimmed().isEmpty())
-                names.append(name.trimmed());
-        }
-    }
-    names.removeDuplicates();
-    return names;
-}
 } // namespace
 
 void SearchWorker::cancel()
@@ -133,16 +117,12 @@ void SearchWorker::search(const QString &root, const QString &query, bool caseSe
 
 QStringList FindInFilesDock::excludedFolders()
 {
-    static const QStringList defaults{
-        QStringLiteral("node_modules"), QStringLiteral("build"),       QStringLiteral("dist"),
-        QStringLiteral("target"),       QStringLiteral(".venv"),       QStringLiteral("__pycache__"),
-    };
-    return folderNames(QSettings().value(kExcludeKey, defaults).toStringList());
+    return ProjectFileIndex::excludedFolders();
 }
 
 void FindInFilesDock::setExcludedFolders(const QStringList &names)
 {
-    QSettings().setValue(kExcludeKey, folderNames(names)); // empty: nothing is left out
+    ProjectFileIndex::setExcludedFolders(names);
 }
 
 FindInFilesDock::FindInFilesDock(QWidget *parent)

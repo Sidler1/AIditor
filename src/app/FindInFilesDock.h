@@ -63,7 +63,8 @@ public:
     void focusInput(); // called when the dock is shown via the shortcut
 
     // Folder names the search leaves out unless "Include excluded folders" is
-    // checked (setting search/excludeFolders, with defaults).
+    // checked (setting search/excludeFolders, with defaults). The same list
+    // as ProjectFileIndex::excludedFolders(), which keeps it.
     static QStringList excludedFolders();
     static void setExcludedFolders(const QStringList &names);
 
