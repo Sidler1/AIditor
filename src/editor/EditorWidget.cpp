@@ -659,6 +659,13 @@ void EditorWidget::loadContent(const QString &path, const QByteArray &content)
     setFilePath(QFileInfo(path).absoluteFilePath());
 }
 
+void EditorWidget::setPathAfterRename(const QString &path)
+{
+    // The bytes on disk are the same as before the rename, so m_diskContent
+    // still tells our own file from an external change.
+    setFilePath(QFileInfo(path).absoluteFilePath());
+}
+
 QString EditorWidget::exactText() const
 {
     QString text = document()->toRawText();

@@ -172,6 +172,9 @@ private:
     void registerWindowCommands();
     void openDroppedUrls(const QList<QUrl> &urls);
     void openFolderPath(const QString &path); // shared folder-open logic
+    // The Explorer renamed oldPath (a file or folder): open tabs at or below it,
+    // the session, Recent Files and Reopen Closed Tab take the new path.
+    void followRename(const QString &oldPath, const QString &newPath);
     void updateCentralView();                 // welcome page vs tab stack
     void applyZoom();                         // push m_zoom to every open editor
     void applyDefaultDockSizes();             // Explorer/Search 260px, Assistant 340px
