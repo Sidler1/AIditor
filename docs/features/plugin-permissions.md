@@ -159,10 +159,15 @@ dialog appears again with the reason as a warning under the title, in this order
 - An old approval asks once. After *Allow and start* it is stored with folder and fingerprint,
   and the next start asks nothing. The very first start of a plugin shows no reason.
 - A fingerprint that cannot be made is stored empty, so such a plugin asks at every start.
-- Files Python writes when it runs do not count: `__pycache__`, `*.pyc` and `.pytest_cache`.
-  An entry with such a name, or inside a folder with such a name, is left out completely, also
-  if it is a link. A normal run of a Python plugin therefore does not ask.
+- Files Python writes when it runs do not count: `__pycache__`, `*.pyc` and `.pytest_cache`,
+  also inside a folder with such a name. A normal run of a Python plugin therefore does not ask.
 - A plugin without rights asks nothing in a sandbox, so its code is not checked there.
+
+Limits of the check:
+
+- **An ignored name is not checked at all.** A link named `__pycache__` or `*.pyc` that leads
+  out of the folder, or a pipe with such a name, does not make the check fail as it would
+  under any other name, and a change there does not ask. This is a gap, not a design choice.
 - The folder alone is checked, not a program outside it that the plugin starts, such as the
   `claude` CLI of `codeclaude`.
 

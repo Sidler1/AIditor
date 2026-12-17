@@ -272,8 +272,9 @@ itself (`PathConfinement`, `AssistantTools`):
 ## Rights and approval
 
 - The user confirms all rights in `plugin.json` before the first start, and again
-  when a new version asks for more or the sandbox is missing. The network right can name single
-  hosts. A [proxy](plugin-permissions.md#network-proxy) enforces the list, but only with `bwrap`.
+  when a new version asks for more, the sandbox is missing, or the plugin's
+  [folder or code](plugin-permissions.md#folder-and-code) has changed. The network right can
+  name single hosts. A [proxy](plugin-permissions.md#network-proxy) enforces the list, but only with `bwrap`.
   See [Plugin rights](plugin-permissions.md).
 - `propose_edit` never writes. The change appears as a diff, and **Accept** puts
   it in the editor, unsaved. If the file has changed since, nothing is applied.
