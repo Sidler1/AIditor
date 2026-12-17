@@ -253,8 +253,10 @@ void TstAiPackage::init()
                                "path:~/.local/bin:ro",
                                "path:~/.local/share/claude:ro",
                                "network:api.anthropic.com:443"};
-    for (const QString &id : {kPlain, kClaude, QStringLiteral("hostapi")})
+    for (const QString &id : {kPlain, kClaude, QStringLiteral("hostapi")}) {
         settings.setValue(QStringLiteral("plugins/%1/approvedPermissions").arg(id), approved);
+        settings.setValue(QStringLiteral("plugins/%1/approvedWithoutSandbox").arg(id), true);
+    }
 
     m_dir = std::make_unique<QTemporaryDir>();
     QVERIFY(m_dir->isValid());

@@ -89,6 +89,8 @@ PermissionDialog::PermissionDialog(const PluginManifest &manifest, const QString
             textLabel(isNew ? tr("%1 (new)").arg(text) : text, "permissionRow", rows));
     };
 
+    if (manifest.grants().isEmpty()) // asked only because the sandbox is missing
+        addRow({}, tr("Start (asks for no rights)"));
     for (const QString &permission : manifest.permissions)
         addRow(permission, describePermission(permission));
     if (manifest.assistant && manifest.assistant->readsProject)

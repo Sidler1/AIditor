@@ -237,12 +237,13 @@ itself (`PathConfinement`, `AssistantTools`):
   [starts again](#starting-and-project-changes) with the new one.
 - Folders the user adds under **Settings > Plugins > Additional allowed paths** are
   open to all plugins. Some folders are [refused](plugin-permissions.md#refused-paths).
-- Without `bwrap` there is no sandbox at all, and the dialog warns about it.
+- Without `bwrap` there is no sandbox at all, and the dialog warns about it. It
+  [appears again](plugin-permissions.md#confirmation) if `bwrap` is missing later.
 
 ## Rights and approval
 
 - The user confirms all rights in `plugin.json` before the first start, and again
-  when a new version asks for more. The network right can name single
+  when a new version asks for more or the sandbox is missing. The network right can name single
   hosts. A [proxy](plugin-permissions.md#network-proxy) enforces the list, but only with `bwrap`.
   See [Plugin rights](plugin-permissions.md).
 - `propose_edit` never writes. The change appears as a diff, and **Accept** puts

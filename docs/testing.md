@@ -147,7 +147,8 @@ skipped if the C++ or the Python grammar is missing.
   tool calls to the host. It checks reading and listing, refused escapes, that
   edits are only proposed, that memory suggestions reach the core, and the
   limits. It also answers the dialog for [plugin rights](features/plugin-permissions.md)
-  and checks that rights the user did not confirm are refused. It runs them without `bwrap`, so it does not test the sandbox.
+  and checks that rights the user did not confirm are refused. It runs them without `bwrap`, or for the
+  question about a missing sandbox with a script in its place, so it does not test the sandbox.
 - `tst_editapproval` uses a stand-in for the editor. `tst_diffpreview` uses the
   real main window and clicks the buttons of the panel. Neither starts a plugin.
   See [suggested changes](features/suggested-changes.md).
