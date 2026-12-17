@@ -16,6 +16,7 @@ aiditor_test(tst_encoding)
 aiditor_test(tst_search)
 aiditor_test(tst_findinfiles)
 aiditor_test(tst_explorerrename)
+aiditor_test(tst_explorerdelete)
 aiditor_test(tst_settings)
 aiditor_test(tst_settingsjson)
 target_compile_definitions(tst_settingsjson PRIVATE
