@@ -184,6 +184,9 @@ private:
     void applyZoom();                         // push m_zoom to every open editor
     void applyDefaultDockSizes();             // Explorer/Search 260px, Assistant 340px
     void positionFindBar();                   // anchor the bar below the active tab bar
+    // The editor under the open find bar starts its text below the bar; every
+    // other editor, and all of them once the bar is closed, has no top margin.
+    void updateFindBarMargins();
     void updateProjectButton();               // toolbar project widget text/tooltip
     // Overlays the hide chevron on the right edge of the Explorer|Search
     // switcher row, so the tabified left island keeps a single header.
