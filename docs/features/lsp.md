@@ -10,6 +10,7 @@ A server finds problems in the code and knows where a name is defined and used.
 |---|---|
 | Problems | A wavy underline and a bar left of the line number: red for errors, orange for warnings, cyan for information, gray for hints. The text is in the tooltip. F2 or F8 goes to the next problem and shows its text in the status bar. |
 | Hover | Rest the mouse on a name |
+| Completion | Ctrl+Space, or typing a character after which the server offers completions (such as `.` or `->`). A list opens below the word; the editor keeps the focus. Up and Down select, Page Up and Page Down jump by a page, Enter or Tab inserts, Escape closes. Typing on filters the list without asking the server again; leaving the word closes it. |
 | Go to definition | Ctrl+click, Ctrl+B or F12. Several definitions are listed in the panel below the editor. |
 | Find references | Alt+F7 or Shift+F12 lists them by file in the same panel. Enter or a double click opens one. |
 
@@ -62,6 +63,7 @@ know its include paths.
 | `TextPositions` (`src/editor/`) | Converts between text offsets and LSP positions |
 | `DiagnosticMarks` (`src/editor/`) | Problems as offsets that move with the text |
 | `CodeTooltip` (`src/editor/`) | Text of the tooltip. HTML and images from a server are not shown. |
+| `CompletionPopup` (`src/editor/`) | The completion list at the caret. It filters the items of one answer and shows their labels as plain text. |
 | `LocationsPanel` (`src/ui/`) | The list of references. Reads the lines of closed files in the background. |
 
 The client itself is in `src/lsp/` and needs only Qt Core:
@@ -178,11 +180,17 @@ code must ask the user first.
 ## Limits
 
 - Servers are not told when a file is saved, so checks they only do then are missing.
-- Not supported: completion, rename, formatting, changed settings, progress.
+- Completion inserts plain text only: no snippets, no edits elsewhere in the file and
+  no server commands. An item replaces the range the server named, else the part of
+  the word before the caret, in one undo step. A list holds at most 200 items and is
+  not asked for again while typing, also if the server said it was incomplete. An
+  answer for an older text is dropped; if the list is still wanted, the editor asks
+  once more.
+- Not supported: rename, formatting, changed settings, progress.
 - Only local files: locations with other URIs are left out.
 
-`tst_lspclient` tests the client, `tst_codemarks` and `tst_languagefeatures` test
-the rest, see [testing](../testing.md).
+`tst_lspclient` tests the client, `tst_codemarks`, `tst_languagefeatures` and
+`tst_completion` test the rest, see [testing](../testing.md).
 
 ## Dependencies
 
