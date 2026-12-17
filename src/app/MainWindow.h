@@ -11,6 +11,7 @@
 struct LspLocation;
 
 class QAction;
+class QActionGroup;
 class QComboBox;
 class QLabel;
 class QPushButton;
@@ -103,6 +104,7 @@ private slots:
     void updateWindowTitle();
     void updateLanguageBox();
     void updateEolButton();
+    void updateIndentButton();
     void updateEncodingLabel();
     void updateReadOnlyLabel();
     void updatePathLabel();
@@ -129,6 +131,7 @@ private:
     QPushButton *createSearchButton(QToolBar *toolbar);
     void createLanguageBox();
     void createEolButton();
+    void createIndentButton();
     void createStatusBar();
     void restoreLayout(); // window geometry and docks of the last session
 
@@ -211,6 +214,9 @@ private:
     QLabel *m_encodingLabel = nullptr;
     QLabel *m_pathLabel = nullptr;
     QToolButton *m_eolButton = nullptr;
+    // "Spaces: 4" / "Tabs"; its menu sets the indent style of the current file.
+    QToolButton *m_indentButton = nullptr;
+    QActionGroup *m_indentChoices = nullptr; // Tabs, Spaces: 2/4/8
     QToolButton *m_projectButton = nullptr; // toolbar project/folder widget
     QToolButton *m_dockSwitcherHide = nullptr; // hide chevron on the dock switcher row
     QTabBar *m_leftDockTabBar = nullptr;       // observed Explorer|Search switcher

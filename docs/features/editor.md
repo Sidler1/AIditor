@@ -9,8 +9,8 @@ removes one tab or up to one level of spaces.
 
 Which of the two a file uses is decided in this order:
 
-1. A choice for the file, made through `EditorWidget::setIndentSpaces(width)` or `setIndentTabs()`
-   (`clearIndentOverride()` drops it).
+1. A choice for the file, made in the [status bar](#indent-in-the-status-bar) (in code:
+   `EditorWidget::setIndentSpaces(width)` or `setIndentTabs()`; `clearIndentOverride()` drops it).
 2. Makefiles (`Makefile`, `makefile`, `GNUmakefile`, `Makefile.*`, `*.mk`, `*.mak`) use tabs, since make
    needs a tab before each command.
 3. The style of the file: on load, the first 20 indented lines are counted. If at least twice as many
@@ -21,3 +21,16 @@ Which of the two a file uses is decided in this order:
 
 One level of spaces is as wide as the tab width, or as the width of the choice for the file. The editor
 sends `indentStyleChanged()` when the style or this width changes.
+
+### Indent in the status bar
+
+The status bar shows the indent of the current file between the cursor position and the encoding:
+`Spaces: 4` (spaces, with the width of one level) or `Tabs`. It changes when you switch tabs, and when
+the style of the open file changes, for example after Apply in the settings or a reload from disk. With
+no file open it is hidden.
+
+Click it for a menu with `Tabs`, `Spaces: 2`, `Spaces: 4` and `Spaces: 8`. The current style is
+checked; a width the menu does not offer, such as a tab width of 3, checks none. A choice applies to
+that file only, wins over the setting, the style of the file and the Makefile rule, and lasts while
+its tab is open. It changes how new indents are typed, not the text that is already there, and it does
+not mark the file as changed.
