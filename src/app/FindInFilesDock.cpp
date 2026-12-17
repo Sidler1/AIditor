@@ -2,14 +2,17 @@
 
 #include "DockTitleBar.h"
 
+#include <QCheckBox>
 #include <QDir>
-#include <QDirIterator>
 #include <QFile>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QIcon>
 #include <QLabel>
 #include <QLineEdit>
+#include <QSet>
+#include <QSettings>
 #include <QStringConverter>
 #include <QThread>
 #include <QTimer>
@@ -17,9 +20,27 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace {
 constexpr int kMaxMatches = 5000;       // cap so a huge tree can't flood the UI
 constexpr qint64 kMaxFileBytes = 2 << 20; // skip files over 2 MB
+const QString kExcludeKey = QStringLiteral("search/excludeFolders");
+
+// Trimmed names without empty entries or repeats. An entry may hold several
+// names separated by commas, as in a hand-edited settings file.
+QStringList folderNames(const QStringList &entries)
+{
+    QStringList names;
+    for (const QString &entry : entries) {
+        for (const QString &name : entry.split(QLatin1Char(','))) {
+            if (!name.trimmed().isEmpty())
+                names.append(name.trimmed());
+        }
+    }
+    names.removeDuplicates();
+    return names;
+}
 } // namespace
 
 void SearchWorker::cancel()
@@ -28,21 +49,49 @@ void SearchWorker::cancel()
 }
 
 void SearchWorker::search(const QString &root, const QString &query, bool caseSensitive,
-                          quint64 generation)
+                          quint64 generation, const QStringList &excludedFolders)
 {
     m_current.storeRelaxed(generation);
     const Qt::CaseSensitivity cs = caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
     int fileCount = 0;
     int matchCount = 0;
     bool truncated = false;
+    int foldersEntered = 0;
+    QSet<QString> leftOut;
 
-    QDirIterator it(root, QDir::Files | QDir::NoSymLinks, QDirIterator::Subdirectories);
-    while (it.hasNext()) {
+    // Depth-first walk on a stack. The names in a folder are sorted by UTF-16
+    // code units (QString::operator<): case-sensitive and the same on every
+    // locale and run. Files and folders share that order, so "dir/x.txt" comes
+    // before "dir.txt". Hidden entries are searched; symlinks, devices and
+    // pipes are not.
+    QList<QFileInfo> stack{QFileInfo(root)};
+    while (!stack.isEmpty()) {
         if (m_current.loadRelaxed() != generation)
             return; // superseded by a newer search
-        const QString path = it.next();
-        if (path.contains(QStringLiteral("/.git/")))
+        const QFileInfo entry = stack.takeLast();
+        if (entry.isDir()) {
+            ++foldersEntered;
+            QFileInfoList children = QDir(entry.filePath())
+                                         .entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot |
+                                                            QDir::Hidden | QDir::NoSymLinks,
+                                                        QDir::Unsorted);
+            std::sort(children.begin(), children.end(),
+                      [](const QFileInfo &a, const QFileInfo &b) {
+                          return a.fileName() < b.fileName();
+                      });
+            for (auto it = children.crbegin(); it != children.crend(); ++it) {
+                const QString name = it->fileName();
+                if (name == QLatin1String(".git"))
+                    continue; // the folder, or the file of a worktree or submodule
+                if (it->isDir() && excludedFolders.contains(name)) {
+                    leftOut.insert(name); // pruned without being read
+                    continue;
+                }
+                stack.append(*it);
+            }
             continue;
+        }
+        const QString path = entry.filePath();
 
         QFile file(path);
         if (!file.open(QIODevice::ReadOnly) || file.size() > kMaxFileBytes)
@@ -75,14 +124,32 @@ void SearchWorker::search(const QString &root, const QString &query, bool caseSe
         if (truncated)
             break;
     }
-    if (m_current.loadRelaxed() == generation)
-        emit finished(generation, fileCount, matchCount, truncated);
+    if (m_current.loadRelaxed() == generation) {
+        QStringList excluded(leftOut.cbegin(), leftOut.cend());
+        excluded.sort();
+        emit finished(generation, fileCount, matchCount, truncated, excluded, foldersEntered);
+    }
+}
+
+QStringList FindInFilesDock::excludedFolders()
+{
+    static const QStringList defaults{
+        QStringLiteral("node_modules"), QStringLiteral("build"),       QStringLiteral("dist"),
+        QStringLiteral("target"),       QStringLiteral(".venv"),       QStringLiteral("__pycache__"),
+    };
+    return folderNames(QSettings().value(kExcludeKey, defaults).toStringList());
+}
+
+void FindInFilesDock::setExcludedFolders(const QStringList &names)
+{
+    QSettings().setValue(kExcludeKey, folderNames(names)); // empty: nothing is left out
 }
 
 FindInFilesDock::FindInFilesDock(QWidget *parent)
     : QDockWidget(tr("Search"), parent)
     , m_query(new QLineEdit(this))
     , m_caseButton(new QToolButton(this))
+    , m_includeExcluded(new QCheckBox(tr("Include excluded folders"), this))
     , m_summary(new QLabel(this))
     , m_results(new QTreeWidget(this))
     , m_debounce(new QTimer(this))
@@ -108,7 +175,10 @@ FindInFilesDock::FindInFilesDock(QWidget *parent)
     m_caseButton->setCheckable(true);
     m_caseButton->setToolTip(tr("Match case"));
 
+    m_includeExcluded->setObjectName(QStringLiteral("searchIncludeExcluded"));
+
     m_summary->setObjectName(QStringLiteral("searchSummary"));
+    m_summary->setWordWrap(true); // a long list of left-out folders must not widen the panel
     m_results->setHeaderHidden(true);
     m_results->setObjectName(QStringLiteral("searchResults"));
     m_results->setUniformRowHeights(true);
@@ -128,6 +198,11 @@ FindInFilesDock::FindInFilesDock(QWidget *parent)
     layout->setContentsMargins(0, 0, 0, 4);
     layout->setSpacing(4);
     layout->addLayout(queryRow);
+    auto *optionsRow = new QHBoxLayout;
+    optionsRow->setContentsMargins(8, 0, 8, 0);
+    optionsRow->addWidget(m_includeExcluded);
+    optionsRow->addStretch(1);
+    layout->addLayout(optionsRow);
     auto *summaryRow = new QHBoxLayout;
     summaryRow->setContentsMargins(8, 0, 8, 0);
     summaryRow->addWidget(m_summary);
@@ -152,6 +227,10 @@ FindInFilesDock::FindInFilesDock(QWidget *parent)
         startSearch();
     });
     connect(m_caseButton, &QToolButton::toggled, this, [this] {
+        m_debounce->stop();
+        startSearch();
+    });
+    connect(m_includeExcluded, &QCheckBox::toggled, this, [this] {
         m_debounce->stop();
         startSearch();
     });
@@ -189,6 +268,11 @@ void FindInFilesDock::startSearch()
 {
     m_worker->cancel(); // supersede any in-flight search
     m_results->clear();
+    // Read on each search, so a change in the settings applies at once.
+    const QStringList excluded = excludedFolders();
+    m_includeExcluded->setToolTip(excluded.isEmpty()
+                                      ? tr("No folders are excluded in the settings")
+                                      : tr("Also search %1").arg(excluded.join(QStringLiteral(", "))));
     const QString query = m_query->text();
     if (query.isEmpty() || m_root.isEmpty()) {
         m_summary->clear();
@@ -198,7 +282,9 @@ void FindInFilesDock::startSearch()
     ++m_generation;
     QMetaObject::invokeMethod(m_worker, "search", Qt::QueuedConnection, Q_ARG(QString, m_root),
                               Q_ARG(QString, query), Q_ARG(bool, m_caseButton->isChecked()),
-                              Q_ARG(quint64, m_generation));
+                              Q_ARG(quint64, m_generation),
+                              Q_ARG(QStringList,
+                                    m_includeExcluded->isChecked() ? QStringList() : excluded));
 }
 
 void FindInFilesDock::onFileMatched(quint64 generation, const QString &path,
@@ -220,16 +306,17 @@ void FindInFilesDock::onFileMatched(quint64 generation, const QString &path,
     }
 }
 
-void FindInFilesDock::onFinished(quint64 generation, int fileCount, int matchCount, bool truncated)
+void FindInFilesDock::onFinished(quint64 generation, int fileCount, int matchCount, bool truncated,
+                                 const QStringList &excluded)
 {
     if (generation != m_generation)
         return;
-    if (matchCount == 0) {
-        m_summary->setText(tr("No results"));
-    } else {
-        QString text = tr("%1 results in %2 files").arg(matchCount).arg(fileCount);
-        if (truncated)
-            text += tr(" (showing first %1)").arg(matchCount);
-        m_summary->setText(text);
-    }
+    QString text = matchCount == 0
+                       ? tr("No results")
+                       : tr("%1 results in %2 files").arg(matchCount).arg(fileCount);
+    if (truncated)
+        text += tr(" (showing first %1)").arg(matchCount);
+    if (!excluded.isEmpty())
+        text += tr(" (excluded: %1)").arg(excluded.join(QStringLiteral(", ")));
+    m_summary->setText(text);
 }

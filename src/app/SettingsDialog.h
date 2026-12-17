@@ -99,6 +99,7 @@ private:
     QSpinBox *m_fontSize;
     QSpinBox *m_tabWidth;
     QCheckBox *m_trimTrailingWs;
+    QLineEdit *m_excludeFolders = nullptr; // search/excludeFolders, comma-separated
     QListWidget *m_paths;
 
     QList<QAction *> m_commands;
