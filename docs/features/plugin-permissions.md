@@ -127,22 +127,49 @@ the check does not apply to it. The check also does not apply to the folders tha
   An approval from before this entry counts as given with a sandbox.
 - An answer given without `bwrap` stays valid when `bwrap` is back. The plugin then
   starts in the sandbox.
-- An answer counts only for the plugin's folder and the code in it.
-  `plugins/<id>/approvedFolder` stores the folder (without links) and
-  `plugins/<id>/approvedFingerprint` a SHA-256 over all its files (`src/core/Fingerprint.h`).
-  Both are checked at every start. If the folder or a file differs, also `plugin.json`, the
-  dialog appears again and says why: *The code of this plugin has changed* or *The plugin was
-  found in another folder*. `__pycache__`, `*.pyc` and `.pytest_cache` do not count, so a
-  normal run of a Python plugin does not ask.
-- If a link in the folder leads out of it, the code cannot be checked and the dialog appears
-  at every start.
-- An answer from before the folder was stored asks once more, then it is stored with both.
-- A plugin without rights asks nothing in a sandbox, so its code is not checked there.
-- Reading the files takes about 0.1 ms for `codeclaude` and about 2 ms for 140 files
-  (1.4 MB), so it runs when the plugin starts.
 - A running plugin keeps the rights it was started with. Changing its manifest
   has no effect until the next start, which asks.
 - A host method without its right gets the JSON-RPC error `-32001`.
+
+### Folder and code
+
+An answer counts only for the plugin's folder and the code in it. With the rights, AIditor
+stores:
+
+| Key | Value |
+|---|---|
+| `plugins/<id>/approvedFolder` | The plugin's folder, with links resolved |
+| `plugins/<id>/approvedFingerprint` | A SHA-256 over the name, size and SHA-256 of every file in the folder, hidden ones too, and the target of every link (`src/core/Fingerprint.h`) |
+
+At every start AIditor reads the folder again, before the dialog. A change made while AIditor
+runs therefore counts, and a change made while the dialog is open asks at the next start. The
+dialog appears again with the reason as a warning under the title, in this order:
+
+| Case | Text in the dialog |
+|---|---|
+| The approval is from before these keys | *This approval is from an older version of AIditor, which did not record the code of the plugin.* |
+| The plugin with this id lies in another folder | *The plugin was found in another folder: \<folder\>* |
+| The fingerprint cannot be made: a link leads out of the folder, or a file cannot be read or is not a normal file, such as a pipe | *The code of this plugin cannot be checked, for example because a link leads out of its folder. AIditor asks at every start.* |
+| A file was added, removed, renamed or changed, also `plugin.json` | *The code of this plugin has changed.* |
+
+- If only the folder or the code is new, the dialog looks like the one at a first start
+  (*Enable \<name\>?*) and marks no line as new. If rights are new as well, it marks them.
+- *Allow and start* stores the rights with the current folder and fingerprint. *Cancel* stores
+  nothing, and the next start asks again.
+- An old approval asks once. After *Allow and start* it is stored with folder and fingerprint,
+  and the next start asks nothing. The very first start of a plugin shows no reason.
+- A fingerprint that cannot be made is stored empty, so such a plugin asks at every start.
+- Files Python writes when it runs do not count: `__pycache__`, `*.pyc` and `.pytest_cache`.
+  An entry with such a name, or inside a folder with such a name, is left out completely, also
+  if it is a link. A normal run of a Python plugin therefore does not ask.
+- A plugin without rights asks nothing in a sandbox, so its code is not checked there.
+- The folder alone is checked, not a program outside it that the plugin starts, such as the
+  `claude` CLI of `codeclaude`.
+
+AIditor no longer looks for plugins in `plugins` of the current folder, so a project opened from
+a terminal cannot bring a plugin of its own. For development, put the folder that holds the
+plugin into `AIDITOR_PLUGIN_PATH`. [Where AIditor looks](plugins.md#where-aiditor-looks) lists
+all folders.
 
 ## Invalid manifests
 
