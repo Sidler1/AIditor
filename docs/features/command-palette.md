@@ -12,6 +12,8 @@ other text lists files. `CommandPalette` in `src/app/CommandPalette.cpp` shows i
 While the palette is open, Ctrl+P and Ctrl+Shift+P switch between the modes, and typing or
 deleting the `>` does the same. Both keys can be changed on the Keyboard page of the settings.
 
+![File mode with "edit:42" typed, and command mode](images/palette-modes.png)
+
 ## Files
 
 - The files of the opened folder, hidden ones included. `.git` and the
@@ -22,7 +24,7 @@ deleting the `>` does the same. Both keys can be changed on the Keyboard page of
   folder (with their full folder). Without an open folder the palette lists only them.
 - Typing ranks the files, ignoring case: names that start with the text, then names that contain
   it, then paths that contain it, then names and paths that hold its letters in order. Among equal
-  matches the recent files come first, then the shorter paths.
+  matches the recent files come first, then the shorter paths. The list shows the best 200.
 - `name:42` opens the file at line 42. Enter opens the selected file; it is a jump for
   [Go back](editor.md#back-and-forward).
 
