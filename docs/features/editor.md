@@ -166,6 +166,24 @@ disk: …". Save each one on its own to choose.
 In code: `EditorWidget::saveFile()` refuses with `DiskChange::Refuse`, the default;
 `EditorWidget::diskChangedSinceSync()` tells why; `MainWindow::save()` asks.
 
+## Line endings
+
+The status bar shows the line ending of the file: `LF`, `CRLF`, or `Mixed` when the file has more
+than one kind. LF, CRLF and a lone CR each count as a kind. The editor works with `\n` in all cases.
+
+- A file with one kind is saved with that kind. A file of lone CRs only is saved with LF.
+- In a mixed file, a line that did not change since the file was last read or saved keeps its ending.
+  New and changed lines get the most frequent ending of the file; a tie goes to LF, then CRLF. A last
+  line without a line break gets the most frequent ending too when lines are added after it.
+- Choosing LF or CRLF in the status bar converts all lines on the next save and ends the mixed state.
+- After a save or a reload the endings of the file on disk count. A mixed file whose save leaves one
+  kind is shown with that kind.
+
+On save of a mixed file, `EditorWidget::withKeptLineEndings()` compares the lines with those of the
+text last read or saved (common head and tail, then a line diff), so lines between separate edits and
+lines brought back by undo keep their ending. Files with one kind keep no data per line. Tests:
+`tests/tst_encoding.cpp`.
+
 ## Tabs
 
 A tab shows the whole file name up to a tab width of 200 px. A longer name is cut in the middle, so

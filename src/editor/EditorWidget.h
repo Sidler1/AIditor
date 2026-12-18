@@ -110,10 +110,17 @@ public:
     }
 
     // Line endings are detected on load and preserved on save (UTF-8 only).
+    // In a file with more than one kind (LF, CRLF, lone CR) the lines keep
+    // their ending; crlfLineEndings() is then true if CRLF is the most frequent.
     bool crlfLineEndings() const
     {
         return m_crlf;
     }
+    bool mixedLineEndings() const
+    {
+        return m_mixedEndings;
+    }
+    // Converts all lines on the next save and ends the mixed state.
     void setCrlfLineEndings(bool crlf);
     void setWordWrap(bool enabled);
 
@@ -286,6 +293,9 @@ protected:
 private:
     void setFilePath(const QString &path);
     QString decodeDiskContent();
+    void noteLineEndings(QStringView text);
+    void setLineEndingState(bool crlf, bool mixed, char newEnding);
+    QString withKeptLineEndings(const QString &text) const;
     void applyDegradedMode();
     static bool exceedsDegradedThreshold(const QByteArray &bytes);
     void trimTrailingWhitespace();
@@ -385,6 +395,9 @@ private:
     int m_zoom = 0;
     int m_untitledNumber = 0;
     bool m_crlf = false;
+    bool m_mixedEndings = false;
+    // Ending of new and changed lines in a mixed file: 'n' LF, 'c' CRLF, 'r' CR.
+    char m_newLineEnding = 'n';
     int m_tabWidth = 4;
     bool m_spacesSetting = true;
     IndentChoice m_detectedIndent = IndentChoice::None;
