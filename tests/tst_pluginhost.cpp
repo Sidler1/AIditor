@@ -17,11 +17,14 @@
 #include "plugins/PluginHost.h"
 #include "plugins/PluginProcess.h"
 
+#include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <memory>
+#include <optional>
 
 namespace {
 
@@ -166,6 +169,13 @@ private slots:
     void ignoredPathsAreStillChecked();
     void currentFolderIsNotSearched();
 
+    void revokeStopsPluginAndAsksAgain();
+    void uninstallEndsRunningPlugin_data();
+    void uninstallEndsRunningPlugin();
+    void uninstallDoesNotFollowLinksInFolder();
+    void pluginOutsideInstallRootIsNotRemoved();
+    void linkOutOfInstallRootIsNotRemoved();
+
 private:
     using Reply = std::shared_ptr<QJsonObject>; // empty until the host answered
 
@@ -198,6 +208,17 @@ private:
     // Puts a stand-in for bwrap in the PATH, which starts the command without a
     // sandbox, or takes it away.
     void setBwrap(bool available);
+    // kRightsPlugin with its code in its folder. The process writes its pid to
+    // pidFile() and runs until it is ended; if ignoreTerm, only a kill ends it.
+    void writeOwnPlugin(bool ignoreTerm);
+    QString pidFile() const
+    {
+        return m_environment.filePath(QStringLiteral("plugin.pid"));
+    }
+    // The pid the plugin wrote, once it has.
+    pid_t waitForPid() const;
+    // Uninstalls the plugin and waits for the answer.
+    QString uninstall(const QString &id);
 
     QTemporaryDir m_environment;
     std::unique_ptr<QTemporaryDir> m_dir; // holds proj/ and outside/
@@ -271,8 +292,10 @@ void TstPluginHost::cleanup()
     m_host.reset();
     m_dir.reset();
     setBwrap(false);
-    QDir(PluginHost::installRoot() + QLatin1Char('/') + kRightsPlugin).removeRecursively();
+    QFile::remove(rightsFolder()); // only if it is a link: never delete through it
+    QDir(rightsFolder()).removeRecursively();
     QDir(otherFolder()).removeRecursively();
+    QFile::remove(pidFile());
     QSettings().remove(QStringLiteral("plugins/") + kRightsPlugin);
     qputenv("AIDITOR_PLUGIN_PATH", AIDITOR_FIXTURES);
 }
@@ -1650,6 +1673,188 @@ void TstPluginHost::currentFolderIsNotSearched()
     m_host->discoverPlugins();
     QVERIFY(!m_host->manifestById(QStringLiteral("local")));
     QVERIFY(m_host->manifestById(kPlugin)); // AIDITOR_PLUGIN_PATH still counts
+}
+
+void TstPluginHost::writeOwnPlugin(bool ignoreTerm)
+{
+    QVERIFY(QDir().mkpath(rightsFolder()));
+    QFile code(rightsFolder() + QStringLiteral("/main.py"));
+    QVERIFY(code.open(QIODevice::WriteOnly));
+    QVERIFY(code.write("import os, signal, sys\n"
+                       "if sys.argv[2] == 'ignore':\n"
+                       "    signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                       "with open(sys.argv[1], 'w') as f:\n"
+                       "    f.write(str(os.getpid()))\n"
+                       "while True:\n"
+                       "    signal.pause()\n") > 0);
+    code.close();
+    writeRightsPlugin({{"permissions", QJsonArray{"assistant.context"}},
+                       {"command", QJsonArray{"python3", "main.py", pidFile(),
+                                              ignoreTerm ? "ignore" : "end"}}});
+}
+
+pid_t TstPluginHost::waitForPid() const
+{
+    pid_t pid = 0;
+    if (!QTest::qWaitFor([this, &pid] {
+            QFile file(pidFile());
+            pid = file.open(QIODevice::ReadOnly) ? file.readAll().trimmed().toInt() : 0;
+            return pid > 0;
+        }))
+        qWarning("the plugin wrote no pid");
+    return pid;
+}
+
+QString TstPluginHost::uninstall(const QString &id)
+{
+    std::optional<QString> answer;
+    m_host->uninstall(id, [&answer](const QString &error) { answer = error; });
+    if (!QTest::qWaitFor([&answer] { return answer.has_value(); }, 10'000))
+        qWarning("no answer to uninstall");
+    return answer.value_or(QStringLiteral("<no answer>"));
+}
+
+void TstPluginHost::revokeStopsPluginAndAsksAgain()
+{
+    writeRightsPlugin({{"permissions", QJsonArray{"assistant.context"}},
+                       {"network", QJsonObject{{"hosts", QJsonArray{"a.example.org"}}}}});
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    // In the words of the dialog.
+    const QStringList rights{
+        QStringLiteral("Receive your prompt and the attached files, and read project files "
+                       "(contents may be sent to external services)"),
+        QStringLiteral("Connect to a.example.org:443")};
+    QCOMPARE(PluginHost::approvedRightsText(kRightsPlugin), rights);
+    for (const QString &line : rights)
+        QVERIFY2(m_dialogTexts.contains(line), qPrintable(line));
+
+    QSignalSpy stopped(m_host.get(), &PluginHost::pluginStopped);
+    m_host->revokeApproval(kRightsPlugin);
+    QVERIFY(m_host->runningPlugin(kRightsPlugin)->isStopping());
+    QTRY_COMPARE(stopped.size(), 1);
+    QVERIFY(!m_host->runningPlugin(kRightsPlugin));
+
+    QCOMPARE(PluginHost::approvedRightsText(kRightsPlugin), QStringList{});
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("plugins/") + kRightsPlugin);
+    QCOMPARE(settings.allKeys(), QStringList{}); // neither approval nor enabled
+
+    QVERIFY(!startRightsPlugin(Answer::Cancel));
+    QVERIFY2(m_dialogTexts.contains(QStringLiteral("Enable Rights?")),
+             qPrintable(m_dialogTexts.join(QLatin1Char('|'))));
+    QVERIFY(!m_host->runningPlugin(kRightsPlugin));
+}
+
+void TstPluginHost::uninstallEndsRunningPlugin_data()
+{
+    QTest::addColumn<bool>("ignoreTerm");
+    QTest::newRow("ends when asked") << false;
+    QTest::newRow("killed") << true;
+}
+
+void TstPluginHost::uninstallEndsRunningPlugin()
+{
+    QFETCH(bool, ignoreTerm);
+    writeOwnPlugin(ignoreTerm);
+    QVERIFY(m_host->isRemovable(kRightsPlugin));
+    QVERIFY(startRightsPlugin(Answer::Allow));
+    const pid_t pid = waitForPid();
+    QVERIFY(pid > 0);
+
+    const QString prefix = QStringLiteral("plugins/") + kRightsPlugin;
+    const QString memoryMode = prefix + QStringLiteral("/memory/user/mode");
+    QSettings().setValue(memoryMode, QStringLiteral("ask"));
+    QSettings().setValue(prefix + QStringLiteral("/other/key"), 1);
+    const QString notes = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) +
+                          QStringLiteral("/AIditor/notes-of-rights.json");
+    QVERIFY(QDir().mkpath(QFileInfo(notes).path()));
+    QFile notesFile(notes);
+    QVERIFY(notesFile.open(QIODevice::WriteOnly));
+    notesFile.close();
+    const auto removeNotes = qScopeGuard([&notes] { QFile::remove(notes); });
+
+    std::optional<QString> answer;
+    bool endedFirst = false;
+    m_host->uninstall(kRightsPlugin, [&](const QString &error) {
+        answer = error;
+        endedFirst = ::kill(pid, 0) != 0 && errno == ESRCH && !m_host->runningPlugin(kRightsPlugin);
+    });
+    QVERIFY(!answer); // waits for the process
+    QVERIFY(QFile::exists(rightsFolder() + QStringLiteral("/main.py")));
+    QVERIFY(!m_host->startPlugin(kRightsPlugin, nullptr)); // not while it is being removed
+
+    QTRY_VERIFY_WITH_TIMEOUT(answer.has_value(), 10'000);
+    QCOMPARE(*answer, QString());
+    QVERIFY(endedFirst);
+    QVERIFY(!QFileInfo::exists(rightsFolder()));
+    QVERIFY(!m_host->manifestById(kRightsPlugin));
+    QCOMPARE(PluginHost::approvedRightsText(kRightsPlugin), QStringList{});
+
+    QSettings settings;
+    settings.beginGroup(prefix);
+    QCOMPARE(settings.childKeys(), QStringList{});
+    QCOMPARE(settings.childGroups(), QStringList{QStringLiteral("memory")});
+    settings.endGroup();
+    QCOMPARE(settings.value(memoryMode).toString(), QStringLiteral("ask"));
+    QVERIFY(QFile::exists(notes));
+}
+
+void TstPluginHost::uninstallDoesNotFollowLinksInFolder()
+{
+    writeOwnPlugin(false);
+    QVERIFY(QDir().mkpath(otherFolder()));
+    const QString kept = otherFolder() + QStringLiteral("/kept.txt");
+    QFile file(kept);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.close();
+    QVERIFY(QFile::link(otherFolder(), rightsFolder() + QStringLiteral("/data")));
+    m_host->discoverPlugins();
+
+    std::optional<QString> answer;
+    m_host->uninstall(kRightsPlugin, [&answer](const QString &error) { answer = error; });
+    QCOMPARE(answer, std::optional<QString>(QString())); // at once: nothing runs
+    QVERIFY(!QFileInfo::exists(rightsFolder()));
+    QVERIFY(QFile::exists(kept));
+}
+
+void TstPluginHost::pluginOutsideInstallRootIsNotRemoved()
+{
+    // Found through AIDITOR_PLUGIN_PATH and running since init().
+    const QString folder = m_host->manifestById(kPlugin)->directory;
+    QVERIFY(!m_host->isRemovable(kPlugin));
+
+    std::optional<QString> answer;
+    m_host->uninstall(kPlugin, [&answer](const QString &error) { answer = error; });
+    QVERIFY(answer.has_value()); // at once
+    QVERIFY2(answer->contains(folder), qPrintable(*answer));
+    QVERIFY(QFile::exists(folder + QStringLiteral("/plugin.json")));
+    QVERIFY(QFile::exists(folder + QStringLiteral("/main.py")));
+    QVERIFY(m_host->runningPlugin(kPlugin)->isRunning());
+    QVERIFY(QSettings().contains(QStringLiteral("plugins/%1/approvedFolder").arg(kPlugin)));
+}
+
+void TstPluginHost::linkOutOfInstallRootIsNotRemoved()
+{
+    const QString target = otherFolder() + QLatin1Char('/') + kRightsPlugin;
+    QVERIFY(QDir().mkpath(target));
+    QFile manifest(target + QStringLiteral("/plugin.json"));
+    QVERIFY(manifest.open(QIODevice::WriteOnly));
+    QVERIFY(manifest.write(QJsonDocument(QJsonObject{{"id", kRightsPlugin},
+                                                     {"name", "Rights"},
+                                                     {"command", QJsonArray{"true"}}})
+                               .toJson()) > 0);
+    manifest.close();
+    QVERIFY(QDir().mkpath(PluginHost::installRoot()));
+    QVERIFY(QFile::link(target, rightsFolder()));
+    m_host->discoverPlugins();
+    QVERIFY(m_host->manifestById(kRightsPlugin));
+    QVERIFY(!m_host->isRemovable(kRightsPlugin));
+
+    const QString error = uninstall(kRightsPlugin);
+    QVERIFY(!error.isEmpty());
+    QVERIFY(error != QStringLiteral("<no answer>"));
+    QVERIFY(QFile::exists(target + QStringLiteral("/plugin.json")));
+    QVERIFY(QFileInfo(rightsFolder()).isSymLink());
 }
 
 QTEST_MAIN(TstPluginHost)

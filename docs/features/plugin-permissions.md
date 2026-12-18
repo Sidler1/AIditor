@@ -175,6 +175,24 @@ a terminal cannot bring a plugin of its own. For development, put the folder tha
 plugin into `AIDITOR_PLUGIN_PATH`. [Where AIditor looks](plugins.md#where-aiditor-looks) lists
 all folders.
 
+## Revoke and uninstall
+
+`PluginHost` offers both; the settings page does not show them yet.
+
+- `approvedRightsText(id)` lists the stored rights in the words of the dialog
+  (`PermissionDialog::describeGrant`).
+- `revokeApproval(id)` stops the plugin and removes `approvedPermissions`,
+  `approvedWithoutSandbox`, `approvedFolder`, `approvedFingerprint` and `enabled`. A plugin
+  that is still ending gets no right, and the next start asks as on a first start.
+- `uninstall(id, onDone)` works only for a plugin whose folder lies directly in the
+  [install folder](plugins.md#where-aiditor-looks), with links resolved; `isRemovable(id)`
+  tells. A folder that is a link is refused, also one that leads to another folder in it.
+  It stops the plugin and waits for its process to end (a plugin that does not end in time is
+  killed), checks the folder again, removes every key under `plugins/<id>` except
+  `plugins/<id>/memory`, and deletes the folder. Links in the folder are removed, not followed.
+  The notes in the memory stay. `onDone` gets an empty text, or what went wrong for the user.
+  The plugin cannot start while this runs.
+
 ## Invalid manifests
 
 A manifest with an unknown permission, an invalid host, an unknown key in

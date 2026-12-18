@@ -96,20 +96,8 @@ PermissionDialog::PermissionDialog(const PluginManifest &manifest, const QString
 
     if (manifest.grants().isEmpty()) // asked only because the sandbox is missing
         addRow({}, tr("Start (asks for no rights)"));
-    for (const QString &permission : manifest.permissions)
-        addRow(permission, describePermission(permission));
-    if (manifest.assistant && manifest.assistant->readsProject)
-        addRow(QStringLiteral("workspace:read"), tr("Read the open project folder"));
-    for (const QString &entry : manifest.sandboxPaths) {
-        bool readOnly = false;
-        const QString path = wrappable(PluginSandbox::expandPath(entry, &readOnly));
-        addRow(QStringLiteral("path:") + entry,
-               readOnly ? tr("Read %1").arg(path) : tr("Read and change %1").arg(path));
-    }
-    for (const QString &host : manifest.networkHosts)
-        addRow(QStringLiteral("network:") + host, tr("Connect to %1").arg(wrappable(host)));
-    if (manifest.allHosts)
-        addRow(QStringLiteral("network"), tr("Access every server on the network"));
+    for (const QString &grant : manifest.grants())
+        addRow(grant, describeGrant(grant, true));
     rowLayout->addStretch(1);
 
     scroll->setWidget(rows);
@@ -159,6 +147,25 @@ PermissionDialog::PermissionDialog(const PluginManifest &manifest, const QString
     buttons->addWidget(allow);
     layout->addLayout(buttons);
     cancel->setFocus();
+}
+
+QString PermissionDialog::describeGrant(const QString &grant, bool wrap)
+{
+    const auto text = [wrap](const QString &value) { return wrap ? wrappable(value) : shown(value); };
+    const QLatin1StringView pathPrefix("path:");
+    const QLatin1StringView hostPrefix("network:");
+    if (grant == QLatin1String("workspace:read"))
+        return tr("Read the open project folder");
+    if (grant.startsWith(pathPrefix)) {
+        bool readOnly = false;
+        const QString path = text(PluginSandbox::expandPath(grant.mid(pathPrefix.size()), &readOnly));
+        return readOnly ? tr("Read %1").arg(path) : tr("Read and change %1").arg(path);
+    }
+    if (grant.startsWith(hostPrefix))
+        return tr("Connect to %1").arg(text(grant.mid(hostPrefix.size())));
+    if (grant == QLatin1String("network"))
+        return tr("Access every server on the network");
+    return describePermission(grant);
 }
 
 QString PermissionDialog::describePermission(const QString &permission)
