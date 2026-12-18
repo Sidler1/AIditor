@@ -57,6 +57,9 @@ constexpr QLatin1StringView kRightsKey("approvedPermissions");
 constexpr QLatin1StringView kWithoutSandboxKey("approvedWithoutSandbox");
 constexpr QLatin1StringView kFolderKey("approvedFolder");
 constexpr QLatin1StringView kFingerprintKey("approvedFingerprint");
+constexpr QLatin1StringView kEnabledKey("enabled");
+// Kept on uninstall, like the notes: they belong to the user, not to the code.
+constexpr QLatin1StringView kMemoryGroup("memory");
 
 Approval readApproval(const QString &pluginId)
 {
@@ -177,6 +180,8 @@ void PluginHost::discoverPlugins()
 
 bool PluginHost::startPlugin(const QString &id, QWidget *dialogParent)
 {
+    if (m_uninstalling.contains(id))
+        return false;
     if (const PluginProcess *plugin = m_running.value(id)) {
         if (plugin->isStopping())
             m_startAfterStop.insert(id, dialogParent);
@@ -296,6 +301,103 @@ void PluginHost::storeApproval(const PluginManifest &manifest, bool sandboxed)
                                 .withoutSandbox = !sandboxed,
                                 .folder = folder,
                                 .fingerprint = fingerprintOf(folder)});
+}
+
+QStringList PluginHost::approvedRightsText(const QString &id)
+{
+    QStringList lines;
+    for (const QString &grant : readApproval(id).rights)
+        lines << PermissionDialog::describeGrant(grant);
+    return lines;
+}
+
+void PluginHost::revokeApproval(const QString &id)
+{
+    if (PluginProcess *plugin = m_running.value(id))
+        m_confirmed.insert(plugin, {}); // nothing more while it ends
+    stopPlugin(id);
+    QSettings settings;
+    for (const QLatin1StringView key :
+         {kRightsKey, kWithoutSandboxKey, kFolderKey, kFingerprintKey, kEnabledKey})
+        settings.remove(approvalKey(id, key));
+}
+
+QString PluginHost::removableFolder(const QString &id, QString *error) const
+{
+    const PluginManifest *manifest = manifestById(id);
+    if (!manifest) {
+        *error = tr("The plugin %1 is not installed.").arg(id);
+        return {};
+    }
+    const QString root = QFileInfo(installRoot()).canonicalFilePath();
+    const QFileInfo folder(manifest->directory);
+    const QString canonical = folder.canonicalFilePath();
+    // Deleting through a link would delete where it leads.
+    if (root.isEmpty() || folder.isSymLink() || canonical.isEmpty() || canonical == root ||
+        QFileInfo(canonical).path() != root) {
+        *error = tr("%1 was not installed by AIditor and is not removed: %2")
+                     .arg(manifest->name, manifest->directory);
+        return {};
+    }
+    return canonical;
+}
+
+bool PluginHost::isRemovable(const QString &id) const
+{
+    QString error;
+    return !removableFolder(id, &error).isEmpty();
+}
+
+void PluginHost::uninstall(const QString &id, UninstallHandler onDone)
+{
+    QString error;
+    if (m_uninstalling.contains(id))
+        error = tr("The plugin %1 is already being removed.").arg(id);
+    else
+        removableFolder(id, &error);
+    if (!error.isEmpty()) {
+        onDone(error);
+        return;
+    }
+    PluginProcess *plugin = m_running.value(id);
+    if (!plugin) {
+        removePlugin(id, onDone);
+        return;
+    }
+    m_uninstalling.insert(id);
+    m_confirmed.insert(plugin, {}); // nothing more while it ends
+    // After the handler of startPlugin, which has let go of the process by then.
+    connect(plugin, &PluginProcess::stopped, this, [this, id, onDone = std::move(onDone)] {
+        m_uninstalling.remove(id);
+        removePlugin(id, onDone);
+    });
+    stopPlugin(id); // kills the process if it does not end in time
+}
+
+void PluginHost::removePlugin(const QString &id, const UninstallHandler &onDone)
+{
+    QString error;
+    // Checked again: the folder may have changed while the plugin was ending.
+    const QString folder = removableFolder(id, &error);
+    if (folder.isEmpty()) {
+        onDone(error);
+        return;
+    }
+    // Before the files: a plugin that is left over must be confirmed again.
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("plugins/") + id);
+    for (const QString &key : settings.childKeys())
+        settings.remove(key);
+    for (const QString &group : settings.childGroups()) {
+        if (group != kMemoryGroup)
+            settings.remove(group);
+    }
+    settings.endGroup();
+
+    // Does not follow links in the folder.
+    const bool removed = QDir(folder).removeRecursively();
+    discoverPlugins();
+    onDone(removed ? QString() : tr("Not all files in %1 could be deleted.").arg(folder));
 }
 
 QString PluginHost::changeSinceApproval(const QString &approvedFolder,
