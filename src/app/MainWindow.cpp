@@ -950,18 +950,21 @@ void MainWindow::createEolButton()
     m_eolButton->setPopupMode(QToolButton::InstantPopup);
     m_eolButton->setToolTip(tr("Line endings (applied on next save)"));
     auto *eolMenu = new QMenu(m_eolButton);
-    // Only dirty the document when the line ending actually flips, and never
-    // a read-only buffer (its edits could not be saved).
+    // Only dirty the document when the line ending actually changes, and never
+    // a read-only buffer (its edits could not be saved). In a file with mixed
+    // endings either choice converts all lines.
     eolMenu->addAction(QStringLiteral("LF"), this, [this] {
-        if (auto *editor = currentEditor();
-            editor && !editor->isReadOnly() && editor->crlfLineEndings()) {
+        auto *editor = currentEditor();
+        if (editor && !editor->isReadOnly() &&
+            (editor->crlfLineEndings() || editor->mixedLineEndings())) {
             editor->setCrlfLineEndings(false);
             editor->document()->setModified(true);
         }
     });
     eolMenu->addAction(QStringLiteral("CRLF"), this, [this] {
-        if (auto *editor = currentEditor();
-            editor && !editor->isReadOnly() && !editor->crlfLineEndings()) {
+        auto *editor = currentEditor();
+        if (editor && !editor->isReadOnly() &&
+            (!editor->crlfLineEndings() || editor->mixedLineEndings())) {
             editor->setCrlfLineEndings(true);
             editor->document()->setModified(true);
         }
@@ -2609,8 +2612,11 @@ void MainWindow::updateEolButton()
     auto *editor = currentEditor();
     m_eolButton->setVisible(editor != nullptr);
     m_eolButton->setEnabled(editor != nullptr);
-    m_eolButton->setText(editor && editor->crlfLineEndings() ? QStringLiteral("CRLF")
-                                                             : QStringLiteral("LF"));
+    if (editor && editor->mixedLineEndings())
+        m_eolButton->setText(tr("Mixed"));
+    else
+        m_eolButton->setText(editor && editor->crlfLineEndings() ? QStringLiteral("CRLF")
+                                                                 : QStringLiteral("LF"));
 }
 
 void MainWindow::updateIndentButton()

@@ -881,6 +881,179 @@ void EditorWidget::replaceText(const QString &newText)
     cursor.endEditBlock();
 }
 
+namespace {
+
+// Line ending codes: 'n' LF, 'c' CRLF, 'r' lone CR.
+QLatin1StringView endingText(char code)
+{
+    return code == 'c' ? QLatin1StringView("\r\n")
+                       : code == 'r' ? QLatin1StringView("\r") : QLatin1StringView("\n");
+}
+
+// The lines of raw text and the ending after each but the last.
+void splitLines(QStringView text, QList<QStringView> *lines, QByteArray *endings)
+{
+    qsizetype start = 0;
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        const QChar c = text.at(i);
+        if (c != QLatin1Char('\n') && c != QLatin1Char('\r'))
+            continue;
+        lines->append(text.sliced(start, i - start));
+        if (c == QLatin1Char('\r') && i + 1 < text.size() && text.at(i + 1) == QLatin1Char('\n')) {
+            endings->append('c');
+            ++i;
+        } else {
+            endings->append(c == QLatin1Char('\r') ? 'r' : 'n');
+        }
+        start = i + 1;
+    }
+    lines->append(text.sliced(start));
+}
+
+// For each line of b, the index of the equal line of a it stems from, or -1.
+// After the common head and tail, a line diff (Myers) runs on the rest, so
+// lines between separate edits are found too, also after undo. It runs only
+// when a mixed file is saved, so typing costs nothing. Past kMaxEdits
+// differences the lines in between count as new.
+QList<qsizetype> matchLines(const QList<QStringView> &a, const QList<QStringView> &b)
+{
+    QList<qsizetype> origin(b.size(), -1);
+    qsizetype head = 0;
+    while (head < a.size() && head < b.size() && a[head] == b[head]) {
+        origin[head] = head;
+        ++head;
+    }
+    qsizetype tail = 0;
+    while (tail < a.size() - head && tail < b.size() - head &&
+           a[a.size() - 1 - tail] == b[b.size() - 1 - tail]) {
+        origin[b.size() - 1 - tail] = a.size() - 1 - tail;
+        ++tail;
+    }
+    const int n = int(a.size() - head - tail);
+    const int m = int(b.size() - head - tail);
+    if (n == 0 || m == 0)
+        return origin;
+
+    constexpr int kMaxEdits = 1000;
+    const int maxD = qMin(n + m, kMaxEdits);
+    const int offset = maxD + 1;
+    QList<int> v(2 * offset + 1, 0); // furthest x per diagonal k, at offset + k
+    QList<QList<int>> trace;         // v before step d, for k in [-d, d]
+    int found = -1;
+    for (int d = 0; d <= maxD && found < 0; ++d) {
+        trace.append(v.mid(offset - d, 2 * d + 1));
+        for (int k = -d; k <= d; k += 2) {
+            int x = (k == -d || (k != d && v[offset + k - 1] < v[offset + k + 1]))
+                        ? v[offset + k + 1]
+                        : v[offset + k - 1] + 1;
+            int y = x - k;
+            while (x < n && y < m && a[head + x] == b[head + y]) {
+                ++x;
+                ++y;
+            }
+            v[offset + k] = x;
+            if (x >= n && y >= m) {
+                found = d;
+                break;
+            }
+        }
+    }
+    if (found < 0)
+        return origin;
+
+    int x = n;
+    int y = m;
+    for (int d = found; d > 0; --d) {
+        const QList<int> &before = trace[d];
+        const auto at = [&](int k) { return before[k + d]; };
+        const int k = x - y;
+        const int prevK = (k == -d || (k != d && at(k - 1) < at(k + 1))) ? k + 1 : k - 1;
+        const int prevX = at(prevK);
+        const int prevY = prevX - prevK;
+        while (x > prevX && y > prevY) {
+            --x;
+            --y;
+            origin[head + y] = head + x;
+        }
+        x = prevX;
+        y = prevY;
+    }
+    while (x > 0 && y > 0) {
+        --x;
+        --y;
+        origin[head + y] = head + x;
+    }
+    return origin;
+}
+
+} // namespace
+
+void EditorWidget::noteLineEndings(QStringView text)
+{
+    // A file with one kind of ending needs no more than m_crlf.
+    if (!text.contains(QLatin1Char('\r'))) {
+        setLineEndingState(false, false, 'n');
+        return;
+    }
+    qsizetype lf = 0, crlf = 0, cr = 0;
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        if (text.at(i) == QLatin1Char('\n')) {
+            ++lf;
+        } else if (text.at(i) == QLatin1Char('\r')) {
+            if (i + 1 < text.size() && text.at(i + 1) == QLatin1Char('\n')) {
+                ++crlf;
+                ++i;
+            } else {
+                ++cr;
+            }
+        }
+    }
+    const bool mixed = (lf > 0) + (crlf > 0) + (cr > 0) > 1;
+    // The most frequent kind; a tie goes to LF, then CRLF.
+    const char most = lf >= crlf && lf >= cr ? 'n' : crlf >= cr ? 'c' : 'r';
+    // A file of lone CRs is saved with LF, as before.
+    setLineEndingState(mixed ? most == 'c' : crlf > 0, mixed, mixed ? most : 'n');
+}
+
+void EditorWidget::setLineEndingState(bool crlf, bool mixed, char newEnding)
+{
+    const bool changed = crlf != m_crlf || mixed != m_mixedEndings;
+    m_crlf = crlf;
+    m_mixedEndings = mixed;
+    m_newLineEnding = newEnding;
+    if (changed)
+        emit lineEndingChanged(m_crlf);
+}
+
+QString EditorWidget::withKeptLineEndings(const QString &text) const
+{
+    // The text as last read from or written to disk, with its endings.
+    QByteArrayView bytes = m_diskContent;
+    if (bytes.startsWith(QByteArrayView("\xEF\xBB\xBF", 3)))
+        bytes = bytes.sliced(3);
+    QStringDecoder decoder(QStringConverter::Utf8, QStringConverter::Flag::Stateless);
+    const QString disk = decoder.decode(bytes);
+    QList<QStringView> diskLines;
+    QByteArray diskEndings;
+    splitLines(disk, &diskLines, &diskEndings);
+
+    const QList<QStringView> lines = QStringView(text).split(QLatin1Char('\n'));
+    const QList<qsizetype> origin = matchLines(diskLines, lines);
+    QString out;
+    out.reserve(text.size() + lines.size());
+    for (qsizetype i = 0; i < lines.size(); ++i) {
+        out += lines[i];
+        if (i + 1 == lines.size())
+            break;
+        // A line that did not change keeps its ending; others get the most
+        // frequent one, also the old last line, which had none.
+        const qsizetype from = origin[i];
+        out += endingText(from >= 0 && from < diskEndings.size() ? diskEndings[from]
+                                                                 : m_newLineEnding);
+    }
+    return out;
+}
+
 QString EditorWidget::decodeDiskContent()
 {
     QByteArrayView bytes = m_diskContent;
@@ -890,10 +1063,11 @@ QString EditorWidget::decodeDiskContent()
     QStringDecoder decoder(QStringConverter::Utf8, QStringConverter::Flag::Stateless);
     QString text = decoder.decode(bytes);
     const bool error = decoder.hasError();
-    setCrlfLineEndings(m_diskContent.contains("\r\n"));
+    noteLineEndings(text);
     text.replace(QLatin1String("\r\n"), QLatin1String("\n"));
     // Lone \r (classic-Mac / mixed endings) would otherwise survive as
-    // literal CR characters in the buffer.
+    // literal CR characters in the buffer. A mixed file finds its endings
+    // again in m_diskContent on save.
     text.replace(QLatin1Char('\r'), QLatin1Char('\n'));
     setReadOnly(error);
     if (bom != m_utf8Bom || error != m_decodeError) {
@@ -914,10 +1088,7 @@ bool EditorWidget::isFileWritable() const
 
 void EditorWidget::setCrlfLineEndings(bool crlf)
 {
-    if (m_crlf == crlf)
-        return;
-    m_crlf = crlf;
-    emit lineEndingChanged(m_crlf);
+    setLineEndingState(crlf, false, crlf ? 'c' : 'n');
 }
 
 void EditorWidget::setWordWrap(bool enabled)
@@ -993,9 +1164,16 @@ bool EditorWidget::saveFile(const QString &path, DiskChange diskChange)
     QSaveFile file(target);
     if (!file.open(QIODevice::WriteOnly))
         return false;
-    QByteArray content = exactText().toUtf8();
-    if (m_crlf)
-        content.replace('\n', "\r\n");
+    QByteArray content;
+    QString mixedText;
+    if (m_mixedEndings) {
+        mixedText = withKeptLineEndings(exactText());
+        content = mixedText.toUtf8();
+    } else {
+        content = exactText().toUtf8();
+        if (m_crlf)
+            content.replace('\n', "\r\n");
+    }
     if (m_utf8Bom)
         content.prepend("\xEF\xBB\xBF");
     file.write(content);
@@ -1003,6 +1181,8 @@ bool EditorWidget::saveFile(const QString &path, DiskChange diskChange)
         return false;
 
     m_diskContent = content;
+    if (m_mixedEndings)
+        noteLineEndings(mixedText); // the saved file may have one kind left
     noteDiskState(target);
     m_askedDiskContent.reset();
     clearMissingOnDisk();
