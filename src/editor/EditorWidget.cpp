@@ -234,6 +234,31 @@ void EditorWidget::setSearchTerm(const QString &term, bool caseSensitive, bool w
         m_searchCountTimer->start();
 }
 
+namespace {
+
+// The matches in one line as a match in the whole text sees them: the line
+// breaks around the line are part of the subject, so ^ matches on an empty
+// line but not after a final line break, as in the whole text. A match starts
+// at lineSubjectStart(block) + capturedStart().
+QRegularExpressionMatchIterator lineMatches(const QRegularExpression &re, const QTextBlock &block)
+{
+    QString subject;
+    subject.reserve(block.length() + 1);
+    if (block.position() > 0)
+        subject += QLatin1Char('\n');
+    subject += block.text();
+    if (block.next().isValid())
+        subject += QLatin1Char('\n');
+    return re.globalMatch(subject, block.position() > 0 ? 1 : 0);
+}
+
+int lineSubjectStart(const QTextBlock &block)
+{
+    return block.position() == 0 ? 0 : block.position() - 1;
+}
+
+} // namespace
+
 void EditorWidget::rebuildSearchPattern()
 {
     if (m_searchTerm.isEmpty()) {
@@ -243,7 +268,9 @@ void EditorWidget::rebuildSearchPattern()
     QString pattern = m_searchRegex ? m_searchTerm : QRegularExpression::escape(m_searchTerm);
     if (m_searchWholeWord)
         pattern = QStringLiteral("\\b(?:") + pattern + QStringLiteral(")\\b");
-    QRegularExpression::PatternOptions options = QRegularExpression::UseUnicodePropertiesOption;
+    // ^ and $ match at every line, as in the per-line highlight pass.
+    QRegularExpression::PatternOptions options = QRegularExpression::UseUnicodePropertiesOption |
+                                                 QRegularExpression::MultilineOption;
     if (!m_searchCaseSensitive)
         options |= QRegularExpression::CaseInsensitiveOption;
     m_searchRe = QRegularExpression(pattern, options);
@@ -329,22 +356,24 @@ void EditorWidget::updateSearchHighlights()
         const int lastBlockNo = lastVisibleBlock().blockNumber();
         for (QTextBlock block = cursorForPosition(QPoint(0, 0)).block();
              block.isValid() && block.blockNumber() <= lastBlockNo; block = block.next()) {
-            const QString text = block.text();
-            auto it = m_searchRe.globalMatch(text);
+            const bool emptyLine = block.length() == 1;
+            auto it = lineMatches(m_searchRe, block);
             while (it.hasNext()) {
                 const QRegularExpressionMatch match = it.next();
-                if (match.capturedLength() == 0)
-                    continue; // skip zero-width matches (e.g. "a*") — nothing to show
-                const int start = block.position() + match.capturedStart();
+                // A zero-width match (e.g. "^", "\b") has nothing to show,
+                // except on an empty line ("^$"): there the line is marked.
+                if (match.capturedLength() == 0 && !emptyLine)
+                    continue;
+                const int start = lineSubjectStart(block) + match.capturedStart();
                 const int end = start + match.capturedLength();
                 QTextEdit::ExtraSelection selection;
                 selection.cursor = QTextCursor(block);
                 selection.cursor.setPosition(start);
                 selection.cursor.setPosition(end, QTextCursor::KeepAnchor);
-                selection.format = (start == currentStart && end == currentEnd &&
-                                    currentStart != currentEnd)
-                                       ? currentFormat
-                                       : format;
+                selection.format =
+                    (start == currentStart && end == currentEnd) ? currentFormat : format;
+                if (emptyLine)
+                    selection.format.setProperty(QTextFormat::FullWidthSelection, true);
                 m_searchSelections.append(selection);
             }
         }
@@ -373,9 +402,9 @@ void EditorWidget::recountSearchMatches()
         const QString text = plainTextSnapshot();
         auto it = m_searchRe.globalMatch(text);
         while (it.hasNext() && count < 5000) {
+            // Zero-width matches count too ("^$" on empty lines): find and
+            // replace visit them.
             const QRegularExpressionMatch match = it.next();
-            if (match.capturedLength() == 0)
-                continue; // the highlight pass skips zero-width matches — keep the count in sync
             ++count;
             if (current == 0 && match.capturedStart() == caret)
                 current = count;
@@ -400,7 +429,7 @@ bool EditorWidget::findNextMatch(bool backward)
         // A zero-width match (e.g. regex "a*", "\b") at the cursor would never
         // advance — step past it so repeated Find Next still progresses; at
         // the very end of the document there is nothing to step past, so wrap.
-        if (m.hasMatch() && m.capturedLength() == 0)
+        if (m.hasMatch() && m.capturedLength() == 0 && m.capturedStart() == cur.selectionEnd())
             m = m_searchRe.match(hay, m.capturedStart() < hay.size() ? m.capturedStart() + 1 : 0);
         if (!m.hasMatch())
             m = m_searchRe.match(hay, 0); // wrap to start
@@ -415,10 +444,10 @@ bool EditorWidget::findNextMatch(bool backward)
         // Shift+F3 O(total matches) per press.
         const int limit = cur.selectionStart();
         const auto lastMatchBefore = [this, &start, &len](const QTextBlock &block, int maxStart) {
-            auto it = m_searchRe.globalMatch(block.text());
+            auto it = lineMatches(m_searchRe, block);
             while (it.hasNext()) {
                 const QRegularExpressionMatch m = it.next();
-                const int matchStart = block.position() + m.capturedStart();
+                const int matchStart = lineSubjectStart(block) + m.capturedStart();
                 if (matchStart >= maxStart)
                     return;
                 start = matchStart;
@@ -491,15 +520,15 @@ bool EditorWidget::replaceCurrent(const QString &replacement)
     if (!searchActive() || isReadOnly())
         return false;
     QTextCursor cursor = textCursor();
-    if (cursor.hasSelection()) {
-        // Match in the document text at the selection, not in the selection
-        // alone, so lookbehind, lookahead, ^, $ and \b see the text around it.
-        const QRegularExpressionMatch m =
-            m_searchRe.match(plainTextSnapshot(), cursor.selectionStart(),
-                             QRegularExpression::NormalMatch,
-                             QRegularExpression::AnchorAtOffsetMatchOption);
-        if (m.hasMatch() && m.capturedEnd() == cursor.selectionEnd())
-            cursor.insertText(expandReplacement(m, replacement));
+    // Match in the document text at the selection, not in the selection
+    // alone, so lookbehind, lookahead, ^, $ and \b see the text around it. An
+    // empty selection is the current match of a zero-width match ("^$").
+    const QRegularExpressionMatch m = m_searchRe.match(
+        plainTextSnapshot(), cursor.selectionStart(), QRegularExpression::NormalMatch,
+        QRegularExpression::AnchorAtOffsetMatchOption);
+    if (m.hasMatch() && m.capturedEnd() == cursor.selectionEnd()) {
+        cursor.insertText(expandReplacement(m, replacement));
+        setTextCursor(cursor); // find on after the inserted text
     }
     return findNextMatch();
 }
