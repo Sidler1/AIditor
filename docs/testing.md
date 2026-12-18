@@ -63,7 +63,7 @@ Step 4 shows `SKIP` if `git` or Unix sockets are missing.
 | Test | Source | Covers |
 |---|---|---|
 | `tst_manifest` | `tests/tst_manifest.cpp` | Which plugin ids are safe to install, which rights and [paths](features/plugin-permissions.md#refused-paths) a manifest may ask for, and that no right shares the network of the host |
-| `tst_encoding` | `tests/tst_encoding.cpp` | Encodings, line endings and large files in the editor |
+| `tst_encoding` | `tests/tst_encoding.cpp` | Encodings, line endings and large files in the editor; in a file with [mixed line endings](features/editor.md#line-endings) untouched lines keep theirs on save (also a lone CR), new and changed ones get the most frequent, LF or CRLF from the status bar converts all, and the status bar shows `Mixed` |
 | `tst_search` | `tests/tst_search.cpp` | Find and replace in the editor, and the find bar with two editor groups: only its group shows matches, closing it leaves no marks, F3 still works |
 | `tst_findinfiles` | `tests/tst_findinfiles.cpp` | [Search across project files](features/search.md): binary and `.git` files skipped, case, a sorted and stable order, [excluded folders](features/search.md#excluded-folders) not entered (counted folders), the toggle of the panel and its summary, and the list in the settings and the settings dialog |
 | `tst_projectfileindex` | `tests/tst_projectfileindex.cpp` | The file list behind [Go to file](features/command-palette.md#files): `.git`, excluded folders and linked folders left out, hidden files in, on a worker thread, the cap of the list, a cancelled, superseded and destroyed listing that reports nothing, the ranking (kinds, case, recent first, limit) and `name:42` |
