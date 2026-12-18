@@ -311,6 +311,11 @@ QStringList PluginHost::approvedRightsText(const QString &id)
     return lines;
 }
 
+bool PluginHost::hasApproval(const QString &id)
+{
+    return readApproval(id).stored;
+}
+
 void PluginHost::revokeApproval(const QString &id)
 {
     if (PluginProcess *plugin = m_running.value(id))

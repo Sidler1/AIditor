@@ -27,6 +27,7 @@ aiditor_test(tst_gobackforward)
 aiditor_test(tst_settings)
 aiditor_test(tst_shortcutconflict)
 aiditor_test(tst_settingsjson)
+aiditor_test(tst_settingsplugins)
 target_compile_definitions(tst_settingsjson PRIVATE
     AIDITOR_THEME="${CMAKE_CURRENT_SOURCE_DIR}/../resources/theme/dark.qss")
 aiditor_test(tst_gitstatus)
