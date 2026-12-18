@@ -54,3 +54,14 @@ with everything inside a folder. In both questions Cancel is the default button,
 deletes nothing.
 
 `tst_explorerdelete` tests this with a trash in a temporary folder, see [testing](../testing.md).
+
+## When the entry changes meanwhile
+
+Rename and Delete work on the path of the entry that was right-clicked, read when the menu
+opens. If that file or folder is gone when the menu entry runs, or after a question or the
+rename dialog is answered, a message says "no longer exists" and nothing changes on disk.
+A file now in place of the clicked folder (or the other way round) counts as gone. Another
+entry that has taken the row in the tree is never asked about or touched. A rename also
+stops when the new name was taken while the dialog was open, also by a broken link.
+
+`tst_explorercontext` tests this, see [testing](../testing.md).

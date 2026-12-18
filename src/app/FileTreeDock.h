@@ -35,10 +35,14 @@ private:
     QString targetDir(const QModelIndex &index) const;
     void createFile(const QString &dir);
     void createFolder(const QString &dir);
-    void renameEntry(const QModelIndex &index);
-    void deleteEntry(const QModelIndex &index);
+    // Both act on the path read before the menu opened, never on a model
+    // index: the tree may change while the menu or a question is open.
+    void renameEntry(const QString &path, bool isDir);
+    void deleteEntry(const QString &path, bool isDir);
+    // Whether path is still the entry that was clicked; tells the user when not.
+    bool stillThere(const QString &path, bool isDir, const QString &title);
 
-    // The helpers above take indexes of m_model; the view shows m_filter.
+    // targetDir takes indexes of m_model; the view shows m_filter.
     GitFileSystemModel *m_model;
     QSortFilterProxyModel *m_filter; // hides .git
     GitStatus *m_git;
