@@ -203,6 +203,19 @@ moves to the right group, and when the window closes, not on each cursor move. I
 `applyPlace()`, `MainWindow::saveSession()` and `restoreSession()`; the settings key `session/places`
 runs parallel to `session/openFiles`. Tests: `tests/tst_sessionplaces.cpp`.
 
+## Regular expressions in the find bar
+
+With the regex button on, `^` and `$` match at the start and end of every line, not only of the
+file. The highlights, the match count, Find next, Find previous, Replace and Replace all find the
+same matches. A match of no characters counts as a match: `^$` finds each empty line, which is
+marked over its whole width, and `^` or `$` alone finds each line start or end, marked with a thin
+bar. Replace puts the text there, so Replace all of `^` with `// ` comments out every line. A line
+break at the end of the file ends the last line; it does not start an empty line, so `^`, `$` and
+`^$` do not match after it. Find next from a caret that already sits on such a match goes on to the
+next one. A file
+with CRLF line ends is edited with `\n`, so `$` matches before each line end and the file is saved
+with CRLF again. In code: `EditorWidget::rebuildSearchPattern()`. Tests: `tests/tst_search.cpp`.
+
 ## Path in the status bar
 
 The left of the status bar shows the path of the current file, relative to the open folder if it lies

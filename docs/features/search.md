@@ -8,6 +8,10 @@ binary files, files over 2 MB and links, and stops after 5000 hits; the summary 
 The query is plain text. The match case button next to it turns case sensitivity on; it is off by
 default. Regular expressions and replace in files are not part of the panel.
 
+The find bar of the open file (Ctrl+F, Ctrl+H) has a regex mode. There, as in VSCode, `^` and `$`
+match at the start and end of every line, the same for find, count, highlight and replace; see
+[Regular expressions in the find bar](editor.md#regular-expressions-in-the-find-bar).
+
 ## Results
 
 Every hit counts, also several on one line. After a hit the search goes on behind its end, so hits

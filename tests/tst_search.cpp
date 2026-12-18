@@ -32,6 +32,10 @@ private slots:
     void replaceAllIsOneUndoStep();
     void replaceCurrentLookbehind();
     void replaceCurrentLookbehindBackrefs();
+    void lineAnchorsAgree_data();
+    void lineAnchorsAgree();
+    void zeroWidthMatchIsDrawn();
+    void lineAnchorsInCrlfFile();
     void closingFindBarClearsAllGroups();
     void findBarLeavesLineOneVisible_data();
     void findBarLeavesLineOneVisible();
@@ -254,6 +258,166 @@ void TstSearch::replaceCurrentLookbehindBackrefs()
     QVERIFY(ed.findNextMatch(false));
     ed.replaceCurrent(QStringLiteral("\\2-\\1"));
     QCOMPARE(ed.exactText(), QStringLiteral("xoo-f yfoo"));
+}
+
+using Span = QPair<int, int>; // start, length
+
+void TstSearch::lineAnchorsAgree_data()
+{
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<QString>("pattern");
+    QTest::addColumn<QList<Span>>("matches");
+    QTest::addColumn<QString>("replacement");
+    QTest::addColumn<QString>("replaced");
+
+    const QString lines = QStringLiteral("int a;\nint b;\nint c;\n");
+    QTest::newRow("^ at every line start")
+        << lines << QStringLiteral("^int") << QList<Span>{{0, 3}, {7, 3}, {14, 3}}
+        << QStringLiteral("long") << QStringLiteral("long a;\nlong b;\nlong c;\n");
+    QTest::newRow("^ not inside a line")
+        << QStringLiteral("int a;\n int b;\nint c;") << QStringLiteral("^int")
+        << QList<Span>{{0, 3}, {15, 3}} << QStringLiteral("long")
+        << QStringLiteral("long a;\n int b;\nlong c;");
+    QTest::newRow("$ at every line end")
+        << lines << QStringLiteral(";$") << QList<Span>{{5, 1}, {12, 1}, {19, 1}}
+        << QStringLiteral(".") << QStringLiteral("int a.\nint b.\nint c.\n");
+    QTest::newRow("$ on a last line without a line break")
+        << QStringLiteral("int a;\nint b; x\nint c;") << QStringLiteral(";$")
+        << QList<Span>{{5, 1}, {21, 1}} << QStringLiteral(".")
+        << QStringLiteral("int a.\nint b; x\nint c.");
+    QTest::newRow("^$ on empty lines")
+        << QStringLiteral("a\n\nb\n\n\nc") << QStringLiteral("^$")
+        << QList<Span>{{2, 0}, {5, 0}, {6, 0}} << QStringLiteral("-")
+        << QStringLiteral("a\n-\nb\n-\n-\nc");
+    // A final line break ends the last line; it does not start an empty one.
+    QTest::newRow("^$ after a final line break")
+        << QStringLiteral("a\n\nb\n") << QStringLiteral("^$") << QList<Span>{{2, 0}}
+        << QStringLiteral("-") << QStringLiteral("a\n-\nb\n");
+    // Matches of no characters on lines with text: marked, counted, replaced.
+    QTest::newRow("^ alone") << lines << QStringLiteral("^")
+                             << QList<Span>{{0, 0}, {7, 0}, {14, 0}} << QStringLiteral("// ")
+                             << QStringLiteral("// int a;\n// int b;\n// int c;\n");
+    QTest::newRow("$ alone") << lines << QStringLiteral("$")
+                             << QList<Span>{{6, 0}, {13, 0}, {20, 0}} << QStringLiteral(";")
+                             << QStringLiteral("int a;;\nint b;;\nint c;;\n");
+    QTest::newRow("$ alone with an empty line")
+        << QStringLiteral("a\n\nb") << QStringLiteral("$") << QList<Span>{{1, 0}, {2, 0}, {4, 0}}
+        << QStringLiteral(".") << QStringLiteral("a.\n.\nb.");
+}
+
+void TstSearch::lineAnchorsAgree()
+{
+    QFETCH(QString, text);
+    QFETCH(QString, pattern);
+    QFETCH(QList<Span>, matches);
+    QFETCH(QString, replacement);
+    QFETCH(QString, replaced);
+
+    EditorWidget ed;
+    ed.resize(600, 400); // every line visible, so every line is highlighted
+    ed.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&ed));
+    ed.setPlainText(text);
+    QTextCursor c = ed.textCursor();
+    c.setPosition(0);
+    ed.setTextCursor(c);
+    QSignalSpy spy(&ed, &EditorWidget::searchMatchesChanged);
+    ed.setSearchTerm(pattern, true, false, /*regex=*/true);
+
+    // Highlights: every extra selection after the current line (no brackets
+    // or diagnostics here).
+    QList<Span> highlights;
+    const QList<QTextEdit::ExtraSelection> selections = ed.extraSelections();
+    for (qsizetype i = 1; i < selections.size(); ++i) {
+        const QTextCursor &mark = selections.at(i).cursor;
+        highlights.append({mark.selectionStart(), mark.selectionEnd() - mark.selectionStart()});
+    }
+    QCOMPARE(highlights, matches);
+
+    QVERIFY(spy.wait(2000));
+    QCOMPARE(spy.takeLast().at(1).toInt(), matches.size());
+
+    const auto selected = [&ed] {
+        const QTextCursor cursor = ed.textCursor();
+        return Span{cursor.selectionStart(), cursor.selectionEnd() - cursor.selectionStart()};
+    };
+    // Find next from the end wraps to the first, visits all and wraps again.
+    // (Not from the start: a caret on a zero-width match, such as "^" at 0,
+    // counts as found, so Find next moves on from it.)
+    QTextCursor end = c;
+    end.movePosition(QTextCursor::End);
+    ed.setTextCursor(end);
+    for (qsizetype i = 0; i <= matches.size(); ++i) {
+        QVERIFY(ed.findNextMatch(false));
+        QCOMPARE(selected(), matches.at(i % matches.size()));
+    }
+    // Find previous from the start wraps to the last, then walks back.
+    ed.setTextCursor(c);
+    for (qsizetype i = 0; i <= matches.size(); ++i) {
+        QVERIFY(ed.findNextMatch(true));
+        QCOMPARE(selected(), matches.at((2 * matches.size() - 1 - i) % matches.size()));
+    }
+
+    // Replace current, match by match, ends where Replace all ends.
+    ed.setTextCursor(c);
+    QVERIFY(ed.findNextMatch(false));
+    for (qsizetype i = 0; i < matches.size(); ++i)
+        ed.replaceCurrent(replacement);
+    QCOMPARE(ed.exactText(), replaced);
+
+    EditorWidget all;
+    all.setPlainText(text); // starts with an empty undo stack
+    all.setSearchTerm(pattern, true, false, /*regex=*/true);
+    QCOMPARE(all.replaceAll(replacement), int(matches.size()));
+    QCOMPARE(all.exactText(), replaced);
+    all.document()->undo();
+    QCOMPARE(all.exactText(), text);
+    QVERIFY(!all.document()->isUndoAvailable());
+}
+
+void TstSearch::zeroWidthMatchIsDrawn()
+{
+    // "^" selects no character; the editor draws a bar in the match color.
+    EditorWidget ed;
+    ed.resize(600, 400);
+    ed.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&ed));
+    ed.setPlainText(QStringLiteral("int a;\nint b;"));
+    QTextCursor caret = ed.textCursor();
+    caret.movePosition(QTextCursor::End); // the text cursor stays off the bar
+    ed.setTextCursor(caret);
+    QTextCursor lineTwo(ed.document());
+    lineTwo.setPosition(7);
+    const QRect at = ed.cursorRect(lineTwo);
+    const QPoint pixel(at.left(), at.center().y());
+    const QRgb matchColor = QGuiApplication::palette().color(QPalette::Highlight).rgb();
+
+    QVERIFY(ed.viewport()->grab().toImage().pixel(pixel) != matchColor);
+    ed.setSearchTerm(QStringLiteral("^"), true, false, /*regex=*/true);
+    QCOMPARE(ed.viewport()->grab().toImage().pixel(pixel), matchColor);
+}
+
+void TstSearch::lineAnchorsInCrlfFile()
+{
+    // A CRLF file is edited with \n lines, so $ matches before each \r\n.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("crlf.txt"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("int a;\r\nint b;\r\nint c;\r\n");
+    file.close();
+
+    EditorWidget ed;
+    QVERIFY(ed.loadFile(path));
+    QVERIFY(ed.crlfLineEndings());
+    QSignalSpy spy(&ed, &EditorWidget::searchMatchesChanged);
+    ed.setSearchTerm(QStringLiteral(";$"), true, false, /*regex=*/true);
+    QVERIFY(spy.wait(2000));
+    QCOMPARE(spy.takeLast().at(1).toInt(), 3);
+    QCOMPARE(ed.replaceAll(QStringLiteral(".")), 3);
+    QCOMPARE(ed.exactText(), QStringLiteral("int a.\nint b.\nint c.\n"));
+    QVERIFY(ed.crlfLineEndings()); // saved again with \r\n
 }
 
 namespace {
