@@ -178,15 +178,21 @@ all folders.
 ## Revoke and uninstall
 
 **Settings > Plugins** shows under each plugin the rights the user allowed, one line each in
-the words of the dialog, or *No rights approved*, and two buttons:
+the words of the dialog (for example *• Show messages in the status bar*), or *No rights
+approved*. Below are two buttons:
 
-- **Take back rights** (only if an approval is stored) stops the plugin and forgets the
-  approval. The list then reads *No rights approved*.
-- **Remove…** appears only for a plugin in the install folder. It asks *Remove the plugin
-  "\<name\>"? Its folder is deleted: \<folder\> Its memory stays.* with **Remove** and
-  **Cancel**; Cancel is the default, so Enter keeps the plugin. The row stays disabled until the
-  plugin has ended and its folder is gone, then disappears; the Plugins menu is rebuilt. If it
-  fails, a message says why.
+- **Take back rights** can be clicked only while an approval is stored. It stops the plugin,
+  unticks its box and deletes the approval. The list then reads *No rights approved*. The plugin
+  is not started with AIditor any more, and the next time the user enables it the dialog asks
+  again as on a first start (*Enable \<name\>?*). Other plugins keep their rights.
+- **Remove…** is shown only for a plugin in the [install folder](plugins.md#installing), the
+  folder **Install plugin…** copies to. Plugins found elsewhere, for example through
+  `AIDITOR_PLUGIN_PATH`, have no such button. It asks *Remove the plugin "\<name\>"? Its folder
+  is deleted: \<folder\> Its memory stays.* with **Remove** and **Cancel**. Cancel is the
+  default, so Enter keeps the plugin. After **Remove** the row stays disabled until the plugin
+  has ended and its folder is gone, then disappears, and the Plugins menu is rebuilt. Its
+  folder and its settings keys are deleted; its memory settings (`plugins/<id>/memory`) and its
+  [memory](ai-memory.md) notes stay. If it fails, a message says why.
 
 The `PluginHost` functions behind them:
 
