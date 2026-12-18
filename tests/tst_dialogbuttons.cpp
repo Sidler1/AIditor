@@ -451,6 +451,47 @@ private slots:
         QCOMPARE(readFile(installed), after);
     }
 
+    // Removing a plugin names it, says what is deleted and what stays; Enter keeps it.
+    void removePlugin()
+    {
+        const QString folder = PluginHost::installRoot() + "/gone";
+        writeFile(folder + "/plugin.json",
+                  R"({"id": "gone", "name": "Gone", "version": "1", "command": ["true"]})");
+        PluginHost host(nullptr);
+        host.discoverPlugins();
+        SettingsDialog dialog;
+        dialog.setPluginHost(&host);
+        dialog.show();
+        // Earlier tests leave their plugins in the install folder too.
+        const auto removeButton = [&dialog]() -> QPushButton * {
+            for (QPushButton *button : dialog.findChildren<QPushButton *>("pluginRemove")) {
+                if (button->accessibleName() == "Remove Gone")
+                    return button;
+            }
+            return nullptr;
+        };
+        QPushButton *button = removeButton();
+        QVERIFY(button);
+
+        const auto remove = [&](const auto &answer) {
+            bool asked = false;
+            withDialog<QMessageBox>(&dialog, [&](QMessageBox *box) {
+                asked = true;
+                QCOMPARE(box->text(), "Remove the plugin \"Gone\"?\n\nIts folder is deleted: " +
+                                          folder + "\n\nIts memory stays.");
+                QCOMPARE(buttonTexts(box), QStringList({"Cancel", "Remove"}));
+                answer(box);
+            });
+            button->click();
+            QVERIFY(asked);
+        };
+        remove([](QMessageBox *box) { QTest::keyClick(box, Qt::Key_Return); });
+        QVERIFY(QFile::exists(folder + "/plugin.json"));
+        remove([](QMessageBox *box) { clickButton(box, "Remove"); });
+        QTRY_VERIFY(!removeButton());
+        QVERIFY(!QFileInfo::exists(folder));
+    }
+
     // A refused or failed install keeps the installed version.
     void replacePluginRefusesLink()
     {

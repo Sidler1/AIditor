@@ -67,6 +67,8 @@ public:
     // The rights the user allowed, one line each in the words of the dialog. Empty
     // if there is no approval.
     static QStringList approvedRightsText(const QString &id);
+    // Whether an approval is stored, also one of a plugin without rights.
+    static bool hasApproval(const QString &id);
     // Stops the plugin and forgets the approval and that it was enabled, so that
     // the next start asks again. A plugin that is still stopping gets no right.
     void revokeApproval(const QString &id);

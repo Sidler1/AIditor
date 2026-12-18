@@ -177,7 +177,18 @@ all folders.
 
 ## Revoke and uninstall
 
-`PluginHost` offers both; the settings page does not show them yet.
+**Settings > Plugins** shows under each plugin the rights the user allowed, one line each in
+the words of the dialog, or *No rights approved*, and two buttons:
+
+- **Take back rights** (only if an approval is stored) stops the plugin and forgets the
+  approval. The list then reads *No rights approved*.
+- **Remove…** appears only for a plugin in the install folder. It asks *Remove the plugin
+  "\<name\>"? Its folder is deleted: \<folder\> Its memory stays.* with **Remove** and
+  **Cancel**; Cancel is the default, so Enter keeps the plugin. The row stays disabled until the
+  plugin has ended and its folder is gone, then disappears; the Plugins menu is rebuilt. If it
+  fails, a message says why.
+
+The `PluginHost` functions behind them:
 
 - `approvedRightsText(id)` lists the stored rights in the words of the dialog
   (`PermissionDialog::describeGrant`).
