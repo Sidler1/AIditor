@@ -41,6 +41,8 @@ signals:
     void applied();
     // "Install Plugin…" on the Plugins page; the window owns the install flow.
     void installPluginRequested();
+    // A plugin was removed on the Plugins page; the list of plugins has changed.
+    void pluginsChanged();
 
 public:
     // Lets the dialog show/edit the app's keyboard shortcuts.
@@ -105,6 +107,10 @@ private:
     bool checkAdvancedJson();
     void saveAdvancedJson(); // the JSON must be valid
     void saveLanguageServers();
+    // Shows the approved rights of the plugin's row and whether they can be taken back.
+    void updatePluginRights(const QString &id);
+    // Asks, then uninstalls the plugin and removes its row.
+    void removePlugin(const QString &id);
 
     QListWidget *m_categories;
     QStackedWidget *m_pages;
@@ -149,6 +155,12 @@ private:
     QJsonObject m_jsonOriginal; // editor/* snapshot shown in the JSON pane
 
     PluginHost *m_pluginHost = nullptr;
-    QVBoxLayout *m_pluginRows = nullptr;        // one row widget per plugin
-    QHash<QString, QCheckBox *> m_pluginChecks; // plugin id -> enable checkbox
+    QVBoxLayout *m_pluginRows = nullptr; // one row widget per plugin
+    struct PluginRow {
+        QWidget *row;
+        QCheckBox *check;     // enabled
+        QLabel *rights;       // approved rights, one line each
+        QPushButton *revoke;  // "Take back rights"
+    };
+    QHash<QString, PluginRow> m_pluginRowWidgets; // by plugin id
 };

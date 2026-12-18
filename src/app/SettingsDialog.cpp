@@ -15,6 +15,7 @@
 #include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDir>
 #include <QIcon>
 #include <QDialogButtonBox>
 #include <QJsonDocument>
@@ -31,6 +32,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMessageBox>
+#include <QPointer>
 #include <QPushButton>
 #include <QSettings>
 #include <QSpinBox>
@@ -713,10 +716,14 @@ void SettingsDialog::setPluginHost(PluginHost *host)
         if (host) {
             // External state changes (Plugins menu, plugin crash) while the
             // dialog is open: keep the row checkboxes truthful.
+            // Starting may have asked for rights, and stopping may follow a take-back.
             const auto sync = [this](PluginProcess *plugin, bool running) {
-                if (QCheckBox *check = m_pluginChecks.value(plugin->manifest().id)) {
-                    const QSignalBlocker blocker(check);
-                    check->setChecked(running);
+                const QString id = plugin->manifest().id;
+                if (const auto row = m_pluginRowWidgets.constFind(id);
+                    row != m_pluginRowWidgets.cend()) {
+                    const QSignalBlocker blocker(row->check);
+                    row->check->setChecked(running);
+                    updatePluginRights(id);
                 }
             };
             connect(host, &PluginHost::pluginStarted, this,
@@ -734,7 +741,7 @@ void SettingsDialog::refreshPluginRows()
         delete item->widget();
         delete item;
     }
-    m_pluginChecks.clear();
+    m_pluginRowWidgets.clear();
 
     const QList<PluginManifest> manifests =
         m_pluginHost ? m_pluginHost->available() : QList<PluginManifest>{};
@@ -770,9 +777,39 @@ void SettingsDialog::refreshPluginRows()
         text->addWidget(name);
         text->addWidget(meta);
 
+        // What the user allowed, in the words of the permission dialog.
+        auto *rights = textLabel("pluginRowRights", QString(), row);
+        rights->setAccessibleName(tr("Approved rights of %1").arg(manifest.name));
+        rights->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        text->addSpacing(4);
+        text->addWidget(rights);
+
+        auto *buttons = new QHBoxLayout;
+        buttons->setContentsMargins(0, 4, 0, 0);
+        buttons->setSpacing(8);
+        auto *revoke = button("pluginRevoke", tr("Take back rights"), row);
+        revoke->setAccessibleName(tr("Take back rights of %1").arg(manifest.name));
+        revoke->setToolTip(tr("Stops the plugin. Its next start asks for the rights again."));
+        connect(revoke, &QPushButton::clicked, this, [this, id = manifest.id] {
+            m_pluginHost->revokeApproval(id);
+            updatePluginRights(id);
+        });
+        buttons->addWidget(revoke);
+        // Only what "Install plugin…" put there can be deleted from here.
+        if (m_pluginHost->isRemovable(manifest.id)) {
+            auto *remove = button("pluginRemove", tr("Remove…"), row);
+            remove->setAccessibleName(tr("Remove %1").arg(manifest.name));
+            connect(remove, &QPushButton::clicked, this,
+                    [this, id = manifest.id] { removePlugin(id); });
+            buttons->addWidget(remove);
+        }
+        buttons->addStretch(1);
+        text->addLayout(buttons);
+
         // Same enable/disable path the Plugins menu uses; a failed start
         // (permissions declined, bad command) snaps the box back off.
         auto *check = new QCheckBox(row);
+        check->setAccessibleName(tr("Enable %1").arg(manifest.name));
         check->setToolTip(manifest.description.isEmpty() ? tr("Enable plugin")
                                                          : manifest.description);
         check->setChecked(m_pluginHost->runningPlugin(manifest.id) != nullptr);
@@ -790,13 +827,70 @@ void SettingsDialog::refreshPluginRows()
         auto *rowLayout = new QHBoxLayout(row);
         rowLayout->setContentsMargins(12, 8, 12, 8);
         rowLayout->setSpacing(10);
-        rowLayout->addWidget(icon);
+        rowLayout->addWidget(icon, 0, Qt::AlignTop);
         rowLayout->addLayout(text, 1);
-        rowLayout->addWidget(check);
+        rowLayout->addWidget(check, 0, Qt::AlignTop);
 
         m_pluginRows->addWidget(row);
-        m_pluginChecks.insert(manifest.id, check);
+        m_pluginRowWidgets.insert(manifest.id, {row, check, rights, revoke});
+        updatePluginRights(manifest.id);
     }
+}
+
+void SettingsDialog::updatePluginRights(const QString &id)
+{
+    const auto row = m_pluginRowWidgets.constFind(id);
+    if (row == m_pluginRowWidgets.cend())
+        return;
+    const QStringList rights = PluginHost::approvedRightsText(id);
+    QStringList lines;
+    for (const QString &right : rights)
+        lines << QStringLiteral("\u2022 ") + right;
+    row->rights->setText(lines.isEmpty() ? tr("No rights approved") : lines.join(QLatin1Char('\n')));
+    row->revoke->setEnabled(PluginHost::hasApproval(id));
+}
+
+void SettingsDialog::removePlugin(const QString &id)
+{
+    const PluginManifest *manifest = m_pluginHost->manifestById(id);
+    const auto row = m_pluginRowWidgets.constFind(id);
+    if (!manifest || row == m_pluginRowWidgets.cend())
+        return;
+    const QString name = manifest->name;
+    // Cancel stays the default button, so Enter never deletes.
+    QMessageBox box(QMessageBox::Warning, tr("Remove plugin"),
+                    tr("Remove the plugin \"%1\"?\n\nIts folder is deleted: %2\n\nIts memory "
+                       "stays.")
+                        .arg(name, QDir::toNativeSeparators(manifest->directory)),
+                    QMessageBox::Cancel, this);
+    box.setTextFormat(Qt::PlainText); // the name comes from the manifest
+    const QPushButton *confirm = box.addButton(tr("Remove"), QMessageBox::AcceptRole);
+    box.setDefaultButton(QMessageBox::Cancel);
+    box.exec();
+    if (box.clickedButton() != confirm)
+        return;
+
+    row->row->setEnabled(false); // until the plugin has ended and is gone
+    // Queued: the answer may come at once, while the button of the row still emits.
+    m_pluginHost->uninstall(id, [dialog = QPointer<SettingsDialog>(this), name](
+                                    const QString &error) {
+        if (!dialog)
+            return;
+        QMetaObject::invokeMethod(
+            dialog,
+            [dialog, name, error] {
+                dialog->refreshPluginRows();
+                emit dialog->pluginsChanged();
+                if (error.isEmpty())
+                    return;
+                QMessageBox warning(QMessageBox::Warning, tr("Remove plugin"),
+                                    tr("\"%1\" was not removed. %2").arg(name, error),
+                                    QMessageBox::Ok, dialog);
+                warning.setTextFormat(Qt::PlainText);
+                warning.exec();
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 void SettingsDialog::setActionContext(const TemplateContext &context)

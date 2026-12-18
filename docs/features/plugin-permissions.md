@@ -175,6 +175,41 @@ a terminal cannot bring a plugin of its own. For development, put the folder tha
 plugin into `AIDITOR_PLUGIN_PATH`. [Where AIditor looks](plugins.md#where-aiditor-looks) lists
 all folders.
 
+## Revoke and uninstall
+
+**Settings > Plugins** shows under each plugin the rights the user allowed, one line each in
+the words of the dialog (for example *• Show messages in the status bar*), or *No rights
+approved*. Below are two buttons:
+
+- **Take back rights** can be clicked only while an approval is stored. It stops the plugin,
+  unticks its box and deletes the approval. The list then reads *No rights approved*. The plugin
+  is not started with AIditor any more, and the next time the user enables it the dialog asks
+  again as on a first start (*Enable \<name\>?*). Other plugins keep their rights.
+- **Remove…** is shown only for a plugin in the [install folder](plugins.md#installing), the
+  folder **Install plugin…** copies to. Plugins found elsewhere, for example through
+  `AIDITOR_PLUGIN_PATH`, have no such button. It asks *Remove the plugin "\<name\>"? Its folder
+  is deleted: \<folder\> Its memory stays.* with **Remove** and **Cancel**. Cancel is the
+  default, so Enter keeps the plugin. After **Remove** the row stays disabled until the plugin
+  has ended and its folder is gone, then disappears, and the Plugins menu is rebuilt. Its
+  folder and its settings keys are deleted; its memory settings (`plugins/<id>/memory`) and its
+  [memory](ai-memory.md) notes stay. If it fails, a message says why.
+
+The `PluginHost` functions behind them:
+
+- `approvedRightsText(id)` lists the stored rights in the words of the dialog
+  (`PermissionDialog::describeGrant`).
+- `revokeApproval(id)` stops the plugin and removes `approvedPermissions`,
+  `approvedWithoutSandbox`, `approvedFolder`, `approvedFingerprint` and `enabled`. A plugin
+  that is still ending gets no right, and the next start asks as on a first start.
+- `uninstall(id, onDone)` works only for a plugin whose folder lies directly in the
+  [install folder](plugins.md#where-aiditor-looks), with links resolved; `isRemovable(id)`
+  tells. A folder that is a link is refused, also one that leads to another folder in it.
+  It stops the plugin and waits for its process to end (a plugin that does not end in time is
+  killed), checks the folder again, removes every key under `plugins/<id>` except
+  `plugins/<id>/memory`, and deletes the folder. Links in the folder are removed, not followed.
+  The notes in the memory stay. `onDone` gets an empty text, or what went wrong for the user.
+  The plugin cannot start while this runs.
+
 ## Invalid manifests
 
 A manifest with an unknown permission, an invalid host, an unknown key in

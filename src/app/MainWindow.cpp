@@ -1313,6 +1313,10 @@ void MainWindow::showSettings(bool memory)
         // touches the dead generation.
         dialog.setCommands(menuCommands());
     });
+    connect(&dialog, &SettingsDialog::pluginsChanged, this, [this, &dialog] {
+        rebuildPluginsMenu();
+        dialog.setCommands(menuCommands()); // the menu's actions were recreated
+    });
     // Apply (and OK) persist settings and push them to the open editors live.
     connect(&dialog, &SettingsDialog::applied, this, &MainWindow::applyEditorSettings);
     dialog.exec();

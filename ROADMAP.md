@@ -131,7 +131,10 @@ fixes stop being one edit away from regressing. Spans versions; seed it now.
 - [ ] Host API to read, list and edit project files. Built as the tools `read_file`,
       `list_files` and `propose_edit` of `assistant.toolCall` (`docs/features/plugins.md`).
       Open: starting a run
-- [ ] Plugin manager UI: details page, uninstall, update, review/revoke permissions
+- [ ] Plugin manager UI: details page, uninstall, update, review/revoke permissions.
+      Built: **Settings > Plugins** lists each plugin's approved rights, takes them back and
+      removes installed plugins (`docs/features/plugin-permissions.md#revoke-and-uninstall`).
+      Open: details page, updates
 - [ ] Host API path confinement: these tools run in the *unsandboxed host* on the plugin's
       behalf. Built: paths stay inside the project (no `..`/symlink escapes), `.git` and
       secret files (`.env`, `.ssh`, …) are excluded, and accepting a change is bound to the

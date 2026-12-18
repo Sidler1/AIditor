@@ -64,6 +64,24 @@ public:
     // Stores that the user allowed all rights of the manifest, with or without a
     // sandbox, for the plugin's folder and the code now in it. Reads all its files.
     static void storeApproval(const PluginManifest &manifest, bool sandboxed);
+    // The rights the user allowed, one line each in the words of the dialog. Empty
+    // if there is no approval.
+    static QStringList approvedRightsText(const QString &id);
+    // Whether an approval is stored, also one of a plugin without rights.
+    static bool hasApproval(const QString &id);
+    // Stops the plugin and forgets the approval and that it was enabled, so that
+    // the next start asks again. A plugin that is still stopping gets no right.
+    void revokeApproval(const QString &id);
+
+    // Whether uninstall may delete the plugin: its folder lies in installRoot(),
+    // is not that folder itself and is no link.
+    bool isRemovable(const QString &id) const;
+    // Stops the plugin, waits until its process has ended (stop() kills it if it
+    // takes too long), deletes its folder and its settings, but not its memory.
+    // onDone gets an empty text on success or what went wrong, for the user; at
+    // once if nothing runs. It is not called if the host is deleted first.
+    using UninstallHandler = std::function<void(const QString &error)>;
+    void uninstall(const QString &id, UninstallHandler onDone);
 
     // To be called when HostServices::projectRootPath() has changed. Ends all runs.
     // A sandbox keeps the folder it was started with, so the running plugins are
@@ -179,6 +197,10 @@ private:
     static QString changeSinceApproval(const QString &approvedFolder,
                                        const QString &approvedFingerprint, const QString &folder,
                                        const QString &fingerprint);
+    // The canonical folder of the plugin if uninstall may delete it, else empty
+    // with the reason in *error.
+    QString removableFolder(const QString &id, QString *error) const;
+    void removePlugin(const QString &id, const UninstallHandler &onDone);
     // Answers the request with an error unless the user confirmed the right.
     bool checkRight(PluginProcess *plugin, const QJsonValue &id, const QString &permission) const;
 
@@ -187,6 +209,7 @@ private:
     QHash<QString, PluginProcess *> m_running;
     // Started again while still stopping, each with the parent for a dialog.
     QHash<QString, QPointer<QWidget>> m_startAfterStop;
+    QSet<QString> m_uninstalling; // cannot start until it is gone
     // What the user confirmed when the plugin started. Requests are checked
     // against this and never against the manifest.
     QHash<const PluginProcess *, QStringList> m_confirmed;
