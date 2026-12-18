@@ -151,9 +151,12 @@ void FileTreeDock::showContextMenu(const QPoint &pos)
     menu.addAction(tr("New file…"), this, [this, dir] { createFile(dir); });
     menu.addAction(tr("New folder…"), this, [this, dir] { createFolder(dir); });
     if (index.isValid()) {
+        // Read now: the index may point elsewhere once the menu has closed.
+        const QString path = m_model->filePath(index);
+        const bool isDir = m_model->isDir(index);
         menu.addSeparator();
-        menu.addAction(tr("Rename…"), this, [this, index] { renameEntry(index); });
-        menu.addAction(tr("Delete…"), this, [this, index] { deleteEntry(index); });
+        menu.addAction(tr("Rename…"), this, [this, path, isDir] { renameEntry(path, isDir); });
+        menu.addAction(tr("Delete…"), this, [this, path, isDir] { deleteEntry(path, isDir); });
     }
     menu.exec(m_view->viewport()->mapToGlobal(pos));
 }
@@ -194,17 +197,40 @@ void FileTreeDock::createFolder(const QString &dir)
     }
 }
 
-void FileTreeDock::renameEntry(const QModelIndex &index)
+namespace {
+// True also for a link whose target is gone.
+bool onDisk(const QFileInfo &info)
 {
-    const QString oldName = m_model->fileName(index);
+    return info.exists() || info.isSymLink();
+}
+} // namespace
+
+bool FileTreeDock::stillThere(const QString &path, bool isDir, const QString &title)
+{
+    const QFileInfo info(path);
+    // A folder replaced by a file of the same name (or the other way round)
+    // is another entry.
+    if (onDisk(info) && info.isDir() == isDir)
+        return true;
+    QMessageBox::warning(this, title, tr("\"%1\" no longer exists.").arg(info.fileName()));
+    return false;
+}
+
+void FileTreeDock::renameEntry(const QString &source, bool isDir)
+{
+    if (!stillThere(source, isDir, tr("Rename")))
+        return;
+    const QString oldName = QFileInfo(source).fileName();
     bool ok = false;
     const QString newName =
         QInputDialog::getText(this, tr("Rename"), tr("New name:"), QLineEdit::Normal, oldName, &ok);
     if (!ok || newName.isEmpty() || newName == oldName)
         return;
-    const QString source = m_model->filePath(index);
+    // Check again: the dialog may have been open for a while.
+    if (!stillThere(source, isDir, tr("Rename")))
+        return;
     const QString target = QDir(QFileInfo(source).absolutePath()).filePath(newName);
-    if (QFileInfo::exists(target)) {
+    if (onDisk(QFileInfo(target))) {
         QMessageBox::warning(this, tr("Rename"), tr("\"%1\" already exists.").arg(newName));
         return;
     }
@@ -215,11 +241,11 @@ void FileTreeDock::renameEntry(const QModelIndex &index)
     emit renamed(source, target);
 }
 
-void FileTreeDock::deleteEntry(const QModelIndex &index)
+void FileTreeDock::deleteEntry(const QString &path, bool isDir)
 {
-    const QString path = m_model->filePath(index);
-    const QString name = m_model->fileName(index);
-    const bool isDir = m_model->isDir(index);
+    if (!stillThere(path, isDir, tr("Delete")))
+        return;
+    const QString name = QFileInfo(path).fileName();
     const QString inside = isDir ? tr(" and everything inside it") : QString();
     // Cancel stays the default button, so Enter never deletes.
     const auto ask = [this](const QString &question, const QString &verb) {
@@ -229,14 +255,17 @@ void FileTreeDock::deleteEntry(const QModelIndex &index)
         box.exec();
         return box.clickedButton() == confirm;
     };
-    if (!ask(tr("Move \"%1\"%2 to the trash?").arg(name, inside), tr("Move to Trash")))
+    // Each question may have been open for a while: check again after it.
+    if (!ask(tr("Move \"%1\"%2 to the trash?").arg(name, inside), tr("Move to Trash"))
+        || !stillThere(path, isDir, tr("Delete")))
         return;
     if (QFile::moveToTrash(path))
         return;
     if (!ask(tr("\"%1\" could not be moved to the trash. Delete it%2 permanently? "
                 "This cannot be undone.")
                  .arg(name, inside),
-             tr("Delete Permanently")))
+             tr("Delete Permanently"))
+        || !stillThere(path, isDir, tr("Delete")))
         return;
     const bool removed = isDir ? QDir(path).removeRecursively() : QFile::remove(path);
     if (!removed)

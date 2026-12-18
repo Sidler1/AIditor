@@ -21,6 +21,7 @@ target_compile_definitions(tst_commandpalette PRIVATE
     AIDITOR_THEME="${CMAKE_CURRENT_SOURCE_DIR}/../resources/theme/dark.qss")
 aiditor_test(tst_explorerrename)
 aiditor_test(tst_explorerdelete)
+aiditor_test(tst_explorercontext)
 aiditor_test(tst_explorerhidden)
 aiditor_test(tst_navigationhistory)
 aiditor_test(tst_gobackforward)
