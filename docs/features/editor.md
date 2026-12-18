@@ -175,6 +175,7 @@ than one kind. LF, CRLF and a lone CR each count as a kind. The editor works wit
 - In a mixed file, a line that did not change since the file was last read or saved keeps its ending.
   New and changed lines get the most frequent ending of the file; a tie goes to LF, then CRLF. A last
   line without a line break gets the most frequent ending too when lines are added after it.
+- A lone CR in a mixed file stays the ending of its line as long as the line does not change.
 - Choosing LF or CRLF in the status bar converts all lines on the next save and ends the mixed state.
 - After a save or a reload the endings of the file on disk count. A mixed file whose save leaves one
   kind is shown with that kind.
